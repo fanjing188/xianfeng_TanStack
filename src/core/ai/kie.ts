@@ -40,6 +40,21 @@ export class KieProvider implements AIProvider {
     this.configs = configs;
   }
 
+  async checkConnection(): Promise<boolean> {
+    const apiKey = this.configs.apiKey.trim();
+    if (!apiKey) throw new Error('Missing config: kie_api_key');
+
+    const response = await fetch(`${this.baseUrl}/chat/credit`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!response.ok)
+      throw new Error(`Kie request failed (HTTP ${response.status})`);
+    const body = await response.json();
+    return body?.code === 200 && Number.isFinite(body.data);
+  }
+
   private getUuid(): string {
     return (this.configs.uuid || defaultUuid)();
   }
@@ -283,7 +298,7 @@ export class KieProvider implements AIProvider {
   }
 
   async queryImage({ taskId }: { taskId: string }): Promise<AITaskResult> {
-    const apiUrl = `${this.baseUrl}/jobs/recordInfo?taskId=${taskId}`;
+    const apiUrl = `${this.baseUrl}/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`;
     const headers = {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${this.configs.apiKey}`,

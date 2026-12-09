@@ -99,6 +99,45 @@ return 404.
   renewals and orders already recorded as refunded with a pending provider
   result against the provider's records before changing historical data.
 
+## APIMart and Kie image generation
+
+Set the supplier's API key under **Admin → Settings → AI** and use **Test
+Connection** to verify the credential without submitting a generation job.
+The APIMart generation key is separate from the APIMart moderation key.
+
+In a product's server-side generation handler, choose the supplier and image
+model and use the standard asynchronous provider interface:
+
+```ts
+import { getImageGenerationProvider } from '@/server/ai-tasks/image-providers.server';
+
+import { AIMediaType, AITaskStatus } from '@/core/ai/types';
+
+const provider = await getImageGenerationProvider('apimart');
+const submitted = await provider.generate({
+  params: {
+    mediaType: AIMediaType.IMAGE,
+    model: 'gpt-image-2',
+    prompt: 'A red cube on a wooden table',
+  },
+});
+
+// In the server-side poll for this saved task:
+const result = await provider.query({
+  taskId: submitted.taskId,
+  mediaType: AIMediaType.IMAGE,
+});
+if (result.taskStatus === AITaskStatus.SUCCESS) {
+  const images = result.taskInfo?.images ?? [];
+}
+```
+
+For Kie, pass `'kie'` and a compatible Market image model such as
+`grok-imagine/text-to-image`. Persist the supplier with the task and use that same
+supplier when polling. Supplier result URLs may expire. For moderated tasks,
+retrieve and validate the result server-side and pass its bytes to the existing
+moderation workflow before presenting it to users.
+
 ## 2026-12-09: Opt-in AI task moderation
 
 Products can adopt the server workflow in `src/server/ai-tasks/moderation.ts`.

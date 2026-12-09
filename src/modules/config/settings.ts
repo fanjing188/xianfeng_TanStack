@@ -226,6 +226,18 @@ export function getSettingGroups(): SettingGroup[] {
       tab: 'ai',
     },
     { name: 'fal', title: 'Fal', description: 'Fal AI API', tab: 'ai' },
+    {
+      name: 'apimart',
+      title: 'APIMart',
+      description: 'APIMart Image Generation API',
+      tab: 'ai',
+    },
+    {
+      name: 'kie',
+      title: 'Kie',
+      description: 'Kie Image Generation API',
+      tab: 'ai',
+    },
 
     // Analytics
     {
@@ -1163,6 +1175,20 @@ export function getSettings(): Setting[] {
       type: 'password',
       placeholder: 'xxx',
       group: 'fal',
+      tab: 'ai',
+    },
+    {
+      name: 'apimart_api_key',
+      title: 'API Key',
+      type: 'password',
+      group: 'apimart',
+      tab: 'ai',
+    },
+    {
+      name: 'kie_api_key',
+      title: 'API Key',
+      type: 'password',
+      group: 'kie',
       tab: 'ai',
     },
 

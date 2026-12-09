@@ -230,6 +230,8 @@ export const testSpecs: Record<string, TestSpec> = {
       },
     ],
   },
+  apimart: { group: 'apimart', fields: [] },
+  kie: { group: 'kie', fields: [] },
   // Notify: no inputs. The settings group sends a sample paid order and a
   // sample ticket to every configured bot; channel groups test just that bot.
   notify_settings: { group: 'notify_settings', fields: [] },

@@ -417,7 +417,9 @@ function AdminSettingsPage() {
           description={
             testingGroup === 'moderation'
               ? m['admin.settings.moderation.test_description']()
-              : undefined
+              : testingGroup === 'apimart' || testingGroup === 'kie'
+                ? m['admin.settings.test.image_provider_description']()
+                : undefined
           }
           formatResult={
             testingGroup === 'moderation'

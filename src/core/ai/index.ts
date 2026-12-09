@@ -53,6 +53,7 @@ export class AIManager {
 
 export const aiManager = new AIManager();
 
+export * from './apimart';
 export * from './kie';
 export * from './replicate';
 export * from './gemini';

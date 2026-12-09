@@ -8,7 +8,9 @@
  * import it without pulling provider SDKs.
  */
 
+import { APIMartProvider } from '@/core/ai/apimart';
 import { FalProvider } from '@/core/ai/fal';
+import { KieProvider } from '@/core/ai/kie';
 import { ReplicateProvider } from '@/core/ai/replicate';
 import { AIMediaType } from '@/core/ai/types';
 import { ResendProvider } from '@/core/email/resend';
@@ -58,6 +60,9 @@ export async function runTest(
         return await testReplicate(inputs, configs);
       case 'fal':
         return await testFal(inputs, configs);
+      case 'apimart':
+      case 'kie':
+        return await testImageProviderConnection(group, configs);
       default:
         return { success: false, message: `No test available for "${group}"` };
     }
@@ -72,6 +77,27 @@ export async function runTest(
 function need(configs: Record<string, string>, keys: string[]): string | null {
   const missing = keys.filter((k) => !configs[k]);
   return missing.length ? `Missing config: ${missing.join(', ')}` : null;
+}
+
+async function testImageProviderConnection(
+  group: 'apimart' | 'kie',
+  configs: Record<string, string>
+): Promise<TestResult> {
+  const key = `${group}_api_key`;
+  const apiKey = configs[key]?.trim();
+  if (!apiKey) return { success: false, message: `Missing config: ${key}` };
+
+  const provider =
+    group === 'apimart'
+      ? new APIMartProvider({ apiKey })
+      : new KieProvider({ apiKey });
+  const success = await provider.checkConnection();
+  return {
+    success,
+    message: success
+      ? 'Connection successful'
+      : 'Credential verification failed',
+  };
 }
 
 function configuredAppName(configs: Record<string, string>) {
