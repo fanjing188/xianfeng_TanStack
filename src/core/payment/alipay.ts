@@ -228,6 +228,32 @@ export class AlipayProvider implements PaymentProvider {
    * Full refund. out_request_no makes retries idempotent on Alipay's side.
    * @docs https://opendocs.alipay.com/open/f60979b3_alipay.trade.refund
    */
+  async getRefund(request: PaymentRefundRequest): Promise<PaymentRefund> {
+    const result = await this.execute('alipay.trade.fastpay.refund.query', {
+      ...(request.transactionId
+        ? { trade_no: request.transactionId }
+        : { out_trade_no: request.sessionId || request.orderNo }),
+      out_request_no: `refund_${request.orderNo}`,
+    });
+    const response = result.alipay_trade_fastpay_refund_query_response;
+    if (!response || response.code !== '10000') {
+      throw new Error(
+        response?.sub_msg || response?.msg || 'Refund query failed'
+      );
+    }
+    return {
+      refundId: response.trade_no,
+      status:
+        response.refund_status === 'REFUND_SUCCESS'
+          ? RefundStatus.SUCCEEDED
+          : RefundStatus.PENDING,
+      amount: response.refund_amount
+        ? Math.round(Number(response.refund_amount) * 100)
+        : undefined,
+      refundResult: response,
+    };
+  }
+
   async refundPayment(request: PaymentRefundRequest): Promise<PaymentRefund> {
     const bizContent: Record<string, string> = {
       refund_amount: (request.amount / 100).toFixed(2),

@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 const directory = await mkdtemp(join(tmpdir(), 'shipany-payment-test-'));
 Object.assign(process.env, {
   DATABASE_PROVIDER: 'sqlite',
+  DB_SINGLETON_ENABLED: 'true',
   DATABASE_URL: `file:${directory}/test.db`,
   AUTH_SECRET: 'isolated-payment-test-secret-not-a-real-credential',
   NODE_ENV: 'test',
@@ -30,11 +31,15 @@ execFileSync(
 const { db } = await import('../src/core/db');
 const { credit, order, subscription, user } =
   await import('../src/config/db/schema');
-const { settleCheckoutOrder, handleSubscriptionRenewal } =
-  await import('../src/modules/payment/service');
+const {
+  settleCheckoutOrder,
+  handleSubscriptionRenewal,
+  handleCheckoutSuccess,
+} = await import('../src/modules/payment/service');
 
 after(async () => {
-  await rm(directory, { recursive: true, force: true });
+  db().$client.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const userId = 'user-1';
@@ -149,9 +154,15 @@ test('duplicate renewal deliveries for one period create one renewal order and o
   });
   // The same invoice delivered twice (retry), then again under a different
   // event/transaction id — which slips past the transactionId check.
-  await handleSubscriptionRenewal(renewal('pi_renew_1'), 'stripe');
-  await handleSubscriptionRenewal(renewal('pi_renew_1'), 'stripe');
-  await handleSubscriptionRenewal(renewal('pi_renew_1b'), 'stripe');
+  await db()
+    .update(subscription)
+    .set(renewal('pi_renew_1').subscriptionInfo)
+    .where(eq(subscription.id, sub.id));
+  await Promise.all(
+    ['pi_renew_1', 'pi_renew_1', 'pi_renew_1b'].map((id) =>
+      handleSubscriptionRenewal(renewal(id), 'stripe')
+    )
+  );
 
   const renewals = await db()
     .select()
@@ -186,4 +197,24 @@ test('duplicate renewal deliveries for one period create one renewal order and o
     .from(order)
     .where(eq(order.paymentType, 'renew'));
   assert.equal(all.length, 2);
+});
+
+test('PayPal capture matches the checkout ID and stores the capture ID', async () => {
+  await createOrder('ORD-PAYPAL', 'PAYPAL-CHECKOUT');
+  await db()
+    .update(order)
+    .set({ paymentType: 'one-time', paymentProvider: 'paypal' })
+    .where(eq(order.orderNo, 'ORD-PAYPAL'));
+  await handleCheckoutSuccess(
+    {
+      paymentStatus: 'paid',
+      checkoutSessionId: 'PAYPAL-CHECKOUT',
+      paymentResult: { id: 'PAYPAL-CAPTURE' },
+      paymentInfo: { invoiceId: 'PAYPAL-CAPTURE' },
+    },
+    'paypal'
+  );
+  const settled = await readOrder('ORD-PAYPAL');
+  assert.equal(settled.status, 'paid');
+  assert.equal(settled.invoiceId, 'PAYPAL-CAPTURE');
 });

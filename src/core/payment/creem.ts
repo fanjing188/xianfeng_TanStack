@@ -262,6 +262,28 @@ export class CreemProvider implements PaymentProvider {
    * Full refund of a transaction.
    * @docs https://docs.creem.io/api-reference/endpoint/refund-payment
    */
+  async getRefund({
+    transactionId,
+    invoiceId,
+    refundId,
+  }: PaymentRefundRequest & { refundId?: string }): Promise<PaymentRefund> {
+    const id = transactionId || invoiceId;
+    if (!id) throw new Error('No Creem transaction id on this order');
+    const result = await this.makeRequest(
+      `/v1/transactions?transaction_id=${encodeURIComponent(id)}`,
+      'GET'
+    );
+    return {
+      refundId,
+      status:
+        result.status === 'refunded'
+          ? RefundStatus.SUCCEEDED
+          : RefundStatus.PENDING,
+      amount: result.refunded_amount ?? undefined,
+      refundResult: result,
+    };
+  }
+
   async refundPayment(request: PaymentRefundRequest): Promise<PaymentRefund> {
     const transactionId = request.transactionId || request.invoiceId;
     if (!transactionId) {

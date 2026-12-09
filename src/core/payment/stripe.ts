@@ -366,6 +366,22 @@ export class StripeProvider implements PaymentProvider {
     }
   }
 
+  async getRefund({ refundId }: { refundId?: string }): Promise<PaymentRefund> {
+    if (!refundId) throw new Error('Missing Stripe refund ID');
+    const refund = await this.client.refunds.retrieve(refundId);
+    return {
+      refundId: refund.id,
+      status:
+        refund.status === 'succeeded'
+          ? RefundStatus.SUCCEEDED
+          : refund.status === 'failed' || refund.status === 'canceled'
+            ? RefundStatus.FAILED
+            : RefundStatus.PENDING,
+      amount: refund.amount,
+      refundResult: refund,
+    };
+  }
+
   async refundPayment(request: PaymentRefundRequest): Promise<PaymentRefund> {
     // Checkout orders store the cs_ session id; renewals store the in_ invoice id.
     const target = await this.resolveRefundTarget(
@@ -561,25 +577,19 @@ export class StripeProvider implements PaymentProvider {
       undefined;
     let billingUrl = '';
 
-    if (invoice.lines.data.length > 0) {
-      const data = invoice.lines.data[0];
-      let subscriptionId = '';
-
-      // get subscription id from invoice line data
-      if (data.subscription) {
-        subscriptionId = data.subscription as string;
-      } else if (
-        data.parent &&
-        data.parent.subscription_item_details &&
-        data.parent.subscription_item_details.subscription
-      ) {
-        subscriptionId = data.parent.subscription_item_details
-          .subscription as string;
-      }
-
-      if (subscriptionId) {
-        subscription = await this.client.subscriptions.retrieve(subscriptionId);
-      }
+    const line = invoice.lines.data.find((data) => {
+      const details = data.parent?.subscription_item_details;
+      return (
+        (details?.subscription || data.subscription) && !details?.proration
+      );
+    });
+    const reference =
+      line?.parent?.subscription_item_details?.subscription ||
+      line?.subscription;
+    const subscriptionId =
+      typeof reference === 'string' ? reference : reference?.id;
+    if (subscriptionId) {
+      subscription = await this.client.subscriptions.retrieve(subscriptionId);
     }
 
     const result: PaymentSession = {
@@ -619,6 +629,14 @@ export class StripeProvider implements PaymentProvider {
     if (subscription) {
       result.subscriptionId = subscription.id;
       result.subscriptionInfo = await this.buildSubscriptionInfo(subscription);
+      if (invoice.billing_reason === 'subscription_cycle' && line?.period) {
+        result.subscriptionInfo.currentPeriodStart = new Date(
+          line.period.start * 1000
+        );
+        result.subscriptionInfo.currentPeriodEnd = new Date(
+          line.period.end * 1000
+        );
+      }
       result.subscriptionResult = subscription;
     }
 

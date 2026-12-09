@@ -179,6 +179,7 @@ export interface CheckoutSession {
  * Payment session interface
  */
 export interface PaymentSession {
+  checkoutSessionId?: string;
   provider: string;
 
   // payment info
@@ -268,6 +269,7 @@ export interface PaymentRefundRequest {
 }
 
 export enum RefundStatus {
+  FAILED = 'failed',
   PENDING = 'pending', // accepted, provider settles asynchronously
   SUCCEEDED = 'succeeded',
 }
@@ -334,4 +336,7 @@ export interface PaymentProvider {
 
   // refund a paid order in full
   refundPayment?(request: PaymentRefundRequest): Promise<PaymentRefund>;
+  getRefund?(
+    request: PaymentRefundRequest & { refundId?: string }
+  ): Promise<PaymentRefund>;
 }

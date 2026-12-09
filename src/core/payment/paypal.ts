@@ -680,15 +680,34 @@ export class PayPalProvider implements PaymentProvider {
     return this.toRefund(result.id, result.status, result);
   }
 
+  async getRefund({
+    refundId,
+    paymentType,
+  }: PaymentRefundRequest & { refundId?: string }): Promise<PaymentRefund> {
+    if (!refundId) throw new Error('Missing PayPal refund ID');
+    await this.ensureAccessToken();
+    const endpoint =
+      paymentType === PaymentType.SUBSCRIPTION ||
+      paymentType === PaymentType.RENEW
+        ? '/v1/payments/refund'
+        : '/v2/payments/refunds';
+    const result = await this.makeRequest(
+      `${endpoint}/${encodeURIComponent(refundId)}`,
+      'GET'
+    );
+    return this.toRefund(refundId, result.status ?? result.state, result);
+  }
+
   private toRefund(id: string, rawStatus: string, result: any): PaymentRefund {
     const status = String(rawStatus || '').toUpperCase();
-    if (status === 'FAILED' || status === 'CANCELLED') {
-      throw new Error(`PayPal refund ${status.toLowerCase()}`);
-    }
     return {
       refundId: id,
       status:
-        status === 'COMPLETED' ? RefundStatus.SUCCEEDED : RefundStatus.PENDING,
+        status === 'COMPLETED'
+          ? RefundStatus.SUCCEEDED
+          : ['FAILED', 'CANCELLED', 'CANCELED'].includes(status)
+            ? RefundStatus.FAILED
+            : RefundStatus.PENDING,
       refundResult: result,
     };
   }
@@ -1049,6 +1068,7 @@ export class PayPalProvider implements PaymentProvider {
         invoiceId: capture.id,
       },
       paymentResult: capture,
+      checkoutSessionId: orderId,
       metadata: metadata,
     };
 

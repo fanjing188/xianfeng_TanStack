@@ -235,6 +235,25 @@ export class WechatPayProvider implements PaymentProvider {
    * Full refund. out_refund_no makes retries idempotent on WeChat's side.
    * @docs https://pay.weixin.qq.com/doc/v3/merchant/4012791862
    */
+  async getRefund({ orderNo }: PaymentRefundRequest): Promise<PaymentRefund> {
+    const refundNo = `refund_${orderNo}`.slice(0, 64);
+    const result = await this.request(
+      'GET',
+      `/v3/refund/domestic/refunds/${encodeURIComponent(refundNo)}`
+    );
+    return {
+      refundId: result.refund_id,
+      status:
+        result.status === 'SUCCESS'
+          ? RefundStatus.SUCCEEDED
+          : result.status === 'CLOSED'
+            ? RefundStatus.FAILED
+            : RefundStatus.PENDING,
+      amount: result.amount?.refund,
+      refundResult: result,
+    };
+  }
+
   async refundPayment(request: PaymentRefundRequest): Promise<PaymentRefund> {
     const result = await this.request('POST', '/v3/refund/domestic/refunds', {
       ...(request.transactionId
@@ -249,16 +268,14 @@ export class WechatPayProvider implements PaymentProvider {
       },
     });
 
-    if (result.status === 'CLOSED' || result.status === 'ABNORMAL') {
-      throw new Error(`WeChat refund ${result.status.toLowerCase()}`);
-    }
-
     return {
       refundId: result.refund_id,
       status:
         result.status === 'SUCCESS'
           ? RefundStatus.SUCCEEDED
-          : RefundStatus.PENDING,
+          : result.status === 'CLOSED'
+            ? RefundStatus.FAILED
+            : RefundStatus.PENDING,
       amount: result.amount?.refund,
       refundResult: result,
     };

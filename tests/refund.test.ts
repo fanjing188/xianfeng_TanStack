@@ -10,6 +10,8 @@ import { and, eq } from 'drizzle-orm';
 const directory = await mkdtemp(join(tmpdir(), 'shipany-refund-test-'));
 Object.assign(process.env, {
   DATABASE_PROVIDER: 'sqlite',
+  DB_SINGLETON_ENABLED: 'true',
+  STRIPE_SECRET_KEY: 'sk_test_local_mock_only',
   DATABASE_URL: `file:${directory}/test.db`,
   AUTH_SECRET: 'isolated-refund-test-secret-not-a-real-credential',
   NODE_ENV: 'test',
@@ -30,6 +32,8 @@ execFileSync(
 const { db } = await import('../src/core/db');
 const schema = await import('../src/config/db/schema');
 const { refundOrder } = await import('../src/modules/payment/service');
+const { StripeProvider } = await import('../src/core/payment/stripe');
+const { RefundStatus } = await import('../src/core/payment/types');
 const { getBalance, consume } = await import('../src/modules/credits/service');
 
 let seq = 0;
@@ -94,7 +98,48 @@ before(async () => {
     ]);
 });
 after(async () => {
-  await rm(directory, { recursive: true, force: true });
+  db().$client.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 5 });
+});
+
+test('pending refund preserves credits and refreshes without resubmitting', async (t) => {
+  const orderNo = await paidOrder('u1', {
+    amount: 700,
+    paymentAmount: 700,
+    creditsAmount: 10,
+  });
+  await grant('u1', 10, orderNo);
+  const balance = await getBalance('u1');
+  const refund = {
+    refundId: 're_mock',
+    status: RefundStatus.PENDING,
+    amount: 700,
+    refundResult: {},
+  };
+  const submit = t.mock.method(
+    StripeProvider.prototype,
+    'refundPayment',
+    async () => refund
+  );
+  const lookup = t.mock.method(
+    StripeProvider.prototype,
+    'getRefund',
+    async () => ({
+      ...refund,
+      status: RefundStatus.SUCCEEDED,
+    })
+  );
+  const request = { orderNo, operatorId: 'admin' };
+  const pending = await refundOrder(request);
+  assert.equal(pending.refundStatus, RefundStatus.PENDING);
+  assert.equal(await getBalance('u1'), balance);
+  assert.equal((await orderRow(orderNo)).status, 'refunding');
+  const settled = await refundOrder({ ...request, deductCredits: 0 });
+  assert.equal(settled.refundStatus, RefundStatus.SUCCEEDED);
+  assert.equal((await orderRow(orderNo)).status, 'refunded');
+  assert.equal(await getBalance('u1'), balance - 10);
+  assert.equal(submit.mock.callCount(), 1);
+  assert.equal(lookup.mock.callCount(), 1);
 });
 
 test('refund deducts the order grant first, marks the order refunded and cannot run twice', async () => {
@@ -168,6 +213,7 @@ test('deductCredits override, including 0', async () => {
 test('paid order on an unconfigured provider is rejected without changing state', async () => {
   const orderNo = await paidOrder('u3', {
     amount: 999,
+    paymentProvider: 'unconfigured-test-provider',
     paymentAmount: 999,
     creditsAmount: 10,
   });

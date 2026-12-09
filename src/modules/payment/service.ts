@@ -12,11 +12,13 @@ import {
 import {
   PaymentStatus,
   PaymentType,
+  RefundStatus,
   SubscriptionCycleType,
   type CheckoutSession,
   type PaymentEvent,
   type PaymentOrder,
   type PaymentRefund,
+  type PaymentRefundRequest,
 } from '@/core/payment/types';
 import { credit, order, subscription } from '@/config/db/schema';
 import { getAllConfigs } from '@/modules/config/service';
@@ -40,7 +42,7 @@ import {
   type NewSubscription,
   type UpdateSubscription,
 } from '@/modules/subscriptions/service';
-import { getSnowId, getUniSeq, getUuid } from '@/lib/hash';
+import { getSnowId, getUniSeq, getUuid, md5 } from '@/lib/hash';
 
 // --- Order types ---
 
@@ -301,12 +303,13 @@ export async function handleWebhook(params: {
 
 // --- Checkout Success: update order + create subscription + grant credits ---
 
-async function handleCheckoutSuccess(session: any, provider: string) {
+export async function handleCheckoutSuccess(session: any, provider: string) {
   // Different providers expose the session identifier under different keys.
   // We try the common shapes; for Alipay the natural key is out_trade_no
   // (which equals our orderNo and the value we stored in paymentSessionId).
   const result = session.paymentResult || {};
   const sessionId: string =
+    session.checkoutSessionId ||
     result.id ||
     result.object?.id ||
     result.out_trade_no ||
@@ -318,7 +321,13 @@ async function handleCheckoutSuccess(session: any, provider: string) {
   const [existingOrder] = await db()
     .select()
     .from(order)
-    .where(and(eq(order.paymentSessionId, sessionId), isNull(order.deletedAt)))
+    .where(
+      and(
+        eq(order.paymentSessionId, sessionId),
+        eq(order.paymentProvider, provider),
+        isNull(order.deletedAt)
+      )
+    )
     .limit(1);
 
   if (!existingOrder) return;
@@ -540,7 +549,13 @@ export async function handleSubscriptionRenewal(
     if (dup) return;
   }
 
-  const renewalOrderNo = getSnowId();
+  const periodStart = subscriptionInfo.currentPeriodStart;
+  const periodEnd = subscriptionInfo.currentPeriodEnd;
+  const renewalKey =
+    provider === 'paypal' && paymentInfo?.transactionId
+      ? paymentInfo.transactionId
+      : periodStart.toISOString();
+  const renewalOrderNo = `r${md5(`${existingSub.subscriptionNo}:${renewalKey}`).slice(0, 30)}`;
 
   const credits = existingSub.creditsAmount || 0;
   const newCredit: any = credits > 0 && {
@@ -562,34 +577,10 @@ export async function handleSubscriptionRenewal(
     status: 'active',
   };
 
-  let claimed = false;
   try {
     await atomic((q) => [
-      // 1. Claim the renewal by advancing the subscription period. The
-      //    transactionId check above is racy (the provider retries, and several
-      //    events can describe one invoice); only one caller can move the period
-      //    start forward, and only that caller's order and credits commit.
-      guard({
-        table: subscription,
-        column: 'userId',
-        where: eq(subscription.subscriptionNo, existingSub.subscriptionNo),
-        require: or(
-          isNull(subscription.currentPeriodStart),
-          lt(
-            subscription.currentPeriodStart,
-            subscriptionInfo.currentPeriodStart
-          )
-        )!,
-        message: 'Period already renewed',
-      }),
-      q
-        .update(subscription)
-        .set({
-          currentPeriodStart: subscriptionInfo.currentPeriodStart,
-          currentPeriodEnd: subscriptionInfo.currentPeriodEnd,
-        })
-        .where(eq(subscription.subscriptionNo, existingSub.subscriptionNo)),
-      // 2. Renewal order, 3. renewal credits.
+      // The unique order number claims the paid period independently of
+      // subscription status webhooks, which can advance the dates first.
       q.insert(order).values({
         id: getUuid(),
         orderNo: renewalOrderNo,
@@ -622,15 +613,31 @@ export async function handleSubscriptionRenewal(
         paymentUserName: paymentInfo?.paymentUserName,
         paymentUserId: paymentInfo?.paymentUserId,
       }),
+      q
+        .update(subscription)
+        .set({ currentPeriodStart: periodStart, currentPeriodEnd: periodEnd })
+        .where(
+          and(
+            eq(subscription.subscriptionNo, existingSub.subscriptionNo),
+            or(
+              isNull(subscription.currentPeriodStart),
+              lt(subscription.currentPeriodStart, periodStart)
+            )
+          )
+        ),
       newCredit && q.insert(credit).values(newCredit),
     ]);
-    claimed = true;
   } catch (error) {
-    if (!(error instanceof AtomicGuardError)) throw error;
-    // this period was already renewed
+    const [committed] = await db()
+      .select({ id: order.id })
+      .from(order)
+      .where(eq(order.orderNo, renewalOrderNo))
+      .limit(1);
+    if (committed) return;
+    throw error;
   }
 
-  if (claimed) await notifyPaymentSuccess(renewalOrderNo);
+  await notifyPaymentSuccess(renewalOrderNo);
 }
 
 // --- Subscription Updated ---
@@ -727,7 +734,7 @@ export async function refundOrder(params: {
   deductCredits?: number; // defaults to the credits this order granted
   cancelSubscription?: boolean;
 }) {
-  const { orderNo, operatorId, reason } = params;
+  const { orderNo } = params;
 
   const [existingOrder] = await db()
     .select()
@@ -735,9 +742,21 @@ export async function refundOrder(params: {
     .where(and(eq(order.orderNo, orderNo), isNull(order.deletedAt)))
     .limit(1);
   if (!existingOrder) throw new Error('Order not found');
+  const previousResult = existingOrder.refundResult
+    ? JSON.parse(existingOrder.refundResult)
+    : null;
+  const pending =
+    existingOrder.status === OrderStatus.REFUNDING &&
+    previousResult?.status === RefundStatus.PENDING
+      ? previousResult
+      : null;
+  const { operatorId, reason, deductCredits, cancelSubscription } = pending
+    ? pending.options
+    : params;
 
   const staleBefore = new Date(Date.now() - REFUND_STALE_MS);
   if (
+    !pending &&
     existingOrder.status !== OrderStatus.PAID &&
     !(
       existingOrder.status === OrderStatus.REFUNDING &&
@@ -770,45 +789,57 @@ export async function refundOrder(params: {
 
   // 1. Claim the order so a double click can't refund twice. The token
   //    check works on every dialect without relying on affected-row counts.
-  const claim = JSON.stringify({ claim: getUuid() });
-  await db()
-    .update(order)
-    .set({ status: OrderStatus.REFUNDING, refundResult: claim })
-    .where(
-      and(
-        eq(order.id, existingOrder.id),
-        or(
-          eq(order.status, OrderStatus.PAID),
-          and(
-            eq(order.status, OrderStatus.REFUNDING),
-            lt(order.updatedAt, staleBefore)
+  let claim = pending
+    ? existingOrder.refundResult!
+    : JSON.stringify({ claim: getUuid() });
+  if (!pending) {
+    await db()
+      .update(order)
+      .set({ status: OrderStatus.REFUNDING, refundResult: claim })
+      .where(
+        and(
+          eq(order.id, existingOrder.id),
+          or(
+            eq(order.status, OrderStatus.PAID),
+            and(
+              eq(order.status, OrderStatus.REFUNDING),
+              existingOrder.refundResult === null
+                ? isNull(order.refundResult)
+                : eq(order.refundResult, existingOrder.refundResult),
+              lt(order.updatedAt, staleBefore)
+            )
           )
         )
-      )
-    );
-  const [claimed] = await db()
-    .select({ refundResult: order.refundResult })
-    .from(order)
-    .where(eq(order.id, existingOrder.id))
-    .limit(1);
-  if (claimed?.refundResult !== claim) {
-    throw new Error('A refund for this order is already in progress');
+      );
+    const [claimed] = await db()
+      .select({ refundResult: order.refundResult })
+      .from(order)
+      .where(eq(order.id, existingOrder.id))
+      .limit(1);
+    if (claimed?.refundResult !== claim) {
+      throw new Error('A refund for this order is already in progress');
+    }
   }
 
   // 2. Refund at the provider. On failure, release the claim.
   let refund: PaymentRefund | null = null;
-  if (paidAmount > 0 && provider?.refundPayment) {
+  const request: PaymentRefundRequest = {
+    orderNo: existingOrder.orderNo,
+    sessionId: existingOrder.paymentSessionId || undefined,
+    transactionId: existingOrder.transactionId || undefined,
+    invoiceId: existingOrder.invoiceId || undefined,
+    paymentType: existingOrder.paymentType || undefined,
+    amount: existingOrder.amount,
+    currency: existingOrder.currency,
+    reason,
+  };
+  if (pending) {
+    refund = provider?.getRefund
+      ? await provider.getRefund({ ...request, refundId: pending.refundId })
+      : pending.refund;
+  } else if (paidAmount > 0 && provider?.refundPayment) {
     try {
-      refund = await provider.refundPayment({
-        orderNo: existingOrder.orderNo,
-        sessionId: existingOrder.paymentSessionId || undefined,
-        transactionId: existingOrder.transactionId || undefined,
-        invoiceId: existingOrder.invoiceId || undefined,
-        paymentType: existingOrder.paymentType || undefined,
-        amount: existingOrder.amount,
-        currency: existingOrder.currency,
-        reason,
-      });
+      refund = await provider.refundPayment(request);
     } catch (error) {
       await db()
         .update(order)
@@ -820,12 +851,49 @@ export async function refundOrder(params: {
     }
   }
 
-  // 3. Atomically deduct credits + mark the order refunded.
   const creditsToDeduct = Math.max(
     0,
-    Math.floor(params.deductCredits ?? existingOrder.creditsAmount ?? 0)
+    Math.floor(deductCredits ?? existingOrder.creditsAmount ?? 0)
   );
   const refundAmount = refund?.amount ?? paidAmount;
+  if (refund?.status === RefundStatus.FAILED) {
+    await db()
+      .update(order)
+      .set({ status: OrderStatus.PAID, refundResult: JSON.stringify(refund) })
+      .where(
+        and(eq(order.id, existingOrder.id), eq(order.refundResult, claim))
+      );
+    throw new Error('The payment provider declined the refund');
+  }
+  if (refund?.status === RefundStatus.PENDING) {
+    if (!pending) {
+      await db()
+        .update(order)
+        .set({
+          refundResult: JSON.stringify({
+            status: RefundStatus.PENDING,
+            refundId: refund.refundId,
+            refund,
+            options: { operatorId, reason, deductCredits, cancelSubscription },
+          }),
+        })
+        .where(
+          and(eq(order.id, existingOrder.id), eq(order.refundResult, claim))
+        );
+    }
+    return {
+      orderNo,
+      refundId: refund.refundId || null,
+      refundStatus: RefundStatus.PENDING,
+      refundAmount,
+      creditsDeducted: 0,
+      creditsRequested: creditsToDeduct,
+      subscriptionCanceled: false,
+      subscriptionError: undefined,
+    };
+  }
+
+  // 3. Atomically deduct credits + mark the order refunded.
   let creditsDeducted = 0;
   try {
     const deduction = await planDeductForRefund({
@@ -879,7 +947,7 @@ export async function refundOrder(params: {
   //    is recorded, so a cancel failure never hides a completed refund.
   let subscriptionCanceled = false;
   let subscriptionError: string | undefined;
-  if (params.cancelSubscription && existingOrder.subscriptionNo) {
+  if (cancelSubscription && existingOrder.subscriptionNo) {
     try {
       const sub = await findBySubscriptionNo(existingOrder.subscriptionNo);
       if (

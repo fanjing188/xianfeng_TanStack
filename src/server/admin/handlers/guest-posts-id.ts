@@ -76,12 +76,15 @@ export async function REJECT({ request, params, actor }: AdminHandlerContext) {
         'Only paid submissions awaiting a decision can be rejected'
       );
     }
-    await refundOrder({
+    const result = await refundOrder({
       orderNo,
       operatorId: actor.userId,
       reason: `Guest post rejected: ${note}`.slice(0, 500),
     });
     await setRejectionNote(params.id, note);
+    if (result.refundStatus === 'pending') {
+      return respErr('The payment provider is still processing the refund');
+    }
     return respOk();
   } catch (error) {
     return fail(error);
