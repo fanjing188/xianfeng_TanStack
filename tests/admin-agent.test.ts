@@ -937,7 +937,10 @@ test('skill client manages several projects in a private store and never prints 
   assert.deepEqual((await client.readStore(env)).projects, {});
   await client.addProject('alpha', baseUrl, readToken, env);
   await client.addProject('beta', baseUrl, fullToken, env);
-  assert.equal((await stat(configFile)).mode & 0o777, 0o600);
+  // Windows reports synthetic stat mode bits. POSIX permissions are meaningful on Unix.
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(configFile)).mode & 0o777, 0o600);
+  }
   // First project becomes the default; --project selects another.
   assert.equal((await client.resolveConnection({ env })).project, 'alpha');
   const beta = await client.resolveConnection({ project: 'beta', env });
@@ -1013,7 +1016,9 @@ test('credential CLI creates agents, writes a private key file and never prints 
   const token = await readFile(file, 'utf8');
   assert(token.startsWith('sa_admin_'));
   assert(!output.includes(token));
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(file)).mode & 0o777, 0o600);
+  }
   assert.equal((await request('users_list', {}, token)).status, 200);
 });
 
