@@ -31,6 +31,8 @@ interface Props {
   group: string;
   spec: TestSpec;
   groupTitle: string;
+  description?: string;
+  formatResult?: (result: TestResult) => TestResult;
   /** Current (possibly unsaved) form values for this group, merged over saved config server-side. */
   configOverrides?: Record<string, string>;
 }
@@ -41,6 +43,8 @@ export function SettingsTestDialog({
   group,
   spec,
   groupTitle,
+  description,
+  formatResult,
   configOverrides,
 }: Props) {
   const [inputs, setInputs] = useState<Record<string, string>>({});
@@ -54,7 +58,7 @@ export function SettingsTestDialog({
         configs: configOverrides ?? {},
       }),
     onSuccess: (data) => {
-      setResult(data);
+      setResult(formatResult ? formatResult(data) : data);
     },
     onError: (error) => {
       setResult({
@@ -96,7 +100,7 @@ export function SettingsTestDialog({
             {m['admin.settings.test.title']({ group: groupTitle })}
           </DialogTitle>
           <DialogDescription>
-            {m['admin.settings.test.description']()}
+            {description ?? m['admin.settings.test.description']()}
           </DialogDescription>
         </DialogHeader>
 

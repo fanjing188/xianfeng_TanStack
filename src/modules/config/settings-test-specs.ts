@@ -26,6 +26,7 @@ export interface TestResult {
 }
 
 export const testSpecs: Record<string, TestSpec> = {
+  moderation: { group: 'moderation', fields: [] },
   resend: {
     group: 'resend',
     fields: [

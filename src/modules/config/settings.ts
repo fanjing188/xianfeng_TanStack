@@ -16,6 +16,7 @@ import {
   SIDEBAR_VARIANTS,
   THEMES,
 } from '@/config/appearance';
+import { MODERATION_PROVIDER_IDS } from '@/config/moderation';
 import { USER_FEATURES } from '@/config/user-features';
 
 export interface Setting {
@@ -41,6 +42,17 @@ export interface SettingTab {
   name: string;
   title: string;
 }
+
+export const moderationProviderLabels = {
+  openai: 'OpenAI',
+  apimart: 'APIMart',
+  seeapi: 'SeeAPI',
+  waffo: 'Waffo',
+};
+const moderationProviders = MODERATION_PROVIDER_IDS.map((value) => ({
+  label: moderationProviderLabels[value],
+  value,
+}));
 
 export function getSettingTabs(): SettingTab[] {
   return [
@@ -194,6 +206,7 @@ export function getSettingGroups(): SettingGroup[] {
     },
 
     // AI
+    { name: 'moderation', title: 'Content Moderation', tab: 'ai' },
     {
       name: 'openai',
       title: 'OpenAI',
@@ -1041,6 +1054,63 @@ export function getSettings(): Setting[] {
     },
 
     // ─── AI / OpenAI ─────────────────────────────────────────────────
+    {
+      name: 'moderation_enabled',
+      title: 'Enable content moderation',
+      type: 'switch',
+      defaultValue: 'false',
+      group: 'moderation',
+      tab: 'ai',
+    },
+    {
+      name: 'moderation_provider',
+      title: 'Moderation provider',
+      type: 'select',
+      options: moderationProviders,
+      group: 'moderation',
+      tab: 'ai',
+    },
+    {
+      name: 'moderation_secondary_provider',
+      title: 'Reference image and result provider',
+      type: 'select',
+      options: moderationProviders.filter(({ value }) => value !== 'waffo'),
+      group: 'moderation',
+      tab: 'ai',
+    },
+    ...moderationProviders
+      .filter(({ value }) => value !== 'waffo')
+      .map(
+        ({ label, value }): Setting => ({
+          name: `moderation_${value}_api_key`,
+          title: `${label} API key`,
+          type: 'password',
+          group: 'moderation',
+          tab: 'ai',
+        })
+      ),
+    {
+      name: 'moderation_waffo_reuse_payment',
+      title: 'Use saved Waffo payment credentials',
+      type: 'switch',
+      defaultValue: 'false',
+      group: 'moderation',
+      tab: 'ai',
+    },
+    {
+      name: 'moderation_waffo_merchant_id',
+      title: 'Waffo merchant ID',
+      type: 'text',
+      group: 'moderation',
+      tab: 'ai',
+    },
+    {
+      name: 'moderation_waffo_private_key',
+      title: 'Waffo RSA private key',
+      type: 'textarea',
+      group: 'moderation',
+      tab: 'ai',
+    },
     {
       name: 'openai_base_url',
       title: 'Base URL',

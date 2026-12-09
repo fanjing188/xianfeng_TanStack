@@ -184,7 +184,8 @@ before(async () => {
 after(async () => {
   server.closeAllConnections();
   await new Promise<void>((done) => server.close(() => done()));
-  await rm(directory, { recursive: true, force: true });
+  db().$client.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 5 });
 });
 function request(
   operation: string,
@@ -786,11 +787,12 @@ test('post create/read/update/delete works through the common REST boundary', as
 });
 test('configuration secrets are masked and audit never exposes payloads or raw credentials', async () => {
   const secret = 'test-only-secret-value';
+  const moderationKey = 'sample-moderation-credential';
   assert.equal(
     (
       await request(
         'settings_update',
-        { stripe_secret_key: secret },
+        { stripe_secret_key: secret, moderation_openai_api_key: moderationKey },
         fullToken,
         'settings-test-key'
       )
@@ -799,6 +801,7 @@ test('configuration secrets are masked and audit never exposes payloads or raw c
   );
   const body = await (await request('settings_get', {})).text();
   assert(!body.includes(secret));
+  assert(!body.includes(moderationKey));
   const { items: audit, total } = await access.listExecutions({
     userId: fullAgentId,
     pageSize: 100,
@@ -822,6 +825,7 @@ test('configuration secrets are masked and audit never exposes payloads or raw c
     )
   );
   assert(!JSON.stringify(audit).includes(secret));
+  assert(!JSON.stringify(audit).includes(moderationKey));
   assert(!JSON.stringify(audit).includes(fullToken));
   assert(!('response' in audit[0]));
 });
@@ -933,7 +937,10 @@ test('skill client manages several projects in a private store and never prints 
   assert.deepEqual((await client.readStore(env)).projects, {});
   await client.addProject('alpha', baseUrl, readToken, env);
   await client.addProject('beta', baseUrl, fullToken, env);
-  assert.equal((await stat(configFile)).mode & 0o777, 0o600);
+  // Windows reports synthetic stat mode bits. POSIX permissions are meaningful on Unix.
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(configFile)).mode & 0o777, 0o600);
+  }
   // First project becomes the default; --project selects another.
   assert.equal((await client.resolveConnection({ env })).project, 'alpha');
   const beta = await client.resolveConnection({ project: 'beta', env });
@@ -1009,7 +1016,9 @@ test('credential CLI creates agents, writes a private key file and never prints 
   const token = await readFile(file, 'utf8');
   assert(token.startsWith('sa_admin_'));
   assert(!output.includes(token));
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') {
+    assert.equal((await stat(file)).mode & 0o777, 0o600);
+  }
   assert.equal((await request('users_list', {}, token)).status, 200);
 });
 

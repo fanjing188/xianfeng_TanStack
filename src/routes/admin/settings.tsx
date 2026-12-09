@@ -19,13 +19,18 @@ import {
   isAppearanceValue,
   type AppearanceKey,
 } from '@/config/appearance';
+import { MODERATION_SETTINGS_ERRORS } from '@/config/moderation';
 import {
   getSettingGroups,
   getSettings,
   getSettingTabs,
+  moderationProviderLabels,
   type Setting,
 } from '@/modules/config/settings';
-import { getTestSpec } from '@/modules/config/settings-test-specs';
+import {
+  getTestSpec,
+  type TestResult,
+} from '@/modules/config/settings-test-specs';
 import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiGet, apiPost } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
@@ -65,6 +70,9 @@ function AdminSettingsPage() {
     paypal_test_amount: m['admin.settings.placeholders.paypal_test_amount'](),
     alipay_test_amount: m['admin.settings.placeholders.alipay_test_amount'](),
     wechat_test_amount: m['admin.settings.placeholders.wechat_test_amount'](),
+    moderation_provider: m['admin.settings.moderation.select_provider'](),
+    moderation_secondary_provider:
+      m['admin.settings.moderation.select_provider'](),
   };
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -175,7 +183,13 @@ function AdminSettingsPage() {
       router.invalidate();
     },
     onError: (err: any) => {
-      toast.error(adminErrorMessage(err, m['admin.settings.save_error']()));
+      const message = err instanceof Error ? err.message : '';
+      const localized = moderationSettingsMessage(message);
+      toast.error(
+        localized !== message
+          ? localized
+          : adminErrorMessage(err, m['admin.settings.save_error']())
+      );
     },
   });
 
@@ -319,7 +333,9 @@ function AdminSettingsPage() {
                   // Appearance options only show once the switch is on.
                   (s.group !== 'appearance' ||
                     s.name === APPEARANCE_ENABLED_KEY ||
-                    configs[APPEARANCE_ENABLED_KEY] === 'true')
+                    configs[APPEARANCE_ENABLED_KEY] === 'true') &&
+                  (s.group !== 'moderation' ||
+                    showModerationField(s.name, configs))
               );
               if (groupSettings.length === 0) return null;
 
@@ -346,7 +362,9 @@ function AdminSettingsPage() {
                             }}
                           >
                             <FlaskConical className="size-3.5" />
-                            {m['admin.settings.test.button']()}
+                            {group.name === 'moderation'
+                              ? m['admin.settings.moderation.test_connection']()
+                              : m['admin.settings.test.button']()}
                           </Button>
                         )}
                         <ChevronDown
@@ -369,7 +387,10 @@ function AdminSettingsPage() {
                           placeholder={
                             placeholders[setting.name] ?? setting.placeholder
                           }
-                          tip={fieldTip(setting.name)}
+                          tip={
+                            moderationFieldTip(setting.name, configs) ??
+                            fieldTip(setting.name)
+                          }
                           extra={fieldExtra(setting.name, configs)}
                           value={
                             configs[setting.name] ?? setting.defaultValue ?? ''
@@ -393,6 +414,16 @@ function AdminSettingsPage() {
           group={testingGroup}
           spec={getTestSpec(testingGroup)!}
           groupTitle={tDynamic(`admin.settings.groups.${testingGroup}.title`)}
+          description={
+            testingGroup === 'moderation'
+              ? m['admin.settings.moderation.test_description']()
+              : undefined
+          }
+          formatResult={
+            testingGroup === 'moderation'
+              ? formatModerationTestResult
+              : undefined
+          }
           configOverrides={Object.fromEntries(
             settings
               .filter(
@@ -450,6 +481,104 @@ function fieldExtra(name: string, configs: Record<string, string>): ReactNode {
     return <TelegramChatIdHelper configs={configs} />;
   }
   return null;
+}
+
+function showModerationField(
+  name: string,
+  configs: Record<string, string>
+): boolean {
+  const provider = configs.moderation_provider;
+  if (name === 'moderation_enabled' || name === 'moderation_provider') {
+    return true;
+  }
+  if (name === 'moderation_secondary_provider') return provider === 'waffo';
+  if (name === 'moderation_waffo_reuse_payment') {
+    return (
+      provider === 'waffo' &&
+      !!(
+        configs.moderation_waffo_reuse_payment === 'true' ||
+        (configs.waffo_merchant_id && configs.waffo_private_key)
+      )
+    );
+  }
+  if (
+    name === 'moderation_waffo_merchant_id' ||
+    name === 'moderation_waffo_private_key'
+  ) {
+    return (
+      provider === 'waffo' && configs.moderation_waffo_reuse_payment !== 'true'
+    );
+  }
+  const fullProvider =
+    provider === 'waffo' ? configs.moderation_secondary_provider : provider;
+  return name === `moderation_${fullProvider}_api_key`;
+}
+
+function moderationFieldTip(
+  name: string,
+  configs: Record<string, string>
+): string | undefined {
+  const provider =
+    name === 'moderation_provider'
+      ? configs.moderation_provider
+      : name === 'moderation_secondary_provider'
+        ? configs.moderation_secondary_provider
+        : undefined;
+  switch (provider) {
+    case 'waffo':
+      return m['admin.settings.moderation.waffo_capability']();
+    case 'seeapi':
+      return m['admin.settings.moderation.seeapi_capability']();
+    case 'openai':
+    case 'apimart':
+      return m['admin.settings.moderation.full_capability']();
+  }
+}
+
+function moderationSettingsMessage(message: string): string {
+  switch (message) {
+    case MODERATION_SETTINGS_ERRORS.provider:
+      return m['admin.settings.moderation.error_provider']();
+    case MODERATION_SETTINGS_ERRORS.secondary:
+      return m['admin.settings.moderation.error_secondary']();
+    case MODERATION_SETTINGS_ERRORS.credentials:
+      return m['admin.settings.moderation.error_credentials']();
+    case 'Moderation connection tests passed.':
+      return m['admin.settings.moderation.test_passed']();
+    case 'One or more moderation connection tests failed.':
+      return m['admin.settings.moderation.test_failed']();
+    default:
+      return message;
+  }
+}
+
+function formatModerationTestResult(result: TestResult): TestResult {
+  const details = result.details
+    ? Object.fromEntries(
+        Object.entries(result.details).map(([check, value]) => {
+          const [provider, modality] = check.split('_');
+          const providerName =
+            moderationProviderLabels[
+              provider as keyof typeof moderationProviderLabels
+            ];
+          const checkName =
+            modality === 'text'
+              ? m['admin.settings.moderation.test_text']()
+              : m['admin.settings.moderation.test_image']();
+          return [
+            providerName ? `${providerName} · ${checkName}` : check,
+            value === 'Passed'
+              ? m['admin.settings.moderation.check_passed']()
+              : m['admin.settings.moderation.check_failed'](),
+          ];
+        })
+      )
+    : undefined;
+  return {
+    ...result,
+    message: moderationSettingsMessage(result.message),
+    details,
+  };
 }
 
 // Optional per-field help text: `admin.settings.tips.<name>` if defined.
@@ -553,7 +682,7 @@ function SettingField({
           value={value}
           onValueChange={(v) => onChange(v || '')}
         >
-          <SelectTrigger>
+          <SelectTrigger id={setting.name}>
             <SelectValue
               placeholder={placeholder || m['admin.select_placeholder']()}
             />
@@ -581,7 +710,14 @@ function SettingField({
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           rows={3}
-          className="border-input placeholder:text-muted-foreground focus-visible:ring-ring flex w-full rounded-md border bg-transparent px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none"
+          className={cn(
+            'border-input placeholder:text-muted-foreground focus-visible:ring-ring flex w-full rounded-md border bg-transparent px-3 py-2 text-sm focus-visible:ring-1 focus-visible:outline-none',
+            setting.name === 'moderation_waffo_private_key' &&
+              '[-webkit-text-security:disc]'
+          )}
+          spellCheck={
+            setting.name === 'moderation_waffo_private_key' ? false : undefined
+          }
         />
         {tipNode}
       </div>

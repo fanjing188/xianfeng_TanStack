@@ -1,6 +1,7 @@
 import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { pathToFileURL } from 'node:url';
 
 // Credentials for one or more ShipAny sites ("projects"), kept in a private
@@ -115,7 +116,7 @@ async function main() {
   if (command === 'help' || !command) return console.log(USAGE);
 
   if (command === 'add') {
-    const token = await readFile('/dev/stdin', 'utf8');
+    const token = await text(process.stdin);
     return console.log(JSON.stringify(await addProject(a1, a2, token), null, 2));
   }
   if (command === 'projects') {
@@ -140,7 +141,7 @@ async function main() {
   let response;
   if (command === 'list' || command === 'openapi') response = await adminRequest(`/api/admin/agent/${command === 'list' ? 'operations' : 'openapi'}`, undefined, connection);
   else if (command === 'call' && a1 && a2) {
-    const source = a2 === '-' ? await readFile('/dev/stdin', 'utf8') : await readFile(a2, 'utf8');
+    const source = a2 === '-' ? await text(process.stdin) : await readFile(a2, 'utf8');
     response = await adminRequest('/api/admin/agent/execute', { operation: a1, input: JSON.parse(source), ...(a3 ? { idempotencyKey: a3 } : {}) }, connection);
   } else throw new Error('Invalid command. Run with help.');
   console.log(JSON.stringify(response.result, null, 2));
