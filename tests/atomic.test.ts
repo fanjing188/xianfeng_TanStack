@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -63,8 +63,23 @@ if (useD1) {
   ).rows.map((r) => String(r.sql));
   sqlite.close();
   const { getPlatformProxy } = await import('wrangler');
+  const configPath = join(directory, 'wrangler.json');
+  await writeFile(
+    configPath,
+    JSON.stringify({
+      name: 'shipany-atomic-test',
+      compatibility_date: '2026-06-01',
+      d1_databases: [
+        {
+          binding: 'DB',
+          database_name: 'shipany-atomic-test',
+          database_id: '00000000-0000-4000-8000-000000000001',
+        },
+      ],
+    })
+  );
   const proxy = await getPlatformProxy<{ DB: any }>({
-    configPath: 'wrangler.jsonc',
+    configPath,
     persist: { path: join(directory, 'd1') },
   });
   for (const statement of ddl) await proxy.env.DB.prepare(statement).run();
@@ -80,7 +95,14 @@ const { settleCheckoutOrder, handleSubscriptionRenewal } =
   await import('../src/modules/payment/service');
 const { consume, revoke, getBalance } =
   await import('../src/modules/credits/service');
-const { createTask } = await import('../src/modules/ai-tasks/service');
+const { AITaskStatus, createTask, getTasks, updateTask } =
+  await import('../src/modules/ai-tasks/service');
+const {
+  getModeratedTaskForUser,
+  getModeratedTasksForUser,
+  settleModeratedTask,
+  submitModeratedTask,
+} = await import('../src/server/ai-tasks/moderation');
 const { redeemInviteCode } =
   await import('../src/modules/invite-codes/service');
 
@@ -100,7 +122,8 @@ before(async () => {
 after(async () => {
   setAtomicModeForTests(undefined);
   await disposeD1?.();
-  await rm(directory, { recursive: true, force: true });
+  if (!useD1 && !pgServer) db().$client.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 5 });
   if (pgServer) {
     await (
       await import('../src/core/db')
@@ -128,21 +151,19 @@ async function grantCredits(userId: string, credits: number) {
 }
 async function createdOrder(userId: string, creditsAmount = 100) {
   const orderNo = id('ORD');
-  await db()
-    .insert(schema.order)
-    .values({
-      id: orderNo,
-      orderNo,
-      userId,
-      status: 'created',
-      amount: 500,
-      currency: 'usd',
-      paymentProvider: 'stripe',
-      paymentSessionId: orderNo,
-      checkoutInfo: '{}',
-      paymentType: 'one-time',
-      creditsAmount,
-    });
+  await db().insert(schema.order).values({
+    id: orderNo,
+    orderNo,
+    userId,
+    status: 'created',
+    amount: 500,
+    currency: 'usd',
+    paymentProvider: 'stripe',
+    paymentSessionId: orderNo,
+    checkoutInfo: '{}',
+    paymentType: 'one-time',
+    creditsAmount,
+  });
   const [row] = await db()
     .select()
     .from(schema.order)
@@ -191,18 +212,16 @@ for (const mode of MODES) {
           .update(schema.order)
           .set({ status: 'paid' })
           .where(eq(schema.order.id, order.id)),
-        q
-          .insert(schema.credit)
-          .values({
-            id: dupId,
-            userId: u,
-            transactionNo: id('t'),
-            transactionType: 'grant',
-            transactionScene: 'gift',
-            credits: 1,
-            remainingCredits: 1,
-            status: 'active',
-          }),
+        q.insert(schema.credit).values({
+          id: dupId,
+          userId: u,
+          transactionNo: id('t'),
+          transactionType: 'grant',
+          transactionScene: 'gift',
+          credits: 1,
+          remainingCredits: 1,
+          status: 'active',
+        }),
       ])
     );
     const [row] = await db()
@@ -376,13 +395,298 @@ for (const mode of MODES) {
       costCredits: 10,
     });
     assert.equal(task.userId, u);
-    assert.ok(JSON.parse(task.taskInfo).creditId);
+    assert.ok(JSON.parse(task.taskInfo!).creditId);
     assert.equal(await getBalance(u), 0);
     const tasks = await db()
       .select()
       .from(schema.aiTask)
       .where(eq(schema.aiTask.userId, u));
     assert.equal(tasks.length, 1);
+  });
+
+  test(`[${mode}] blocked prompts, images and incomplete verdicts leave no task or charge`, async () => {
+    setAtomicModeForTests(mode);
+    const u = `u${user++}`;
+    await grantCredits(u, 10);
+    const storage = {
+      putPrivate: async () => assert.fail('unexpected private write'),
+      getReadUrl: async () => assert.fail('unexpected URL signing'),
+    };
+    for (const verdicts of [
+      ['block', 'allow'],
+      ['allow', 'block'],
+      ['allow'],
+    ] as const) {
+      const result = await submitModeratedTask(
+        {
+          storage,
+          moderation: { review: async () => verdicts },
+        },
+        {
+          userId: u,
+          mediaType: 'image',
+          provider: 'generator',
+          model: 'model',
+          prompt: 'prompt',
+          referenceImages: [
+            { mimeType: 'image/png', bytes: new Uint8Array([1]) },
+          ],
+          costCredits: 5,
+          generate: async () => assert.fail('unexpected generation'),
+        }
+      );
+      assert.equal(
+        result.code,
+        verdicts.length === 1 ? 'moderation_unavailable' : 'input_blocked'
+      );
+    }
+    assert.equal(await getBalance(u), 10);
+    assert.deepEqual(await getTasks({ userId: u }), []);
+  });
+
+  test(`[${mode}] only approved output is returned in detail and lists`, async () => {
+    setAtomicModeForTests(mode);
+    const u = `u${user++}`;
+    const other = `u${user++}`;
+    await grantCredits(u, 10);
+    const image = {
+      mimeType: 'image/png' as const,
+      bytes: new Uint8Array([23]),
+    };
+    const saved = new Map<string, Uint8Array>();
+    const storage = {
+      async putPrivate(key: string, file: { bytes: Uint8Array }) {
+        saved.set(key, file.bytes);
+      },
+      async getReadUrl(key: string) {
+        assert.ok(saved.has(key));
+        return 'https://assets.example.test/approved';
+      },
+    };
+
+    const submitted = await submitModeratedTask(
+      {
+        storage,
+        moderation: {
+          async review(content, { phase }) {
+            assert.deepEqual(content.texts, [
+              phase === 'input' ? 'prompt' : 'generated',
+            ]);
+            assert.deepEqual(content.images[0].bytes, image.bytes);
+            content.images[0].bytes[0] = 99;
+            return ['allow', 'allow'];
+          },
+        },
+      },
+      {
+        userId: u,
+        mediaType: 'image',
+        provider: 'generator',
+        model: 'model',
+        prompt: 'prompt',
+        referenceImages: [image],
+        costCredits: 5,
+        async generate({ taskId, content }) {
+          assert.deepEqual(content.images[0].bytes, image.bytes);
+          assert.deepEqual(await getModeratedTaskForUser(storage, u, taskId), {
+            taskId,
+            status: 'processing',
+          });
+          return {
+            status: 'success',
+            content: { texts: ['generated'], images: [image] },
+          };
+        },
+      }
+    );
+    assert.equal(submitted.code, 'accepted');
+    const { taskId } = submitted;
+    assert.deepEqual([...saved.values()], [image.bytes]);
+    assert.equal(await getBalance(u), 5);
+    assert.equal(
+      await getModeratedTaskForUser(storage, other, taskId),
+      undefined
+    );
+
+    const legacy = await createTask({
+      userId: u,
+      mediaType: 'text',
+      provider: 'generator',
+      model: 'model',
+      prompt: 'prompt',
+    });
+    await updateTask({
+      taskId: legacy.id,
+      status: AITaskStatus.SUCCESS,
+      taskResult: { raw: 'legacy output' },
+    });
+    const approved = {
+      taskId,
+      status: 'success',
+      result: {
+        texts: ['generated'],
+        images: [
+          {
+            url: 'https://assets.example.test/approved',
+            mimeType: 'image/png',
+          },
+        ],
+      },
+    };
+    assert.deepEqual(
+      await getModeratedTaskForUser(storage, u, taskId),
+      approved
+    );
+    const listed = await getModeratedTasksForUser(storage, { userId: u });
+    assert.deepEqual(
+      listed.find((task) => task.taskId === taskId),
+      approved
+    );
+    assert.deepEqual(
+      listed.find((task) => task.taskId === legacy.id),
+      {
+        taskId: legacy.id,
+        status: 'success',
+      }
+    );
+  });
+
+  test(`[${mode}] repeated callbacks block the batch and refund once`, async () => {
+    setAtomicModeForTests(mode);
+    const u = `u${user++}`;
+    await grantCredits(u, 10);
+    const storage = {
+      putPrivate: async () => assert.fail('blocked output must not be stored'),
+      getReadUrl: async () => assert.fail('blocked output must not be signed'),
+    };
+    let releaseReview!: () => void;
+    const bothReviewing = new Promise<void>((resolve) => {
+      releaseReview = resolve;
+    });
+    let reviews = 0;
+    const deps: Parameters<typeof submitModeratedTask>[0] = {
+      storage,
+      moderation: {
+        async review(_content, { phase }) {
+          if (phase === 'input') return ['allow'];
+          if (++reviews === 2) releaseReview();
+          await bothReviewing;
+          return ['allow', 'block'];
+        },
+      },
+    };
+    const submitted = await submitModeratedTask(deps, {
+      userId: u,
+      mediaType: 'image',
+      provider: 'generator',
+      model: 'model',
+      prompt: 'prompt',
+      costCredits: 6,
+      generate: async () => ({
+        status: 'processing',
+        providerTaskId: 'job-41',
+      }),
+    });
+    assert.equal(submitted.code, 'accepted');
+    const { taskId } = submitted;
+    assert.equal(await getBalance(u), 4);
+    await assert.rejects(
+      updateTask({
+        taskId,
+        status: AITaskStatus.SUCCESS,
+        taskResult: 'raw output',
+      }),
+      /moderation workflow/
+    );
+    const callback = {
+      taskId,
+      provider: 'generator',
+      providerTaskId: 'job-41',
+      generation: {
+        status: 'success',
+        content: {
+          texts: [],
+          images: [
+            { mimeType: 'image/png', bytes: new Uint8Array([1]) },
+            { mimeType: 'image/png', bytes: new Uint8Array([2]) },
+          ],
+        },
+      },
+    } as const;
+    await assert.rejects(
+      settleModeratedTask(deps, {
+        ...callback,
+        providerTaskId: 'different-job',
+      }),
+      /does not match/
+    );
+    await Promise.all([
+      settleModeratedTask(deps, callback),
+      settleModeratedTask(deps, callback),
+    ]);
+    await settleModeratedTask(deps, callback);
+    assert.equal(reviews, 2);
+    assert.equal(await getBalance(u), 10);
+    assert.deepEqual(await getModeratedTaskForUser(storage, u, taskId), {
+      taskId,
+      status: 'failed',
+      failure: 'output_blocked',
+    });
+  });
+
+  test(`[${mode}] output service failure is retried once then refunded`, async () => {
+    setAtomicModeForTests(mode);
+    const u = `u${user++}`;
+    await grantCredits(u, 10);
+    let outputReviews = 0;
+    const storage = {
+      putPrivate: async () =>
+        assert.fail('unreviewed output must not be stored'),
+      getReadUrl: async () =>
+        assert.fail('unreviewed output must not be signed'),
+    };
+    const submitted = await submitModeratedTask(
+      {
+        storage,
+        moderation: {
+          async review(_content, { phase, signal }) {
+            if (phase === 'input') return ['allow'];
+            outputReviews++;
+            if (outputReviews === 1) {
+              return new Promise<readonly ['allow']>((resolve) => {
+                signal.addEventListener('abort', () => resolve(['allow']), {
+                  once: true,
+                });
+              });
+            }
+            throw new Error('provider unavailable');
+          },
+        },
+      },
+      {
+        userId: u,
+        mediaType: 'text',
+        provider: 'generator',
+        model: 'model',
+        prompt: 'prompt',
+        costCredits: 5,
+        generate: async () => ({
+          status: 'success',
+          content: { texts: ['generated'], images: [] },
+        }),
+      }
+    );
+    assert.equal(submitted.code, 'accepted');
+    assert.equal(outputReviews, 2);
+    assert.equal(await getBalance(u), 10);
+    assert.deepEqual(
+      await getModeratedTaskForUser(storage, u, submitted.taskId),
+      {
+        taskId: submitted.taskId,
+        status: 'failed',
+        failure: 'moderation_unavailable',
+      }
+    );
   });
 
   test(`[${mode}] concurrent renewals of one period create one order`, async () => {

@@ -1,9 +1,10 @@
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, or } from 'drizzle-orm';
 
 import { db } from '@/core/db';
-import { atomic, AtomicGuardError } from '@/core/db/atomic';
+import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
+import type { ModerationImageType } from '@/core/moderation';
 import { aiTask } from '@/config/db/schema';
-import { planConsume, revoke } from '@/modules/credits/service';
+import { planConsume, planRevoke, revoke } from '@/modules/credits/service';
 import { getUuid } from '@/lib/hash';
 
 export enum AITaskStatus {
@@ -13,6 +14,20 @@ export enum AITaskStatus {
   FAILED = 'failed',
   CANCELED = 'canceled',
 }
+
+export type AITask = typeof aiTask.$inferSelect;
+export const MODERATED_AI_TASK_SCENE = 'moderated_ai_task';
+
+export type ApprovedTaskResult = {
+  texts: readonly string[];
+  images: readonly { storageKey: string; mimeType: ModerationImageType }[];
+};
+
+export type ModeratedTaskFailure =
+  | 'output_blocked'
+  | 'moderation_unavailable'
+  | 'generation_failed'
+  | 'result_unavailable';
 
 /**
  * Create an AI task with optional credit consumption.
@@ -25,8 +40,9 @@ export async function createTask(params: {
   prompt: string;
   costCredits?: number;
   options?: any;
-}): Promise<any> {
-  const { userId, mediaType, provider, model, prompt, costCredits, options } =
+  moderated?: boolean;
+}): Promise<AITask> {
+  const { userId, mediaType, provider, model, prompt, costCredits, moderated } =
     params;
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -37,7 +53,8 @@ export async function createTask(params: {
       provider,
       model,
       prompt,
-      status: AITaskStatus.PENDING,
+      status: moderated ? AITaskStatus.PROCESSING : AITaskStatus.PENDING,
+      scene: moderated ? MODERATED_AI_TASK_SCENE : undefined,
       costCredits: costCredits || 0,
     };
 
@@ -54,10 +71,10 @@ export async function createTask(params: {
           })
         : undefined;
     if (plan === null) throw new Error('Insufficient credits');
-    if (plan) {
-      // Stored for revocation if the task fails.
+    if (plan || moderated) {
       taskData.taskInfo = JSON.stringify({
-        creditId: plan.consumedCredit.id,
+        creditId: plan?.consumedCredit.id,
+        moderation: moderated ? { input: 'allow' } : undefined,
       });
     }
 
@@ -99,6 +116,9 @@ export async function updateTask(params: {
     .limit(1);
 
   if (!task) throw new Error('Task not found');
+  if (task.scene === MODERATED_AI_TASK_SCENE) {
+    throw new Error('Use the moderation workflow to update this task');
+  }
 
   // Update task
   const updateData: any = { status };
@@ -106,7 +126,12 @@ export async function updateTask(params: {
     updateData.taskResult = JSON.stringify(taskResult);
   }
 
-  await db().update(aiTask).set(updateData).where(eq(aiTask.id, taskId));
+  await db()
+    .update(aiTask)
+    .set(updateData)
+    .where(
+      and(eq(aiTask.id, taskId), ne(aiTask.scene, MODERATED_AI_TASK_SCENE))
+    );
 
   // Revoke credits on failure
   if (status === AITaskStatus.FAILED && task.taskInfo) {
@@ -121,6 +146,86 @@ export async function updateTask(params: {
   }
 }
 
+export async function bindModeratedProviderTask(
+  taskId: string,
+  providerTaskId: string
+) {
+  if (!providerTaskId.trim() || providerTaskId.length > 191) {
+    throw new Error('Invalid provider task ID');
+  }
+  const where = eq(aiTask.id, taskId);
+  await atomic((q) => [
+    guard({
+      table: aiTask,
+      column: 'userId',
+      where,
+      require: moderatedTaskInProgress(null),
+      message: 'Task can no longer be bound to a provider',
+    }),
+    q.update(aiTask).set({ taskId: providerTaskId }).where(where),
+  ]);
+}
+
+function moderatedTaskInProgress(providerTaskId: string | null) {
+  return and(
+    eq(aiTask.scene, MODERATED_AI_TASK_SCENE),
+    eq(aiTask.status, AITaskStatus.PROCESSING),
+    isNull(aiTask.deletedAt),
+    providerTaskId === null
+      ? isNull(aiTask.taskId)
+      : eq(aiTask.taskId, providerTaskId)
+  )!;
+}
+
+/** Internal persistence step. Call only with a verdict from the server workflow. */
+export async function finishModeratedTask(
+  task: AITask,
+  completion: { result: ApprovedTaskResult } | { failure: ModeratedTaskFailure }
+) {
+  const success = 'result' in completion;
+  const info = JSON.parse(task.taskInfo ?? '{}');
+  const creditId = task.creditId ?? info.creditId;
+  const refund = !success && creditId ? await planRevoke(creditId) : undefined;
+  const where = eq(aiTask.id, task.id);
+
+  try {
+    await atomic((q) => [
+      guard({
+        table: aiTask,
+        column: 'userId',
+        where,
+        require: moderatedTaskInProgress(task.taskId),
+        message: 'Moderated task is no longer processing',
+      }),
+      ...(refund?.steps(q) ?? []),
+      q
+        .update(aiTask)
+        .set({
+          status: success ? AITaskStatus.SUCCESS : AITaskStatus.FAILED,
+          taskInfo: JSON.stringify({
+            ...info,
+            moderation: success
+              ? { input: 'allow', output: 'allow' }
+              : { input: 'allow', failure: completion.failure },
+          }),
+          taskResult: success ? JSON.stringify(completion.result) : null,
+        })
+        .where(where),
+    ]);
+  } catch (error) {
+    if (error instanceof AtomicGuardError) {
+      const latest = await findTask(task.id);
+      if (
+        latest?.scene === MODERATED_AI_TASK_SCENE &&
+        (latest.status === AITaskStatus.SUCCESS ||
+          latest.status === AITaskStatus.FAILED)
+      )
+        return;
+    }
+    throw error;
+  }
+}
+
 /**
  * Get tasks for a user.
  */
@@ -130,7 +235,7 @@ export async function getTasks(params: {
   status?: string;
   page?: number;
   limit?: number;
-}) {
+}): Promise<AITask[]> {
   const { userId, mediaType, status, page = 1, limit = 20 } = params;
 
   return db()
@@ -152,11 +257,22 @@ export async function getTasks(params: {
 /**
  * Find task by ID.
  */
-export async function findTask(taskId: string) {
+export async function findTask(
+  taskId: string,
+  userId?: string
+): Promise<AITask | undefined> {
   const [result] = await db()
     .select()
     .from(aiTask)
-    .where(eq(aiTask.id, taskId))
+    .where(
+      userId === undefined
+        ? eq(aiTask.id, taskId)
+        : and(
+            eq(aiTask.id, taskId),
+            eq(aiTask.userId, userId),
+            isNull(aiTask.deletedAt)
+          )
+    )
     .limit(1);
   return result;
 }

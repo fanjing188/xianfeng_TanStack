@@ -46,6 +46,37 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-09: Opt-in AI task moderation
+
+Products can adopt the server workflow in `src/server/ai-tasks/moderation.ts`.
+The existing task schema supports this workflow. Products adopt it per generation
+endpoint and supply their own moderation provider and private result storage.
+
+- Submit after authentication, rate limiting and server-side price lookup. Pass
+  the final prompts and the bytes of every reference image. Use the reviewed
+  `content` passed to `generate` when calling the generator. The product resolves
+  owned media and decodes static JPEG, PNG or WebP before calling the workflow.
+  Apply the same decoding to generated media, including thumbnails.
+- The moderation adapter returns one decision per text and image in input order,
+  with text decisions first. Its requests should honor the supplied abort signal.
+  Missing verdicts or service errors block release. Input checks have a five-second
+  deadline. Output checks retry once on an unavailable verdict.
+- Return normalized text and image bytes from synchronous generation. For async
+  jobs, submit the provider job ID and call `settleModeratedTask` after a verified
+  callback or trusted poll. If a callback can arrive before submission has saved
+  the provider job ID, use provider retries or polling to reconcile it.
+- Keep generation output private throughout processing. Wire upload hooks such as
+  Gemini's `uploadFile` to private staging, and write approved bytes at the
+  immutable keys passed to `putPrivate`. If a provider supplies URLs, fetch
+  approved provider origins server-side with redirect, size and time limits.
+  Reap abandoned private objects after a grace period using the task's saved
+  result references to retain live approved assets.
+- Return the submit receipt, then use `getModeratedTaskForUser` or
+  `getModeratedTasksForUser` with the authenticated user ID for all frontend
+  results. These methods sign image URLs only after release. Keep responses with
+  signed URLs private and uncached. Older tasks show only status in these views.
+  A blocked or unavailable output fails the task and reverses the task charge.
+
 ## 2026-10-17: Guest posts (off by default)
 
 Outside authors can submit paid articles: they write at
