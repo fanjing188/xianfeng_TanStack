@@ -2,6 +2,7 @@
 
 import { CreditCard, Loader2 } from 'lucide-react';
 
+import type { PaymentProvider } from '@/config/payment-providers';
 import { m } from '@/paraglide/messages.js';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,12 +13,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 
-export type PaymentProvider =
-  | 'stripe'
-  | 'creem'
-  | 'paypal'
-  | 'alipay'
-  | 'wechat';
+export type { PaymentProvider } from '@/config/payment-providers';
 
 interface Props {
   open: boolean;
@@ -33,6 +29,7 @@ const providerLabel: Record<PaymentProvider, string> = {
   stripe: 'Stripe',
   creem: 'Creem',
   paypal: 'PayPal',
+  waffo: 'Waffo Pancake',
   alipay: 'Alipay',
   wechat: 'WeChat Pay',
 };

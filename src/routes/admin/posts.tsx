@@ -12,6 +12,8 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 
 import { tDynamic } from '@/core/i18n/dynamic';
+import { adminErrorMessage } from '@/lib/admin-error-message';
+import { adminStatusLabel } from '@/lib/admin-labels';
 import {
   apiDelete,
   apiGet,
@@ -23,15 +25,15 @@ import {
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
+import { AdminRichTextEditor as RichTextEditor } from '@/blocks/admin-rich-text-editor';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
-import { RichTextEditor } from '@/components/rich-text-editor';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -72,8 +74,8 @@ const TABS = ['all', 'published', 'draft'] as const;
 type Tab = (typeof TABS)[number];
 
 const postSchema = z.object({
-  slug: z.string().min(1),
-  title: z.string().min(1),
+  slug: z.string().min(1, { error: () => m['admin.error.required']() }),
+  title: z.string().min(1, { error: () => m['admin.error.required']() }),
   description: z.string(),
   content: z.string(),
   categories: z.string(),
@@ -158,7 +160,7 @@ function PostsPage() {
       createForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-posts'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const editMutation = useMutation({
@@ -170,7 +172,7 @@ function PostsPage() {
       editForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-posts'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const deleteMutation = useMutation({
@@ -180,7 +182,7 @@ function PostsPage() {
       setDeletingPost(null);
       queryClient.invalidateQueries({ queryKey: ['admin-posts'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   function openEdit(p: Post) {
@@ -218,7 +220,11 @@ function PostsPage() {
     { header: m['admin.posts.author_col'](), cell: (p) => p.authorName || '—' },
     {
       header: m['admin.posts.status_col'](),
-      cell: (p) => <Badge variant={statusVariant(p.status)}>{p.status}</Badge>,
+      cell: (p) => (
+        <Badge variant={statusVariant(p.status)}>
+          {adminStatusLabel('admin.posts.status_', p.status)}
+        </Badge>
+      ),
     },
     {
       header: m['admin.posts.created_at'](),
@@ -326,7 +332,11 @@ function PostsPage() {
                 onValueChange={(v) => field.handleChange(v || 'draft')}
               >
                 <SelectTrigger>
-                  <SelectValue />
+                  <SelectValue>
+                    {(status: string) =>
+                      adminStatusLabel('admin.posts.status_', status)
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="draft">

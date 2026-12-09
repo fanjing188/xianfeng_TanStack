@@ -9,22 +9,21 @@ import { MessageSquare } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { tDynamic } from '@/core/i18n/dynamic';
+import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiGet, apiPatch, apiPost, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
+import { AdminImageUploader as ImageUploader } from '@/blocks/admin-image-uploader';
 import { DataTable, type Column } from '@/components/data-table';
-import {
-  ImageUploader,
-  type ImageUploaderValue,
-} from '@/components/image-uploader';
+import type { ImageUploaderValue } from '@/components/image-uploader';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
-  DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -161,7 +160,7 @@ function AdminTicketsPage() {
       setReplyAttachments([]);
       setReplyUploaderKey((k) => k + 1);
     } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+      toast.error(adminErrorMessage(e));
     }
   }
 
@@ -178,7 +177,7 @@ function AdminTicketsPage() {
       await openDetail(activeTicket);
       refreshList();
     } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+      toast.error(adminErrorMessage(e));
     } finally {
       setReplying(false);
     }
@@ -192,7 +191,7 @@ function AdminTicketsPage() {
       setActiveTicket({ ...activeTicket, status });
       refreshList();
     } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+      toast.error(adminErrorMessage(e));
     }
   }
 

@@ -12,16 +12,17 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 
 import { tDynamic } from '@/core/i18n/dynamic';
+import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiDelete, apiGet, apiPost, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { DataTable, type Column } from '@/components/data-table';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -47,9 +48,15 @@ interface InviteCodeRow {
 const PAGE_SIZE = 20;
 
 const inviteCodeSchema = z.object({
-  count: z.coerce.number().min(1),
-  maxUses: z.coerce.number().min(1),
-  trialDays: z.coerce.number().min(1),
+  count: z.coerce
+    .number({ error: () => m['admin.error.positive_number']() })
+    .min(1, { error: () => m['admin.error.positive_number']() }),
+  maxUses: z.coerce
+    .number({ error: () => m['admin.error.positive_number']() })
+    .min(1, { error: () => m['admin.error.positive_number']() }),
+  trialDays: z.coerce
+    .number({ error: () => m['admin.error.positive_number']() })
+    .min(1, { error: () => m['admin.error.positive_number']() }),
   note: z.string(),
   expiresAt: z.string(),
 });
@@ -134,7 +141,7 @@ function InviteCodesPage() {
       setPage(1);
       queryClient.invalidateQueries({ queryKey: ['admin-invite-codes'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const deleteMutation = useMutation({
@@ -144,13 +151,13 @@ function InviteCodesPage() {
       setDeletingId(null);
       queryClient.invalidateQueries({ queryKey: ['admin-invite-codes'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   function copyCode(code: string) {
     navigator.clipboard.writeText(code).then(
       () => toast.success(m['admin.invite_codes.copied']()),
-      () => toast.error('Failed')
+      () => toast.error(m['admin.upload.copy_failed']())
     );
   }
 

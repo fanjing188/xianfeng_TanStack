@@ -241,7 +241,7 @@ export function ConversionFunnel() {
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold tabular-nums">
-                {step.value.toLocaleString()}
+                {step.value.toLocaleString('zh-CN')}
               </div>
               {step.hint && (
                 <p className="text-muted-foreground mt-1 text-xs">

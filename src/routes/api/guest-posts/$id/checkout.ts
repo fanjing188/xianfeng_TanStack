@@ -3,6 +3,7 @@ import { guestPostFail, guestPostSession } from '@/server/guest-posts/api';
 import { guestPostSettings } from '@/server/guest-posts/settings';
 import { resolveCharge } from '@/server/payment/charge';
 
+import { GUEST_POST_PAYMENT_PROVIDERS } from '@/config/payment-providers';
 import { getAllConfigs } from '@/modules/config/service';
 import {
   getPayableGuestPost,
@@ -40,12 +41,23 @@ async function POST({
       { minWords: settings.minWords }
     );
     const body = await request.json().catch(() => ({}));
+    let paymentProvider =
+      typeof body.payment_provider === 'string'
+        ? body.payment_provider
+        : undefined;
+    if (paymentProvider === 'waffo') {
+      return respErr('Waffo is not available for guest posts');
+    }
+    if (!paymentProvider && configs.default_payment_provider === 'waffo') {
+      paymentProvider = GUEST_POST_PAYMENT_PROVIDERS.find(
+        (provider) => configs[`${provider}_enabled`] === 'true'
+      );
+      if (!paymentProvider)
+        return respErr('No payment provider is available for guest posts');
+    }
     const charge = await resolveCharge({
       product: pkg,
-      paymentProvider:
-        typeof body.payment_provider === 'string'
-          ? body.payment_provider
-          : undefined,
+      paymentProvider,
       userId: auth.user.id,
       configs,
     });

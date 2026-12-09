@@ -9,21 +9,22 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { adminErrorMessage } from '@/lib/admin-error-message';
+import { adminPermissionTitle } from '@/lib/admin-rbac-label';
 import {
   apiDelete,
-  ApiError,
   apiGet,
   apiPost,
   apiPut,
   type PageResult,
 } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { DataTable, type Column } from '@/components/data-table';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -100,7 +101,7 @@ function PermissionsPage() {
       invalidate();
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : 'Failed');
+      toast.error(adminErrorMessage(err));
     },
   });
 
@@ -113,7 +114,7 @@ function PermissionsPage() {
       invalidate();
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : 'Failed');
+      toast.error(adminErrorMessage(err));
     },
   });
 
@@ -125,7 +126,7 @@ function PermissionsPage() {
       invalidate();
     },
     onError: (err) => {
-      toast.error(err instanceof ApiError ? err.message : 'Failed');
+      toast.error(adminErrorMessage(err));
     },
   });
 
@@ -177,7 +178,9 @@ function PermissionsPage() {
     },
     {
       header: m['admin.permissions.title_col'](),
-      cell: (p) => <span className="text-muted-foreground">{p.title}</span>,
+      cell: (p) => (
+        <span className="text-muted-foreground">{adminPermissionTitle(p)}</span>
+      ),
     },
     {
       header: m['admin.permissions.actions_col'](),

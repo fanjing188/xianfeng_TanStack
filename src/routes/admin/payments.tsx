@@ -11,10 +11,14 @@ import { Pencil, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { tDynamic } from '@/core/i18n/dynamic';
+import { PaymentType, RefundStatus } from '@/core/payment/types';
+import { adminErrorMessage } from '@/lib/admin-error-message';
+import { adminPaymentProvider, adminStatusLabel } from '@/lib/admin-labels';
 import { apiGet, apiPatch, apiPost, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,7 +26,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -138,8 +141,9 @@ function PaymentsPage() {
         page: String(page),
         pageSize: String(PAGE_SIZE),
       });
-      if (tab === 'subscription') params.set('paymentType', 'subscription');
-      if (tab === 'one_time') params.set('paymentType', 'one_time');
+      if (tab === 'subscription')
+        params.set('paymentType', PaymentType.SUBSCRIPTION);
+      if (tab === 'one_time') params.set('paymentType', PaymentType.ONE_TIME);
       if (statusFilter !== 'all') params.set('status', statusFilter);
       if (debouncedSearch) params.set('search', debouncedSearch);
       return apiGet<PageResult<Order>>(`/api/admin/orders?${params}`);
@@ -155,7 +159,7 @@ function PaymentsPage() {
       setEditingOrder(null);
       queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const refundMutation = useMutation({
@@ -164,14 +168,15 @@ function PaymentsPage() {
     onSuccess: (result) => {
       toast.success(
         result.refundStatus === 'pending'
-          ? m['admin.payments.refund_pending']({
-              credits: result.creditsDeducted,
-            })
+          ? m['admin.payments.refund_pending']()
           : m['admin.payments.refund_success']({
               credits: result.creditsDeducted,
             })
       );
-      if (result.creditsDeducted < result.creditsRequested) {
+      if (
+        result.refundStatus !== RefundStatus.PENDING &&
+        result.creditsDeducted < result.creditsRequested
+      ) {
         toast.warning(
           m['admin.payments.refund_credits_short']({
             deducted: result.creditsDeducted,
@@ -182,7 +187,7 @@ function PaymentsPage() {
       if (result.subscriptionError) {
         toast.error(
           m['admin.payments.refund_cancel_failed']({
-            error: result.subscriptionError,
+            error: adminErrorMessage(result.subscriptionError),
           })
         );
       }
@@ -190,7 +195,7 @@ function PaymentsPage() {
       queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
     },
     onError: (e: Error) => {
-      toast.error(e.message);
+      toast.error(adminErrorMessage(e));
       queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
     },
   });
@@ -222,7 +227,7 @@ function PaymentsPage() {
 
   function formatAmount(amount: number, currency: string) {
     const value = amount / 100;
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('zh-CN', {
       style: 'currency',
       currency: currency || 'USD',
     }).format(value);
@@ -288,11 +293,19 @@ function PaymentsPage() {
     },
     {
       header: m['admin.payments.type'](),
-      cell: (o) => o.paymentType || '—',
+      cell: (o) =>
+        o.paymentType
+          ? adminStatusLabel(
+              'admin.payments.tab_',
+              o.paymentType === PaymentType.ONE_TIME
+                ? 'one_time'
+                : o.paymentType
+            )
+          : '—',
     },
     {
       header: m['admin.payments.provider'](),
-      cell: (o) => o.paymentProvider,
+      cell: (o) => adminPaymentProvider(o.paymentProvider),
     },
     {
       header: m['admin.payments.created_at'](),
@@ -378,7 +391,13 @@ function PaymentsPage() {
                 onValueChange={(value) => setStatusFilter(value || 'all')}
               >
                 <SelectTrigger className="h-8 w-[120px]">
-                  <SelectValue />
+                  <SelectValue>
+                    {(status: string) =>
+                      status === 'all'
+                        ? m['admin.payments.tab_all']()
+                        : adminStatusLabel('admin.payments.status_', status)
+                    }
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">
@@ -432,7 +451,11 @@ function PaymentsPage() {
                       onValueChange={(value) => field.handleChange(value || '')}
                     >
                       <SelectTrigger>
-                        <SelectValue />
+                        <SelectValue>
+                          {(status: string) =>
+                            adminStatusLabel('admin.payments.status_', status)
+                          }
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {/* Only an unpaid order can be closed by hand; payment
@@ -514,7 +537,9 @@ function PaymentsPage() {
             <DialogTitle>{m['admin.payments.refund_title']()}</DialogTitle>
             <DialogDescription>
               {m['admin.payments.refund_description']({
-                provider: refundingOrder?.paymentProvider || '',
+                provider: adminPaymentProvider(
+                  refundingOrder?.paymentProvider || ''
+                ),
               })}
             </DialogDescription>
           </DialogHeader>

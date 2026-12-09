@@ -11,6 +11,8 @@ import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
+import { adminErrorMessage } from '@/lib/admin-error-message';
+import { adminPermissionTitle, adminRbacLabel } from '@/lib/admin-rbac-label';
 import {
   apiDelete,
   apiGet,
@@ -21,6 +23,7 @@ import {
   type PageResult,
 } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
@@ -28,7 +31,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -53,8 +55,8 @@ interface Permission {
 const PAGE_SIZE = 20;
 
 const roleSchema = z.object({
-  name: z.string().min(1),
-  title: z.string().min(1),
+  name: z.string().min(1, { error: () => m['admin.error.required']() }),
+  title: z.string().min(1, { error: () => m['admin.error.required']() }),
   description: z.string(),
 });
 type RoleForm = z.infer<typeof roleSchema>;
@@ -125,7 +127,7 @@ function RolesPage() {
       createForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-roles'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const editMutation = useMutation({
@@ -137,7 +139,7 @@ function RolesPage() {
       editForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-roles'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const deleteMutation = useMutation({
@@ -147,7 +149,7 @@ function RolesPage() {
       setDeletingRole(null);
       queryClient.invalidateQueries({ queryKey: ['admin-roles'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const savePermissionsMutation = useMutation({
@@ -157,7 +159,7 @@ function RolesPage() {
       toast.success(m['admin.roles.permissions_saved']());
       setPermRole(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   function openEdit(r: Role) {
@@ -182,7 +184,7 @@ function RolesPage() {
       setAllPermissions(perms);
       setAssignedPermIds(new Set(assigned.map((p) => p.permissionId)));
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(adminErrorMessage(e));
     }
   }
 
@@ -210,12 +212,16 @@ function RolesPage() {
     },
     {
       header: m['admin.roles.title_col'](),
-      cell: (r) => <span className="font-medium">{r.title}</span>,
+      cell: (r) => (
+        <span className="font-medium">{adminRbacLabel(r.title)}</span>
+      ),
     },
     {
       header: m['admin.roles.description_col'](),
       cell: (r) => (
-        <span className="text-muted-foreground">{r.description || '—'}</span>
+        <span className="text-muted-foreground">
+          {r.description ? adminRbacLabel(r.description) : '—'}
+        </span>
       ),
     },
     {
@@ -467,7 +473,9 @@ function RolesPage() {
                     onCheckedChange={() => togglePermission(perm.id)}
                   />
                   <div>
-                    <div className="text-sm font-medium">{perm.title}</div>
+                    <div className="text-sm font-medium">
+                      {adminPermissionTitle(perm)}
+                    </div>
                     <div className="text-muted-foreground font-mono text-xs">
                       {perm.code}
                     </div>

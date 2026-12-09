@@ -9,6 +9,8 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { Coins, Eye, KeyRound, MoreHorizontal, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { adminErrorMessage } from '@/lib/admin-error-message';
+import { adminRbacLabel } from '@/lib/admin-rbac-label';
 import {
   apiDelete,
   apiGet,
@@ -20,6 +22,7 @@ import {
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -27,7 +30,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -207,7 +209,7 @@ function UsersPage() {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
       queryClient.invalidateQueries({ queryKey: ['admin-user', vars.userId] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   function submitCredits() {
@@ -232,7 +234,7 @@ function UsersPage() {
       toast.success(m['admin.users.password_updated']());
       setPasswordUser(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   function openPasswordDialog(u: User) {
@@ -262,7 +264,7 @@ function UsersPage() {
       });
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const removeRoleMutation = useMutation({
@@ -277,7 +279,7 @@ function UsersPage() {
       });
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const toggling = assignRoleMutation.isPending || removeRoleMutation.isPending;
@@ -323,7 +325,7 @@ function UsersPage() {
           <div className="flex flex-wrap gap-1">
             {u.roles.map((r) => (
               <Badge key={r.name} variant="secondary" title={r.name}>
-                {r.title}
+                {adminRbacLabel(r.title)}
               </Badge>
             ))}
           </div>
@@ -358,7 +360,7 @@ function UsersPage() {
       className: 'w-[120px]',
       cell: (u) => (
         <span className="font-medium tabular-nums">
-          {u.credits.toLocaleString()}
+          {u.credits.toLocaleString('zh-CN')}
         </span>
       ),
     },
@@ -490,7 +492,9 @@ function UsersPage() {
                   disabled={toggling}
                 />
                 <div>
-                  <div className="text-sm font-medium">{r.title}</div>
+                  <div className="text-sm font-medium">
+                    {adminRbacLabel(r.title)}
+                  </div>
                   <div className="text-muted-foreground font-mono text-xs">
                     {r.name}
                   </div>
@@ -576,7 +580,7 @@ function UsersPage() {
               {creditsUser
                 ? m['admin.users.manage_credits_for']({
                     name: creditsUser.name || creditsUser.email,
-                    balance: creditsUser.credits.toLocaleString(),
+                    balance: creditsUser.credits.toLocaleString('zh-CN'),
                   })
                 : ''}
             </DialogDescription>

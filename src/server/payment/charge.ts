@@ -21,9 +21,10 @@ export async function resolveCharge(params: {
   const { product, configs } = params;
   const providerKey =
     params.paymentProvider || configs.default_payment_provider || '';
-  const testAmountRaw = providerKey
-    ? configs[`${providerKey}_test_amount`]
-    : undefined;
+  const testAmountRaw =
+    providerKey && providerKey !== 'waffo'
+      ? configs[`${providerKey}_test_amount`]
+      : undefined;
   const testAmount =
     testAmountRaw && (await hasPermission(params.userId, 'admin.access'))
       ? parseInt(testAmountRaw)

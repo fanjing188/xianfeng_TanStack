@@ -28,6 +28,10 @@ export function AppLayout({
   mobileBrand,
   headerExtra,
   profileHref,
+  showLanguageSelector,
+  loadingLabel = 'Loading...',
+  userFallback = 'User',
+  sidebarLabels,
   requirePermission,
   unauthorizedRedirect = '/settings',
 }: {
@@ -40,6 +44,10 @@ export function AppLayout({
   mobileBrand?: React.ReactNode;
   headerExtra?: React.ReactNode;
   profileHref?: string;
+  showLanguageSelector?: boolean;
+  loadingLabel?: string;
+  userFallback?: string;
+  sidebarLabels?: { title: string; description: string; toggle: string };
   requirePermission?: string;
   unauthorizedRedirect?: string;
 }) {
@@ -133,7 +141,7 @@ export function AppLayout({
       <div className="bg-background flex min-h-screen items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <div className="border-primary size-6 animate-spin rounded-full border-2 border-t-transparent" />
-          <span className="text-muted-foreground text-sm">Loading...</span>
+          <span className="text-muted-foreground text-sm">{loadingLabel}</span>
         </div>
       </div>
     );
@@ -149,12 +157,15 @@ export function AppLayout({
         brandHref={brandHref}
         navItems={navItems}
         footerNavItems={footerNavItems}
+        mobileTitle={sidebarLabels?.title}
+        mobileDescription={sidebarLabels?.description}
         footer={
           <UserMenu
-            name={session.user.name || 'User'}
+            name={session.user.name || userFallback}
             email={session.user.email}
             image={session.user.image}
             profileHref={profileHref}
+            showLanguageSelector={showLanguageSelector}
           />
         }
       />
@@ -170,7 +181,7 @@ export function AppLayout({
           )}
         >
           <div className="flex items-center gap-2 px-4">
-            <SidebarTrigger className="-ml-1" />
+            <SidebarTrigger className="-ml-1" label={sidebarLabels?.toggle} />
           </div>
           <div className="flex-1" />
           {headerExtra && (

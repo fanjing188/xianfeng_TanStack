@@ -19,7 +19,7 @@ interface OverviewStats {
 // zero-decimal currencies (JPY, KRW…) aren't divided by 100.
 function formatMoney(amount: number, currency: string) {
   try {
-    const fmt = new Intl.NumberFormat(undefined, {
+    const fmt = new Intl.NumberFormat('zh-CN', {
       style: 'currency',
       currency: currency.toUpperCase(),
     });
@@ -44,7 +44,7 @@ function AdminPage() {
     {
       title: m['admin.stats.total_users'](),
       icon: Users,
-      value: stats ? stats.users.total.toLocaleString() : pending,
+      value: stats ? stats.users.total.toLocaleString('zh-CN') : pending,
       hint: stats
         ? m['admin.stats.new_24h']({ count: stats.users.new24h })
         : null,
@@ -69,7 +69,9 @@ function AdminPage() {
     {
       title: m['admin.stats.active_subscriptions'](),
       icon: Repeat,
-      value: stats ? stats.subscriptions.active.toLocaleString() : pending,
+      value: stats
+        ? stats.subscriptions.active.toLocaleString('zh-CN')
+        : pending,
       hint: stats
         ? m['admin.stats.trialing']({ count: stats.subscriptions.trialing })
         : null,
@@ -77,7 +79,7 @@ function AdminPage() {
     {
       title: m['admin.stats.open_tickets'](),
       icon: LifeBuoy,
-      value: stats ? stats.openTickets.toLocaleString() : pending,
+      value: stats ? stats.openTickets.toLocaleString('zh-CN') : pending,
       hint: stats ? m['admin.stats.open_tickets_hint']() : null,
     },
   ];

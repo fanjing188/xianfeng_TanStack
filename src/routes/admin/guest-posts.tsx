@@ -10,6 +10,7 @@ import { ExternalLink, Eye } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { tDynamic } from '@/core/i18n/dynamic';
+import { adminErrorMessage } from '@/lib/admin-error-message';
 import {
   apiGet,
   apiPatch,
@@ -32,18 +33,14 @@ import {
   type GuestPostRow,
   type GuestPostStatus,
 } from '@/hooks/use-guest-posts';
+import { DialogContent } from '@/blocks/admin-dialog';
+import { AdminRichTextEditor as RichTextEditor } from '@/blocks/admin-rich-text-editor';
 import { DataTable, type Column } from '@/components/data-table';
 import { MarkdownContent } from '@/components/markdown-content';
-import { RichTextEditor } from '@/components/rich-text-editor';
 import { SlugInput } from '@/components/slug-input';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -324,7 +321,7 @@ function ReviewPanel({
       onChanged();
       onDone();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
   // Refunds the order (dedicated permission); the refund marks it rejected.
   const reject = useMutation({
@@ -334,7 +331,7 @@ function ReviewPanel({
       onChanged();
       onDone();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
   const restore = useMutation({
     mutationFn: async (action: 'republish' | 'request_changes') => {
@@ -347,7 +344,7 @@ function ReviewPanel({
       onChanged();
       onDone();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
   const unpublish = useMutation({
     mutationFn: () => apiPatch(`/api/admin/guest-posts/${id}`, { note }),
@@ -356,7 +353,7 @@ function ReviewPanel({
       onChanged();
       onDone();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
   const saveEdit = useMutation({
     mutationFn: save,
@@ -367,11 +364,13 @@ function ReviewPanel({
       await detail.refetch();
       setDraft(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   if (detail.isError) {
-    return <p className="text-muted-foreground">{detail.error.message}</p>;
+    return (
+      <p className="text-muted-foreground">{adminErrorMessage(detail.error)}</p>
+    );
   }
   if (detail.isPending || !draft) {
     return <p className="text-muted-foreground">{m['admin.loading']()}</p>;

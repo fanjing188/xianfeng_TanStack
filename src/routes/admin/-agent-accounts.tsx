@@ -4,6 +4,8 @@ import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Link } from '@/core/i18n/navigation';
+import { adminErrorMessage } from '@/lib/admin-error-message';
+import { adminRbacLabel } from '@/lib/admin-rbac-label';
 import {
   apiDelete,
   apiGet,
@@ -14,6 +16,7 @@ import {
 import { formatDateTime } from '@/lib/time';
 import { m } from '@/paraglide/messages.js';
 import { useConfirm } from '@/hooks/use-confirm';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -26,7 +29,6 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -143,7 +145,7 @@ export function AgentAccounts({ onConnect }: { onConnect?: () => void }) {
       // A new agent is useless without a key — go straight to issuing one.
       if (newId) setKeysFor(newId);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   // Delete agent
@@ -156,7 +158,7 @@ export function AgentAccounts({ onConnect }: { onConnect?: () => void }) {
       refresh();
       toast.success(m['admin.agent.deleted']());
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   // Keys dialog
@@ -182,7 +184,7 @@ export function AgentAccounts({ onConnect }: { onConnect?: () => void }) {
       setKeyName('');
       refresh();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
   const revokeMutation = useMutation({
     mutationFn: (id: string) =>
@@ -191,7 +193,7 @@ export function AgentAccounts({ onConnect }: { onConnect?: () => void }) {
       toast.success(m['admin.agent.revoked']());
       refresh();
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
   function closeKeys() {
     setKeysFor(null);
@@ -256,7 +258,7 @@ export function AgentAccounts({ onConnect }: { onConnect?: () => void }) {
                         {agent.roles.length ? (
                           agent.roles.map((r) => (
                             <Badge key={r.id} variant="secondary">
-                              {r.title || r.name}
+                              {adminRbacLabel(r.title || r.name)}
                             </Badge>
                           ))
                         ) : (
@@ -372,13 +374,15 @@ export function AgentAccounts({ onConnect }: { onConnect?: () => void }) {
                       }
                     />
                     <span>
-                      <span className="font-medium">{r.title || r.name}</span>{' '}
+                      <span className="font-medium">
+                        {adminRbacLabel(r.title || r.name)}
+                      </span>{' '}
                       <code className="text-muted-foreground text-xs">
                         {r.name}
                       </code>
                       {r.description && (
                         <span className="text-muted-foreground block text-xs">
-                          {r.description}
+                          {adminRbacLabel(r.description)}
                         </span>
                       )}
                     </span>
@@ -450,7 +454,7 @@ export function AgentAccounts({ onConnect }: { onConnect?: () => void }) {
                   id="key-name"
                   value={keyName}
                   maxLength={100}
-                  placeholder="default"
+                  placeholder={m['admin.agent.key_name_example']()}
                   onChange={(e) => setKeyName(e.target.value)}
                 />
               </div>

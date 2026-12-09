@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, type LucideIcon } from 'lucide-react';
 
 import { Link, usePathname } from '@/core/i18n/navigation';
-import { localizeHref } from '@/paraglide/runtime.js';
+import { localizePublicHref } from '@/core/i18n/public-locale';
 import {
   Sidebar,
   SidebarContent,
@@ -46,6 +46,8 @@ export function AppSidebar({
   footer,
   variant = 'inset',
   collapsible = 'offcanvas',
+  mobileTitle,
+  mobileDescription,
 }: {
   brand: React.ReactNode;
   /** Logo image shown before the brand (alone on the icon rail). */
@@ -57,6 +59,8 @@ export function AppSidebar({
   variant?: 'sidebar' | 'floating' | 'inset';
   /** offcanvas hides the sidebar on toggle; icon shrinks it to an icon rail. */
   collapsible?: 'offcanvas' | 'icon';
+  mobileTitle?: string;
+  mobileDescription?: string;
 }) {
   const pathname = usePathname();
   // A misconfigured logo URL falls back to the text brand, not a broken image.
@@ -148,7 +152,12 @@ export function AppSidebar({
   }
 
   return (
-    <Sidebar variant={variant} collapsible={collapsible}>
+    <Sidebar
+      variant={variant}
+      collapsible={collapsible}
+      mobileTitle={mobileTitle}
+      mobileDescription={mobileDescription}
+    >
       {/* Same height as the content header (h-14) so the brand centers on
           the sidebar toggle, with equal space above and below. */}
       <SidebarHeader className="h-14 justify-center py-0">
@@ -273,7 +282,7 @@ export function AppSidebar({
                 <SidebarMenuItem key={item.href}>
                   {item.newTab ? (
                     <a
-                      href={localizeHref(item.href)}
+                      href={localizePublicHref(item.href)}
                       target="_blank"
                       rel="noopener noreferrer"
                     >

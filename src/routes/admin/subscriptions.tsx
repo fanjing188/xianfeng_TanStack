@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 
 import { tDynamic } from '@/core/i18n/dynamic';
+import { adminPaymentProvider, adminStatusLabel } from '@/lib/admin-labels';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
@@ -75,7 +76,7 @@ function SubscriptionsPage() {
   function formatAmount(amount: number | null, currency: string | null) {
     if (amount == null) return '—';
     const value = amount / 100;
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('zh-CN', {
       style: 'currency',
       currency: currency || 'USD',
     }).format(value);
@@ -120,15 +121,27 @@ function SubscriptionsPage() {
     },
     {
       header: m['admin.subscriptions.interval'](),
-      cell: (s) => s.interval || '—',
+      cell: (s) =>
+        s.interval
+          ? adminStatusLabel('admin.subscriptions.interval_', s.interval)
+          : '—',
     },
     {
       header: m['admin.subscriptions.status'](),
-      cell: (s) => <Badge variant={statusVariant(s.status)}>{s.status}</Badge>,
+      cell: (s) => (
+        <Badge variant={statusVariant(s.status)}>
+          {adminStatusLabel(
+            s.status === 'pending'
+              ? 'admin.subscriptions.status_'
+              : 'settings.billing.tab_',
+            s.status
+          )}
+        </Badge>
+      ),
     },
     {
       header: m['admin.subscriptions.provider'](),
-      cell: (s) => s.paymentProvider,
+      cell: (s) => adminPaymentProvider(s.paymentProvider),
     },
     {
       header: m['admin.subscriptions.period'](),

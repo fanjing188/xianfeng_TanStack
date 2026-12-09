@@ -26,6 +26,7 @@ import {
   type Setting,
 } from '@/modules/config/settings';
 import { getTestSpec } from '@/modules/config/settings-test-specs';
+import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiGet, apiPost } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
@@ -51,6 +52,15 @@ import { Switch } from '@/components/ui/switch';
 
 function AdminSettingsPage() {
   const placeholders: Record<string, string> = {
+    app_name: m['admin.settings.placeholders.app_name'](),
+    app_description: m['admin.settings.placeholders.app_description'](),
+    initial_credits_description:
+      m['admin.settings.placeholders.initial_credits_description'](),
+    wechat_api_v3_key: m['admin.settings.placeholders.wechat_api_v3_key'](),
+    cloudflare_email_api_token:
+      m['admin.settings.placeholders.cloudflare_email_api_token'](),
+    cloudflare_email_account_id:
+      m['admin.settings.placeholders.cloudflare_email_account_id'](),
     creem_test_amount: m['admin.settings.placeholders.creem_test_amount'](),
     paypal_test_amount: m['admin.settings.placeholders.paypal_test_amount'](),
     alipay_test_amount: m['admin.settings.placeholders.alipay_test_amount'](),
@@ -132,7 +142,7 @@ function AdminSettingsPage() {
       toast.success(m['admin.settings.applied']());
     },
     onError: (err: any) => {
-      toast.error(err?.message || m['admin.settings.save_error']());
+      toast.error(adminErrorMessage(err, m['admin.settings.save_error']()));
     },
   });
 
@@ -165,7 +175,7 @@ function AdminSettingsPage() {
       router.invalidate();
     },
     onError: (err: any) => {
-      toast.error(err?.message || m['admin.settings.save_error']());
+      toast.error(adminErrorMessage(err, m['admin.settings.save_error']()));
     },
   });
 
@@ -178,7 +188,7 @@ function AdminSettingsPage() {
       queryClient.invalidateQueries({ queryKey: ['public-config'] });
     },
     onError: (err: any) => {
-      toast.error(err?.message || m['admin.settings.save_error']());
+      toast.error(adminErrorMessage(err, m['admin.settings.save_error']()));
     },
   });
 
@@ -466,6 +476,12 @@ const INSTANT_SETTINGS = new Set([
   'user_theme_enabled',
 ]);
 
+function settingOptionLabel(option: { value: string; label: string }) {
+  const key = `admin.settings.option.${option.value}`;
+  const translated = tDynamic(key);
+  return translated === key ? option.label : translated;
+}
+
 function SettingField({
   setting,
   label,
@@ -529,14 +545,23 @@ function SettingField({
     return (
       <div className="space-y-2">
         <Label htmlFor={setting.name}>{label}</Label>
-        <Select value={value} onValueChange={(v) => onChange(v || '')}>
+        <Select
+          items={setting.options.map((option) => ({
+            value: option.value,
+            label: settingOptionLabel(option),
+          }))}
+          value={value}
+          onValueChange={(v) => onChange(v || '')}
+        >
           <SelectTrigger>
-            <SelectValue placeholder={placeholder || 'Select...'} />
+            <SelectValue
+              placeholder={placeholder || m['admin.select_placeholder']()}
+            />
           </SelectTrigger>
           <SelectContent>
             {setting.options.map((opt) => (
               <SelectItem key={opt.value} value={opt.value}>
-                {opt.label}
+                {settingOptionLabel(opt)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -577,6 +602,13 @@ function SettingField({
         }
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onPaste={(event) => {
+          if (setting.name !== 'waffo_private_key') return;
+          const key = event.clipboardData.getData('text').trim();
+          if (!/[\r\n]/.test(key)) return;
+          event.preventDefault();
+          onChange(key.replace(/\r\n?|\n/g, '\\n'));
+        }}
         placeholder={placeholder}
       />
       {extra}

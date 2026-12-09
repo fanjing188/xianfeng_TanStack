@@ -194,7 +194,9 @@ function AgentPage() {
                 doesn't set (it sets data-orientation) — force it here. */}
             <Tabs defaultValue="skill" className="flex-col">
               <TabsList>
-                <TabsTrigger value="skill">Skill</TabsTrigger>
+                <TabsTrigger value="skill">
+                  {m['admin.agent.skill_tab']()}
+                </TabsTrigger>
                 <TabsTrigger value="mcp">MCP</TabsTrigger>
               </TabsList>
               <TabsContent value="skill" className="space-y-3 pt-3">

@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 
 import { tDynamic } from '@/core/i18n/dynamic';
+import { adminStatusLabel } from '@/lib/admin-labels';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
@@ -101,11 +102,14 @@ function CreditsPage() {
     },
     {
       header: m['admin.credits.type'](),
-      cell: (c) => c.transactionType,
+      cell: (c) => adminStatusLabel('admin.credits.tab_', c.transactionType),
     },
     {
       header: m['admin.credits.scene'](),
-      cell: (c) => c.transactionScene || '—',
+      cell: (c) =>
+        c.transactionScene
+          ? adminStatusLabel('admin.credits.scene_', c.transactionScene)
+          : '—',
     },
     {
       header: m['admin.credits.description'](),

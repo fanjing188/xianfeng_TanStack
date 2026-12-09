@@ -85,6 +85,14 @@ function AdminLayout() {
       logo={envConfigs.app_logo}
       brandHref="/admin"
       profileHref="/settings/profile"
+      showLanguageSelector={false}
+      loadingLabel={m['admin.loading']()}
+      userFallback={m['admin.account_fallback']()}
+      sidebarLabels={{
+        title: m['admin.sidebar.title'](),
+        description: m['admin.sidebar.description'](),
+        toggle: m['admin.sidebar.toggle'](),
+      }}
       requirePermission="admin.*"
     >
       <Outlet />

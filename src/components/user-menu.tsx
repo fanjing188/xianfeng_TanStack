@@ -15,15 +15,11 @@ import { useTheme } from 'next-themes';
 import { signOut } from '@/core/auth/client';
 import { tDynamic } from '@/core/i18n/dynamic';
 import { useRouter } from '@/core/i18n/navigation';
+import { localizePublicHref } from '@/core/i18n/public-locale';
 import { THEMES } from '@/config/appearance';
 import { localeNames } from '@/config/locale';
 import { m } from '@/paraglide/messages.js';
-import {
-  getLocale,
-  locales,
-  localizeHref,
-  setLocale,
-} from '@/paraglide/runtime.js';
+import { getLocale, locales, setLocale } from '@/paraglide/runtime.js';
 import { useAppearance } from '@/hooks/use-appearance';
 import { ThemeDot } from '@/components/appearance-options';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -51,11 +47,13 @@ export function UserMenu({
   email,
   image,
   profileHref,
+  showLanguageSelector = true,
 }: {
   name: string;
   email: string;
   image?: string | null;
   profileHref?: string;
+  showLanguageSelector?: boolean;
 }) {
   const router = useRouter();
   const locale = getLocale();
@@ -134,30 +132,34 @@ export function UserMenu({
             {profileHref && (
               <DropdownMenuItem
                 onClick={() => {
-                  window.open(localizeHref(profileHref), '_blank');
+                  window.open(localizePublicHref(profileHref), '_blank');
                 }}
               >
                 <UserIcon className="size-4" />
                 {m['common.nav.profile']()}
               </DropdownMenuItem>
             )}
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger className="gap-2 px-2 py-2">
-                <LanguagesIcon className="size-4" />
-                <span className="flex-1">{localeNames[locale] || locale}</span>
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                {locales.map((loc) => (
-                  <DropdownMenuItem
-                    key={loc}
-                    onClick={() => handleLocaleSwitch(loc)}
-                  >
-                    <span className="flex-1">{localeNames[loc] || loc}</span>
-                    {loc === locale && <CheckIcon className="size-3.5" />}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
+            {showLanguageSelector && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger className="gap-2 px-2 py-2">
+                  <LanguagesIcon className="size-4" />
+                  <span className="flex-1">
+                    {localeNames[locale] || locale}
+                  </span>
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {locales.map((loc) => (
+                    <DropdownMenuItem
+                      key={loc}
+                      onClick={() => handleLocaleSwitch(loc)}
+                    >
+                      <span className="flex-1">{localeNames[loc] || loc}</span>
+                      {loc === locale && <CheckIcon className="size-3.5" />}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
             {!colorModeForced && (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger className="gap-2 px-2 py-2">

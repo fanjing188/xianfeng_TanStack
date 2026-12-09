@@ -1,18 +1,13 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 
+import {
+  GUEST_POST_PAYMENT_PROVIDERS,
+  type PaymentProvider,
+} from '@/config/payment-providers';
 import { apiPost } from '@/lib/api-client';
 import { getLocale } from '@/paraglide/runtime.js';
 import { usePublicConfig } from '@/hooks/use-public-config';
-import type { PaymentProvider } from '@/components/payment-provider-modal';
-
-const ALL_PROVIDERS: PaymentProvider[] = [
-  'stripe',
-  'creem',
-  'paypal',
-  'alipay',
-  'wechat',
-];
 
 /**
  * Pay for a guest post draft (which submits it for review): the site's
@@ -25,7 +20,7 @@ export function useGuestPostCheckout(opts: {
 }) {
   const configQuery = usePublicConfig();
   const configs = configQuery.data ?? {};
-  const providers = ALL_PROVIDERS.filter(
+  const providers = GUEST_POST_PAYMENT_PROVIDERS.filter(
     (p) => configs[`${p}_enabled`] === 'true'
   );
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -59,11 +54,10 @@ export function useGuestPostCheckout(opts: {
       setPickerOpen(true);
       return;
     }
-    startPay(
-      (configs.default_payment_provider ||
-        providers[0] ||
-        'stripe') as PaymentProvider
-    );
+    const configuredDefault = configs.default_payment_provider;
+    const provider =
+      configuredDefault === 'waffo' ? providers[0] : configuredDefault;
+    startPay((provider || providers[0] || 'stripe') as PaymentProvider);
   }
 
   return {

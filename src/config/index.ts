@@ -44,6 +44,15 @@ export const envConfigs: Record<string, string> = {
   paypal_webhook_id: procEnv.PAYPAL_WEBHOOK_ID ?? '',
   paypal_environment: procEnv.PAYPAL_ENVIRONMENT ?? 'production',
 
+  // Payment - Waffo Pancake
+  waffo_enabled: procEnv.WAFFO_ENABLED ?? 'false',
+  waffo_environment: procEnv.WAFFO_ENVIRONMENT ?? 'test',
+  waffo_merchant_id: procEnv.WAFFO_MERCHANT_ID ?? '',
+  waffo_store_id: procEnv.WAFFO_STORE_ID ?? '',
+  waffo_private_key: procEnv.WAFFO_PRIVATE_KEY ?? '',
+  waffo_webhook_public_key: procEnv.WAFFO_WEBHOOK_PUBLIC_KEY ?? '',
+  waffo_product_ids_mapping: procEnv.WAFFO_PRODUCT_IDS_MAPPING ?? '',
+
   // Payment - Alipay
   alipay_app_id: procEnv.ALIPAY_APP_ID ?? '',
   alipay_private_key: procEnv.ALIPAY_PRIVATE_KEY ?? '',

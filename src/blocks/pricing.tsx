@@ -18,28 +18,21 @@ import { toast } from 'sonner';
 
 import { useSession } from '@/core/auth/client';
 import { useRouter } from '@/core/i18n/navigation';
+import {
+  PAYMENT_PROVIDERS,
+  type PaymentProvider,
+} from '@/config/payment-providers';
 import { apiPost } from '@/lib/api-client';
 import { currentPathWithQuery } from '@/lib/redirect';
 import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
 import { usePublicConfig } from '@/hooks/use-public-config';
-import {
-  PaymentProviderModal,
-  type PaymentProvider,
-} from '@/components/payment-provider-modal';
+import { PaymentProviderModal } from '@/components/payment-provider-modal';
 import {
   PricingTable,
   type PricingGroup,
   type PricingPlan,
 } from '@/components/pricing-table';
-
-const ALL_PROVIDERS: PaymentProvider[] = [
-  'stripe',
-  'creem',
-  'paypal',
-  'alipay',
-  'wechat',
-];
 
 export function Pricing({ title }: { title?: string } = {}) {
   const router = useRouter();
@@ -53,9 +46,20 @@ export function Pricing({ title }: { title?: string } = {}) {
     useState<PaymentProvider | null>(null);
 
   const enabledProviders = useMemo<PaymentProvider[]>(
-    () => ALL_PROVIDERS.filter((p) => configs[`${p}_enabled`] === 'true'),
+    () => PAYMENT_PROVIDERS.filter((p) => configs[`${p}_enabled`] === 'true'),
     [configs]
   );
+
+  const waffoProductIds: string[] = JSON.parse(
+    configs.waffo_product_ids ?? '[]'
+  );
+
+  function providersFor(plan: PricingPlan) {
+    return enabledProviders.filter(
+      (provider) =>
+        provider !== 'waffo' || waffoProductIds.includes(plan.productId ?? '')
+    );
+  }
 
   const starterFeatures = [
     { icon: Folder, label: m['landing.pricing.feature_1_project']() },
@@ -268,7 +272,7 @@ export function Pricing({ title }: { title?: string } = {}) {
     checkoutMutation.mutate({ plan, provider });
   }
 
-  async function handleCheckout(plan: PricingPlan) {
+  function handleCheckout(plan: PricingPlan) {
     if (!session?.user) {
       const callbackUrl = encodeURIComponent(currentPathWithQuery('/pricing'));
       router.push(`/sign-in?callbackUrl=${callbackUrl}`);
@@ -276,21 +280,33 @@ export function Pricing({ title }: { title?: string } = {}) {
     }
 
     const selectEnabled = configs.select_payment_enabled === 'true';
-    const defaultProvider = (configs.default_payment_provider ||
-      enabledProviders[0] ||
-      'stripe') as PaymentProvider;
+    const providers = providersFor(plan);
+    const configuredDefault = configs.default_payment_provider as
+      | PaymentProvider
+      | undefined;
+    const defaultProvider =
+      configuredDefault === 'waffo' && !providers.includes('waffo')
+        ? providers[0]
+        : configuredDefault ||
+          providers[0] ||
+          (enabledProviders.includes('waffo') ? undefined : 'stripe');
 
-    if (selectEnabled && enabledProviders.length > 1) {
+    if (!defaultProvider) {
+      toast.error(m['common.pricing.no_payment_method']());
+      return;
+    }
+
+    if (selectEnabled && providers.length > 1) {
       setPendingPlan(plan);
       setModalOpen(true);
       return;
     }
 
-    await startCheckout(plan, defaultProvider);
+    startCheckout(plan, defaultProvider);
   }
 
   function handleProviderSelect(provider: PaymentProvider) {
-    if (!pendingPlan) return;
+    if (!pendingPlan || !providersFor(pendingPlan).includes(provider)) return;
     startCheckout(pendingPlan, provider);
   }
 
@@ -320,7 +336,7 @@ export function Pricing({ title }: { title?: string } = {}) {
             setLoadingProvider(null);
           }
         }}
-        providers={enabledProviders.length ? enabledProviders : ['stripe']}
+        providers={pendingPlan ? providersFor(pendingPlan) : []}
         loadingProvider={loadingProvider}
         onSelect={handleProviderSelect}
         planName={pendingPlan?.name}

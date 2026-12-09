@@ -44,6 +44,10 @@ export const Route = createFileRoute('/api/payment/notify/$provider')({
             return ackSuccess(provider);
           }
 
+          if (provider === 'waffo' && error?.invalidWaffoWebhook === true) {
+            return new Response(null, { status: 400 });
+          }
+
           console.error('webhook error:', error);
 
           // Real failure: answer non-2xx so the provider retries. Returning

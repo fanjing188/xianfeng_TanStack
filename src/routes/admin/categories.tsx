@@ -11,6 +11,8 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
+import { adminErrorMessage } from '@/lib/admin-error-message';
+import { adminStatusLabel } from '@/lib/admin-labels';
 import {
   apiDelete,
   apiGet,
@@ -21,6 +23,7 @@ import {
 } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
@@ -28,7 +31,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -48,8 +50,8 @@ interface Category {
 const PAGE_SIZE = 20;
 
 const categorySchema = z.object({
-  slug: z.string().min(1),
-  title: z.string().min(1),
+  slug: z.string().min(1, { error: () => m['admin.error.required']() }),
+  title: z.string().min(1, { error: () => m['admin.error.required']() }),
   description: z.string(),
 });
 type CategoryForm = z.infer<typeof categorySchema>;
@@ -122,7 +124,7 @@ function CategoriesPage() {
       createForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const editMutation = useMutation({
@@ -134,7 +136,7 @@ function CategoriesPage() {
       editForm.reset();
       queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const deleteMutation = useMutation({
@@ -144,7 +146,7 @@ function CategoriesPage() {
       setDeletingCat(null);
       queryClient.invalidateQueries({ queryKey: ['admin-categories'] });
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(adminErrorMessage(e)),
   });
 
   const columns: Column<Category>[] = [
@@ -168,7 +170,7 @@ function CategoriesPage() {
       header: m['admin.categories.status_col'](),
       cell: (c) => (
         <Badge variant={c.status === 'published' ? 'default' : 'secondary'}>
-          {c.status}
+          {adminStatusLabel('admin.posts.status_', c.status)}
         </Badge>
       ),
     },

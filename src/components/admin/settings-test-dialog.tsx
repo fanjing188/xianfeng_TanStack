@@ -4,17 +4,19 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 
+import { tDynamic } from '@/core/i18n/dynamic';
 import type {
   TestField,
   TestResult,
   TestSpec,
 } from '@/modules/config/settings-test-specs';
+import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiPost } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -54,10 +56,10 @@ export function SettingsTestDialog({
     onSuccess: (data) => {
       setResult(data);
     },
-    onError: (err: any) => {
+    onError: (error) => {
       setResult({
         success: false,
-        message: err?.message || m['admin.settings.test.error'](),
+        message: error.message,
       });
     },
   });
@@ -68,7 +70,7 @@ export function SettingsTestDialog({
     if (!open) return;
     const initial: Record<string, string> = {};
     for (const f of spec.fields) {
-      if (f.defaultValue) initial[f.name] = f.defaultValue;
+      if (f.defaultValue) initial[f.name] = localizedDefault(f.defaultValue);
     }
     setInputs(initial);
     setResult(null);
@@ -118,7 +120,12 @@ export function SettingsTestDialog({
             ))}
           </div>
 
-          {result && <TestResultView result={result} />}
+          {result && (
+            <TestResultView
+              result={result}
+              isNotification={group.startsWith('notify_')}
+            />
+          )}
 
           <DialogFooter>
             <Button
@@ -142,6 +149,19 @@ export function SettingsTestDialog({
   );
 }
 
+function localizedDefault(value: string) {
+  switch (value) {
+    case 'Test checkout':
+      return m['admin.settings.test.checkout_description']();
+    case 'Reply with a short greeting.':
+      return m['admin.settings.test.greeting_prompt']();
+    case 'a small red cube, product photography':
+      return m['admin.settings.test.image_prompt']();
+    default:
+      return value;
+  }
+}
+
 function TestInput({
   field,
   value,
@@ -154,7 +174,7 @@ function TestInput({
   return (
     <div className="space-y-2">
       <Label htmlFor={field.name}>
-        {field.label}
+        {tDynamic(`admin.settings.test.field_${field.name}`)}
         {field.required && <span className="text-destructive ml-1">*</span>}
       </Label>
       {field.type === 'textarea' ? (
@@ -185,7 +205,13 @@ function TestInput({
   );
 }
 
-function TestResultView({ result }: { result: TestResult }) {
+function TestResultView({
+  result,
+  isNotification,
+}: {
+  result: TestResult;
+  isNotification: boolean;
+}) {
   return (
     <div
       className={`rounded-lg border p-3 text-sm ${
@@ -201,31 +227,49 @@ function TestResultView({ result }: { result: TestResult }) {
           <XCircle className="text-destructive mt-0.5 size-4 shrink-0" />
         )}
         <span className={result.success ? '' : 'text-destructive'}>
-          {result.message}
+          {result.success
+            ? m['admin.settings.test.success']()
+            : adminErrorMessage(
+                result.message,
+                m['admin.settings.test.error']()
+              )}
         </span>
       </div>
 
       {result.details && Object.keys(result.details).length > 0 && (
         <dl className="mt-3 space-y-1.5 text-xs">
-          {Object.entries(result.details).map(([k, v]) => (
-            <div key={k} className="grid grid-cols-[auto_1fr] gap-2">
-              <dt className="text-muted-foreground whitespace-nowrap">{k}:</dt>
-              <dd className="break-all">
-                {v?.startsWith('http') ? (
-                  <a
-                    href={v}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary underline underline-offset-2"
-                  >
-                    {v}
-                  </a>
-                ) : (
-                  <span className="font-mono">{v}</span>
-                )}
-              </dd>
-            </div>
-          ))}
+          {Object.entries(result.details).map(([k, value]) => {
+            const key = `admin.settings.test.detail.${k.toLowerCase().replaceAll(' ', '_')}`;
+            const label = tDynamic(key);
+            const v = isNotification
+              ? value === 'ok'
+                ? m['admin.settings.test.success']()
+                : m['admin.settings.test.error']()
+              : value === '(empty)'
+                ? m['admin.error.empty_reply']()
+                : value;
+            return (
+              <div key={k} className="grid grid-cols-[auto_1fr] gap-2">
+                <dt className="text-muted-foreground whitespace-nowrap">
+                  {label === key ? k : label}
+                </dt>
+                <dd className="break-all">
+                  {v?.startsWith('http') ? (
+                    <a
+                      href={v}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-primary underline underline-offset-2"
+                    >
+                      {v}
+                    </a>
+                  ) : (
+                    <span className="font-mono">{v}</span>
+                  )}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       )}
     </div>

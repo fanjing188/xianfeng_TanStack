@@ -87,20 +87,43 @@ function ToolbarButton({
   );
 }
 
+const editorLabels = {
+  bold: 'Bold',
+  italic: 'Italic',
+  strikethrough: 'Strikethrough',
+  inline_code: 'Inline code',
+  heading_2: 'Heading 2',
+  heading_3: 'Heading 3',
+  bullet_list: 'Bullet list',
+  ordered_list: 'Ordered list',
+  blockquote: 'Blockquote',
+  code_block: 'Code block',
+  link: 'Link',
+  remove_link: 'Remove link',
+  insert_image: 'Insert image',
+  horizontal_rule: 'Horizontal rule',
+  undo: 'Undo',
+  redo: 'Redo',
+  url: 'URL',
+  upload_failed: 'Upload failed',
+};
+
 function Toolbar({
   editor,
   uploading,
   onPickImage,
+  labels,
 }: {
   editor: Editor;
   uploading: boolean;
   onPickImage: () => void;
+  labels: typeof editorLabels;
 }) {
   const chain = () => editor.chain().focus();
 
   function setLink() {
     const previous = editor.getAttributes('link').href as string | undefined;
-    const url = window.prompt('URL', previous || 'https://');
+    const url = window.prompt(labels.url, previous || 'https://');
     if (url === null) return;
     if (url === '') {
       chain().extendMarkRange('link').unsetLink().run();
@@ -112,28 +135,28 @@ function Toolbar({
   return (
     <div className="border-border bg-muted/30 flex flex-wrap items-center gap-0.5 border-b p-1">
       <ToolbarButton
-        label="Bold"
+        label={labels.bold}
         active={editor.isActive('bold')}
         onClick={() => chain().toggleBold().run()}
       >
         <Bold className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Italic"
+        label={labels.italic}
         active={editor.isActive('italic')}
         onClick={() => chain().toggleItalic().run()}
       >
         <Italic className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Strikethrough"
+        label={labels.strikethrough}
         active={editor.isActive('strike')}
         onClick={() => chain().toggleStrike().run()}
       >
         <Strikethrough className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Inline code"
+        label={labels.inline_code}
         active={editor.isActive('code')}
         onClick={() => chain().toggleCode().run()}
       >
@@ -141,14 +164,14 @@ function Toolbar({
       </ToolbarButton>
       <span className="bg-border mx-1 h-5 w-px" />
       <ToolbarButton
-        label="Heading 2"
+        label={labels.heading_2}
         active={editor.isActive('heading', { level: 2 })}
         onClick={() => chain().toggleHeading({ level: 2 }).run()}
       >
         <Heading2 className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Heading 3"
+        label={labels.heading_3}
         active={editor.isActive('heading', { level: 3 })}
         onClick={() => chain().toggleHeading({ level: 3 }).run()}
       >
@@ -156,28 +179,28 @@ function Toolbar({
       </ToolbarButton>
       <span className="bg-border mx-1 h-5 w-px" />
       <ToolbarButton
-        label="Bullet list"
+        label={labels.bullet_list}
         active={editor.isActive('bulletList')}
         onClick={() => chain().toggleBulletList().run()}
       >
         <List className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Ordered list"
+        label={labels.ordered_list}
         active={editor.isActive('orderedList')}
         onClick={() => chain().toggleOrderedList().run()}
       >
         <ListOrdered className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Blockquote"
+        label={labels.blockquote}
         active={editor.isActive('blockquote')}
         onClick={() => chain().toggleBlockquote().run()}
       >
         <Quote className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Code block"
+        label={labels.code_block}
         active={editor.isActive('codeBlock')}
         onClick={() => chain().toggleCodeBlock().run()}
       >
@@ -185,21 +208,21 @@ function Toolbar({
       </ToolbarButton>
       <span className="bg-border mx-1 h-5 w-px" />
       <ToolbarButton
-        label="Link"
+        label={labels.link}
         active={editor.isActive('link')}
         onClick={setLink}
       >
         <LinkIcon className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Remove link"
+        label={labels.remove_link}
         disabled={!editor.isActive('link')}
         onClick={() => chain().unsetLink().run()}
       >
         <Unlink className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Insert image"
+        label={labels.insert_image}
         disabled={uploading}
         onClick={onPickImage}
       >
@@ -210,21 +233,21 @@ function Toolbar({
         )}
       </ToolbarButton>
       <ToolbarButton
-        label="Horizontal rule"
+        label={labels.horizontal_rule}
         onClick={() => chain().setHorizontalRule().run()}
       >
         <Minus className="size-4" />
       </ToolbarButton>
       <span className="bg-border mx-1 h-5 w-px" />
       <ToolbarButton
-        label="Undo"
+        label={labels.undo}
         disabled={!editor.can().undo()}
         onClick={() => chain().undo().run()}
       >
         <Undo className="size-4" />
       </ToolbarButton>
       <ToolbarButton
-        label="Redo"
+        label={labels.redo}
         disabled={!editor.can().redo()}
         onClick={() => chain().redo().run()}
       >
@@ -239,12 +262,14 @@ export function RichTextEditor({
   onChange,
   placeholder,
   className,
+  labels = editorLabels,
 }: {
   /** markdown in */
   value: string;
   /** markdown out */
   onChange: (markdown: string) => void;
   placeholder?: string;
+  labels?: typeof editorLabels;
   className?: string;
 }) {
   // Tracks the markdown this editor last emitted, so external value updates
@@ -301,10 +326,14 @@ export function RichTextEditor({
       if (data.code === 0 && url) {
         editor.chain().focus().setImage({ src: url }).run();
       } else {
-        toast.error(data.message || 'Upload failed');
+        toast.error(
+          labels === editorLabels && data.message
+            ? data.message
+            : labels.upload_failed
+        );
       }
     } catch {
-      toast.error('Upload failed');
+      toast.error(labels.upload_failed);
     } finally {
       uploadingRef.current = false;
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -331,6 +360,7 @@ export function RichTextEditor({
     >
       <Toolbar
         editor={editor}
+        labels={labels}
         uploading={uploadingRef.current}
         onPickImage={() => fileInputRef.current?.click()}
       />

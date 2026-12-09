@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
@@ -16,11 +16,16 @@ import {
   SubscriptionCycleType,
   type CheckoutSession,
   type PaymentEvent,
+  type PaymentInfo,
   type PaymentOrder,
   type PaymentRefund,
   type PaymentRefundRequest,
+  type PaymentSession,
+  type SubscriptionInfo,
 } from '@/core/payment/types';
+import { WaffoProvider, type WaffoPaymentEvent } from '@/core/payment/waffo';
 import { credit, order, subscription } from '@/config/db/schema';
+import { getWaffoCredentials, getWaffoProductId } from '@/config/waffo';
 import { getAllConfigs } from '@/modules/config/service';
 import {
   calculateCreditExpirationTime,
@@ -59,14 +64,81 @@ enum OrderStatus {
 // be retried after this long; provider idempotency keys make the retry safe.
 const REFUND_STALE_MS = 5 * 60 * 1000;
 
+type WaffoContext = { storeId: string; environment: string };
+
+function waffoContext(configs: ReturnType<typeof getWaffoCredentials>) {
+  return (
+    configs && { storeId: configs.storeId, environment: configs.environment }
+  );
+}
+
+function waffoSessionContext(
+  session: PaymentSession
+): WaffoContext | undefined {
+  const { waffoStoreId, waffoEnvironment } = session.metadata || {};
+  if (
+    typeof waffoStoreId === 'string' &&
+    typeof waffoEnvironment === 'string'
+  ) {
+    return { storeId: waffoStoreId, environment: waffoEnvironment };
+  }
+}
+
+function assertWaffoContext(
+  saved: string | null,
+  expected: WaffoContext | undefined
+) {
+  const context = saved && JSON.parse(saved).waffo;
+  if (
+    context &&
+    (!expected ||
+      context.storeId !== expected.storeId ||
+      context.environment !== expected.environment)
+  ) {
+    throw new Error('Waffo store or environment does not match the order');
+  }
+}
+
+function assertWaffoPayment(
+  info: PaymentInfo | undefined,
+  amount: number,
+  currency: string
+) {
+  const expectedCurrency = currency.toLowerCase();
+  if (
+    !info?.transactionId ||
+    info.amount !== amount ||
+    info.currency?.toLowerCase() !== expectedCurrency ||
+    info.paymentCurrency?.toLowerCase() !== expectedCurrency ||
+    !Number.isSafeInteger(info.paymentAmount) ||
+    info.paymentAmount < amount ||
+    info.paymentAmount <= 0
+  ) {
+    throw new Error(
+      'Waffo payment amount, currency or transaction does not match the order'
+    );
+  }
+}
+
+function validWaffoPeriod(info: SubscriptionInfo) {
+  return (
+    Number.isFinite(info.currentPeriodStart?.getTime()) &&
+    Number.isFinite(info.currentPeriodEnd?.getTime()) &&
+    info.currentPeriodEnd > info.currentPeriodStart
+  );
+}
+
 // --- Payment Manager ---
 
 let manager: PaymentManager | null = null;
 let managerConfigHash = '';
 
-async function getPaymentManager(): Promise<PaymentManager> {
-  const configs = await getAllConfigs();
-  const c = (key: string) => configs[key] || '';
+async function getPaymentManager(
+  configs?: Record<string, string>
+): Promise<PaymentManager> {
+  const settings = configs ?? (await getAllConfigs());
+  const c = (key: string) => settings[key] || '';
+  const waffo = getWaffoCredentials(settings);
 
   // Rebuild manager if provider configs changed
   const hash = JSON.stringify([
@@ -76,6 +148,8 @@ async function getPaymentManager(): Promise<PaymentManager> {
     c('alipay_app_id'),
     c('wechat_mch_id'),
     c('default_payment_provider'),
+    c('waffo_enabled'),
+    waffo,
   ]);
   if (manager && hash === managerConfigHash) return manager;
 
@@ -142,6 +216,13 @@ async function getPaymentManager(): Promise<PaymentManager> {
     );
   }
 
+  if (waffo) {
+    manager.addProvider(
+      new WaffoProvider(waffo),
+      c('waffo_enabled') === 'true' && c('default_payment_provider') === 'waffo'
+    );
+  }
+
   return manager;
 }
 
@@ -169,14 +250,41 @@ export async function createCheckout(params: {
     credits,
     creditsValidDays,
   } = params;
-  const pm = await getPaymentManager();
   const orderNo = getUniSeq('ORD');
   const configs = await getAllConfigs();
+  const pm = await getPaymentManager(configs);
   const appUrl = configs.app_url || 'http://localhost:3000';
 
   // Resolve provider-specific product ID (e.g. Creem product_ids_mapping)
-  const resolvedProvider = provider || pm.getDefaultProvider()?.name;
+  const resolvedProvider =
+    provider ||
+    (configs.default_payment_provider === 'waffo'
+      ? 'waffo'
+      : pm.getDefaultProvider()?.name);
+  if (
+    resolvedProvider &&
+    resolvedProvider !== 'waffo' &&
+    pm.getProvider(resolvedProvider)?.name === 'waffo'
+  ) {
+    throw new Error('Requested payment provider is not available');
+  }
   let resolvedProductId = paymentOrder.productId;
+  const waffo =
+    resolvedProvider === 'waffo' ? getWaffoCredentials(configs) : undefined;
+  if (resolvedProvider === 'waffo') {
+    resolvedProductId =
+      paymentOrder.productId &&
+      getWaffoProductId(configs, paymentOrder.productId);
+    if (
+      configs.waffo_enabled !== 'true' ||
+      !waffo ||
+      pm.getProvider('waffo')?.name !== 'waffo' ||
+      !resolvedProductId ||
+      params.reference?.startsWith('guest_post:')
+    ) {
+      throw new Error('Waffo is not available for this product');
+    }
+  }
   if (resolvedProvider === 'creem' && paymentOrder.productId) {
     const mapping = configs.creem_product_ids_mapping;
     if (mapping) {
@@ -204,7 +312,7 @@ export async function createCheckout(params: {
       cancelUrl:
         paymentOrder.cancelUrl || `${appUrl}/settings/billing?canceled=1`,
     },
-    provider,
+    provider: resolvedProvider === 'waffo' ? 'waffo' : provider,
   });
 
   await db()
@@ -226,9 +334,14 @@ export async function createCheckout(params: {
       paymentInterval: paymentOrder.plan?.interval || null,
       paymentProvider: session.provider,
       paymentSessionId: session.checkoutInfo.sessionId,
-      checkoutInfo: JSON.stringify(session.checkoutInfo),
+      checkoutInfo: JSON.stringify(
+        waffo
+          ? { ...session.checkoutInfo, waffo: waffoContext(waffo) }
+          : session.checkoutInfo
+      ),
       checkoutResult: JSON.stringify(session.checkoutResult),
       checkoutUrl: session.checkoutInfo.checkoutUrl,
+      ...(waffo ? { paymentProductId: resolvedProductId } : {}),
       description: paymentOrder.description || '',
       reference: params.reference || null,
     });
@@ -252,7 +365,13 @@ export async function handlePaymentCallback(orderNo: string) {
   // Query the payment provider for latest status
   const pm = await getPaymentManager();
   const provider = pm.getProvider(existingOrder.paymentProvider);
-  if (!provider) return;
+  if (!provider || provider.name !== existingOrder.paymentProvider) return;
+  if (provider.name === 'waffo') {
+    assertWaffoContext(
+      existingOrder.checkoutInfo,
+      waffoContext(getWaffoCredentials(await getAllConfigs()))
+    );
+  }
 
   const session = await provider.getPaymentSession({
     sessionId: existingOrder.paymentSessionId || existingOrder.orderNo,
@@ -271,10 +390,18 @@ export async function handleWebhook(params: {
   provider: string;
 }): Promise<PaymentEvent> {
   const pm = await getPaymentManager();
-  const event = await pm.getPaymentEvent({
-    req: params.req,
-    provider: params.provider,
-  });
+  const provider = pm.getProvider(params.provider);
+  if (!provider || provider.name !== params.provider) {
+    throw new Error('Payment provider is not configured');
+  }
+  const event = await provider.getPaymentEvent({ req: params.req });
+  if (provider.name === 'waffo') {
+    const { refund } = event as WaffoPaymentEvent;
+    if (refund) {
+      await reconcileWaffoRefund(refund);
+      return event;
+    }
+  }
   const session = event.paymentSession;
   if (!session) return event;
 
@@ -289,13 +416,21 @@ export async function handleWebhook(params: {
       SubscriptionCycleType.RENEWAL
     ) {
       await handleSubscriptionRenewal(session, params.provider);
+      if (
+        params.provider === 'waffo' &&
+        session.metadata?.waffoEventType === 'subscription.recovered'
+      ) {
+        await updateWaffoSubscription(session);
+      }
     } else {
       await handleCheckoutSuccess(session, params.provider);
     }
   } else if (eventType === 'subscribe.updated') {
-    await handleSubscriptionUpdated(session, params.provider);
+    if (params.provider === 'waffo') await updateWaffoSubscription(session);
+    else await handleSubscriptionUpdated(session, params.provider);
   } else if (eventType === 'subscribe.canceled') {
-    await handleSubscriptionCanceled(session, params.provider);
+    if (params.provider === 'waffo') await updateWaffoSubscription(session);
+    else await handleSubscriptionCanceled(session, params.provider);
   }
 
   return event;
@@ -330,7 +465,11 @@ export async function handleCheckoutSuccess(session: any, provider: string) {
     )
     .limit(1);
 
-  if (!existingOrder) return;
+  if (!existingOrder) {
+    if (provider === 'waffo')
+      throw new Error('Waffo checkout order is not available yet');
+    return;
+  }
   await settleCheckoutOrder(existingOrder, session, provider);
 }
 
@@ -356,6 +495,31 @@ export async function settleCheckoutOrder(
   const subscriptionInfo = session.subscriptionInfo;
 
   if (session.paymentStatus === PaymentStatus.SUCCESS) {
+    if (provider === 'waffo') {
+      assertWaffoContext(
+        existingOrder.checkoutInfo,
+        waffoSessionContext(session)
+      );
+      assertWaffoPayment(
+        paymentInfo,
+        existingOrder.amount,
+        existingOrder.currency
+      );
+      if (
+        session.checkoutSessionId !== existingOrder.paymentSessionId ||
+        Boolean(subscriptionInfo) !==
+          (existingOrder.paymentType === PaymentType.SUBSCRIPTION) ||
+        (subscriptionInfo &&
+          (!session.subscriptionId ||
+            subscriptionInfo.subscriptionId !== session.subscriptionId ||
+            subscriptionInfo.interval !== existingOrder.paymentInterval ||
+            !validWaffoPeriod(subscriptionInfo)))
+      ) {
+        throw new Error(
+          'Waffo checkout reference or subscription does not match the order'
+        );
+      }
+    }
     // CNY providers charge exactly the order amount (no coupons or tax on
     // their side), so any mismatch means the notification belongs to some
     // other trade — refuse to settle rather than grant on the wrong payment.
@@ -392,12 +556,17 @@ export async function settleCheckoutOrder(
     // all of it or none (D1 included; see core/db/atomic).
     const subscriptionNo =
       subscriptionInfo && session.subscriptionId ? getSnowId() : undefined;
+    const subscriptionResult =
+      provider === 'waffo'
+        ? JSON.stringify({
+            waffo: JSON.parse(existingOrder.checkoutInfo || '{}').waffo,
+            eventTimestamp: session.metadata?.eventTimestamp,
+          })
+        : JSON.stringify(session.subscriptionResult);
     if (subscriptionNo) {
       orderUpdate.subscriptionNo = subscriptionNo;
       orderUpdate.subscriptionId = session.subscriptionId;
-      orderUpdate.subscriptionResult = JSON.stringify(
-        session.subscriptionResult
-      );
+      orderUpdate.subscriptionResult = subscriptionResult;
     }
 
     const newSub: any = subscriptionNo && {
@@ -408,11 +577,15 @@ export async function settleCheckoutOrder(
       status: subscriptionInfo.status || SubscriptionStatus.ACTIVE,
       paymentProvider: provider,
       subscriptionId: session.subscriptionId,
-      subscriptionResult: JSON.stringify(session.subscriptionResult),
+      subscriptionResult,
       productId: existingOrder.productId,
       description: subscriptionInfo.description || 'Subscription Created',
-      amount: subscriptionInfo.amount,
-      currency: subscriptionInfo.currency,
+      amount:
+        provider === 'waffo' ? existingOrder.amount : subscriptionInfo.amount,
+      currency:
+        provider === 'waffo'
+          ? existingOrder.currency
+          : subscriptionInfo.currency,
       interval: subscriptionInfo.interval,
       intervalCount: subscriptionInfo.intervalCount,
       trialPeriodDays: subscriptionInfo.trialPeriodDays,
@@ -521,6 +694,9 @@ export async function handleSubscriptionRenewal(
     provider,
     subscriptionId: session.subscriptionId,
   });
+  if (provider === 'waffo' && !existingSub) {
+    throw new Error('Waffo subscription is not available yet');
+  }
   if (!existingSub || !existingSub.amount || !existingSub.currency) return;
 
   const subscriptionInfo = session.subscriptionInfo;
@@ -533,6 +709,19 @@ export async function handleSubscriptionRenewal(
   if (session.paymentStatus !== PaymentStatus.SUCCESS) return;
 
   const paymentInfo = session.paymentInfo;
+  if (provider === 'waffo') {
+    assertWaffoContext(
+      existingSub.subscriptionResult,
+      waffoSessionContext(session)
+    );
+    assertWaffoPayment(paymentInfo, existingSub.amount, existingSub.currency);
+    if (
+      !validWaffoPeriod(subscriptionInfo) ||
+      subscriptionInfo.subscriptionId !== existingSub.subscriptionId
+    ) {
+      throw new Error('Waffo renewal has an invalid subscription period');
+    }
+  }
 
   // Idempotency: drop duplicate renewals for the same provider transaction.
   if (paymentInfo?.transactionId) {
@@ -593,7 +782,12 @@ export async function handleSubscriptionRenewal(
         paymentType: 'renew',
         paymentInterval: existingSub.interval || '',
         paymentProvider: provider,
-        checkoutInfo: '',
+        checkoutInfo:
+          provider === 'waffo'
+            ? JSON.stringify({
+                waffo: JSON.parse(existingSub.subscriptionResult || '{}').waffo,
+              })
+            : '',
         description: 'Subscription Renewal',
         productName: existingSub.productName || '',
         planName: existingSub.planName || '',
@@ -619,6 +813,9 @@ export async function handleSubscriptionRenewal(
         .where(
           and(
             eq(subscription.subscriptionNo, existingSub.subscriptionNo),
+            provider === 'waffo'
+              ? ne(subscription.status, SubscriptionStatus.CANCELED)
+              : undefined,
             or(
               isNull(subscription.currentPeriodStart),
               lt(subscription.currentPeriodStart, periodStart)
@@ -641,6 +838,77 @@ export async function handleSubscriptionRenewal(
 }
 
 // --- Subscription Updated ---
+
+async function updateWaffoSubscription(session: PaymentSession) {
+  const info = session.subscriptionInfo;
+  const status = info?.status || session.metadata?.waffoStatus;
+  if (
+    !session.subscriptionId ||
+    !Object.values(SubscriptionStatus).includes(status)
+  ) {
+    throw new Error('Waffo subscription status is missing');
+  }
+  const existing = await findByProviderSubscriptionId({
+    provider: 'waffo',
+    subscriptionId: session.subscriptionId,
+  });
+  if (!existing) throw new Error('Waffo subscription is not available yet');
+
+  assertWaffoContext(existing.subscriptionResult, waffoSessionContext(session));
+  const snapshot = JSON.parse(existing.subscriptionResult || '{}');
+  const eventTimestamp = session.metadata?.eventTimestamp;
+  if (
+    typeof eventTimestamp !== 'string' ||
+    !Number.isFinite(Date.parse(eventTimestamp))
+  ) {
+    throw new Error('Waffo subscription event has an invalid timestamp');
+  }
+  if (
+    existing.status === SubscriptionStatus.CANCELED ||
+    Date.parse(snapshot.eventTimestamp) >= Date.parse(eventTimestamp)
+  )
+    return existing;
+
+  // Compare the stored event so concurrent status updates cannot undo one another.
+  // The paid-period handler owns the separate billing date fields.
+  await db()
+    .update(subscription)
+    .set({
+      status,
+      subscriptionResult: JSON.stringify({ ...snapshot, eventTimestamp }),
+      canceledAt: info?.canceledAt || session.metadata?.waffoCanceledAt || null,
+      canceledEndAt:
+        info?.canceledEndAt ||
+        session.metadata?.waffoCanceledEndAt ||
+        (status === SubscriptionStatus.PENDING_CANCEL
+          ? existing.currentPeriodEnd
+          : null),
+      canceledReason: info?.canceledReason || '',
+      canceledReasonType: info?.canceledReasonType || '',
+    })
+    .where(
+      and(
+        eq(subscription.id, existing.id),
+        ne(subscription.status, SubscriptionStatus.CANCELED),
+        existing.subscriptionResult === null
+          ? isNull(subscription.subscriptionResult)
+          : eq(subscription.subscriptionResult, existing.subscriptionResult)
+      )
+    );
+  const updated = await findBySubscriptionNo(existing.subscriptionNo);
+  if (
+    !updated ||
+    (updated.status !== SubscriptionStatus.CANCELED &&
+      !(
+        Date.parse(
+          JSON.parse(updated.subscriptionResult || '{}').eventTimestamp
+        ) >= Date.parse(eventTimestamp)
+      ))
+  ) {
+    throw new Error('Waffo subscription changed while it was being updated');
+  }
+  return updated;
+}
 
 async function handleSubscriptionUpdated(session: any, provider: string) {
   if (!session.subscriptionId || !session.subscriptionInfo) return;
@@ -705,8 +973,18 @@ export async function cancelUserSubscription(params: {
 
   const pm = await getPaymentManager();
   const provider = pm.getProvider(sub.paymentProvider);
-  if (!provider || !provider.cancelSubscription) {
+  if (
+    !provider ||
+    provider.name !== sub.paymentProvider ||
+    !provider.cancelSubscription
+  ) {
     throw new Error('Cancellation not supported for this provider');
+  }
+  if (provider.name === 'waffo') {
+    assertWaffoContext(
+      sub.subscriptionResult,
+      waffoContext(getWaffoCredentials(await getAllConfigs()))
+    );
   }
 
   const session = await provider.cancelSubscription({
@@ -714,6 +992,9 @@ export async function cancelUserSubscription(params: {
   });
 
   const info = session.subscriptionInfo;
+  if (provider.name === 'waffo') {
+    return updateWaffoSubscription(session);
+  }
   const updated = await updateBySubscriptionNo(subscriptionNo, {
     status: info?.status || SubscriptionStatus.CANCELED,
     canceledAt: info?.canceledAt || new Date(),
@@ -726,6 +1007,89 @@ export async function cancelUserSubscription(params: {
 }
 
 // --- Refund (admin-initiated) ---
+
+async function reconcileWaffoRefund(
+  notification: NonNullable<WaffoPaymentEvent['refund']>
+) {
+  const { refundReference, transactionId, currency, refund } = notification;
+  // The template only applies refunds requested through its admin flow.
+  if (!refundReference) return;
+  const [existing] = await db()
+    .select()
+    .from(order)
+    .where(
+      and(
+        eq(order.orderNo, refundReference),
+        eq(order.paymentProvider, 'waffo'),
+        eq(order.transactionId, transactionId),
+        isNull(order.deletedAt)
+      )
+    )
+    .limit(1);
+  if (!existing || existing.status !== OrderStatus.REFUNDING) return;
+
+  assertWaffoContext(
+    existing.checkoutInfo,
+    waffoContext(getWaffoCredentials(await getAllConfigs()))
+  );
+  if (
+    currency.toLowerCase() !==
+      (existing.paymentCurrency || existing.currency).toLowerCase() ||
+    (notification.originalAmount !== undefined &&
+      notification.originalAmount !== existing.paymentAmount) ||
+    (refund.status === RefundStatus.SUCCEEDED &&
+      refund.amount !== existing.paymentAmount)
+  ) {
+    throw new Error('Waffo refund does not match the full charge');
+  }
+  const saved = JSON.parse(existing.refundResult || '{}');
+  if (!saved.options) {
+    throw new Error('Waffo refund is not ready to reconcile');
+  }
+  if (saved.status !== RefundStatus.PENDING) {
+    // The notification may arrive before the create-ticket response is stored.
+    // Save the original choices and use a read-only provider query to reconcile.
+    await db()
+      .update(order)
+      .set({
+        refundResult: JSON.stringify({
+          status: RefundStatus.PENDING,
+          refund,
+          options: saved.options,
+        }),
+      })
+      .where(
+        and(
+          eq(order.id, existing.id),
+          eq(order.status, OrderStatus.REFUNDING),
+          eq(order.refundResult, existing.refundResult!)
+        )
+      );
+  }
+  try {
+    const result = await refundOrder({
+      orderNo: existing.orderNo,
+      operatorId: saved.options.operatorId,
+    });
+    if (result.refundStatus === RefundStatus.PENDING) {
+      throw new Error('Waffo refund result is not available yet');
+    }
+  } catch (error) {
+    // A confirmed provider decline releases the claim and is safe to ack.
+    const [latest] = await db()
+      .select({ status: order.status })
+      .from(order)
+      .where(eq(order.id, existing.id))
+      .limit(1);
+    if (
+      latest?.status === OrderStatus.REFUNDED ||
+      (refund.status === RefundStatus.FAILED &&
+        latest?.status === OrderStatus.PAID)
+    )
+      return;
+    throw error;
+  }
+}
 
 export async function refundOrder(params: {
   orderNo: string;
@@ -750,9 +1114,10 @@ export async function refundOrder(params: {
     previousResult?.status === RefundStatus.PENDING
       ? previousResult
       : null;
-  const { operatorId, reason, deductCredits, cancelSubscription } = pending
-    ? pending.options
-    : params;
+  const { operatorId, reason, deductCredits, cancelSubscription } =
+    (existingOrder.status === OrderStatus.REFUNDING &&
+      previousResult?.options) ||
+    params;
 
   const staleBefore = new Date(Date.now() - REFUND_STALE_MS);
   if (
@@ -775,6 +1140,21 @@ export async function refundOrder(params: {
   const paidAmount = existingOrder.paymentAmount ?? existingOrder.amount;
   const pm = await getPaymentManager();
   const provider = pm.getProvider(existingOrder.paymentProvider);
+  const isWaffo = existingOrder.paymentProvider === 'waffo';
+  if (isWaffo) {
+    assertWaffoContext(
+      existingOrder.checkoutInfo,
+      waffoContext(getWaffoCredentials(await getAllConfigs()))
+    );
+    if (
+      !existingOrder.transactionId ||
+      !existingOrder.paymentAmount ||
+      !existingOrder.paymentCurrency ||
+      existingOrder.paymentAmount <= 0
+    ) {
+      throw new Error('Waffo charged amount or payment reference is missing');
+    }
+  }
   if (paidAmount > 0) {
     if (
       !provider ||
@@ -791,7 +1171,19 @@ export async function refundOrder(params: {
   //    check works on every dialect without relying on affected-row counts.
   let claim = pending
     ? existingOrder.refundResult!
-    : JSON.stringify({ claim: getUuid() });
+    : JSON.stringify({
+        claim: getUuid(),
+        ...(isWaffo
+          ? {
+              options: {
+                operatorId,
+                reason,
+                deductCredits,
+                cancelSubscription,
+              },
+            }
+          : {}),
+      });
   if (!pending) {
     await db()
       .update(order)
@@ -829,8 +1221,8 @@ export async function refundOrder(params: {
     transactionId: existingOrder.transactionId || undefined,
     invoiceId: existingOrder.invoiceId || undefined,
     paymentType: existingOrder.paymentType || undefined,
-    amount: existingOrder.amount,
-    currency: existingOrder.currency,
+    amount: isWaffo ? paidAmount : existingOrder.amount,
+    currency: isWaffo ? existingOrder.paymentCurrency! : existingOrder.currency,
     reason,
   };
   if (pending) {
@@ -841,12 +1233,14 @@ export async function refundOrder(params: {
     try {
       refund = await provider.refundPayment(request);
     } catch (error) {
-      await db()
-        .update(order)
-        .set({ status: OrderStatus.PAID, refundResult: null })
-        .where(
-          and(eq(order.id, existingOrder.id), eq(order.refundResult, claim))
-        );
+      if (!isWaffo) {
+        await db()
+          .update(order)
+          .set({ status: OrderStatus.PAID, refundResult: null })
+          .where(
+            and(eq(order.id, existingOrder.id), eq(order.refundResult, claim))
+          );
+      }
       throw error;
     }
   }
@@ -856,6 +1250,13 @@ export async function refundOrder(params: {
     Math.floor(deductCredits ?? existingOrder.creditsAmount ?? 0)
   );
   const refundAmount = refund?.amount ?? paidAmount;
+  if (
+    isWaffo &&
+    refund?.status === RefundStatus.SUCCEEDED &&
+    refund.amount !== paidAmount
+  ) {
+    throw new Error('Waffo refund does not match the full charge');
+  }
   if (refund?.status === RefundStatus.FAILED) {
     await db()
       .update(order)
@@ -936,6 +1337,26 @@ export async function refundOrder(params: {
     ]);
     creditsDeducted = deduction.deducted;
   } catch (error: any) {
+    if (isWaffo && error instanceof AtomicGuardError) {
+      const [latest] = await db()
+        .select({ status: order.status, refundResult: order.refundResult })
+        .from(order)
+        .where(eq(order.id, existingOrder.id))
+        .limit(1);
+      if (latest?.status === OrderStatus.REFUNDED) {
+        const saved = JSON.parse(latest.refundResult || '{}');
+        return {
+          orderNo,
+          refundId: saved.refundId || null,
+          refundStatus: RefundStatus.SUCCEEDED,
+          refundAmount,
+          creditsDeducted: saved.creditsDeducted || 0,
+          creditsRequested: creditsToDeduct,
+          subscriptionCanceled: false,
+          subscriptionError: undefined,
+        };
+      }
+    }
     // The provider has already refunded; leave the order in REFUNDING so it
     // can be retried (idempotently) instead of looking like a paid order.
     throw new Error(
@@ -967,13 +1388,17 @@ export async function refundOrder(params: {
           subscriptionId: sub.subscriptionId,
         });
         const info = session.subscriptionInfo;
-        await updateBySubscriptionNo(sub.subscriptionNo, {
-          status: info?.status || SubscriptionStatus.CANCELED,
-          canceledAt: info?.canceledAt || new Date(),
-          canceledEndAt: info?.canceledEndAt || null,
-          canceledReason: reason || 'Refunded by admin',
-          canceledReasonType: 'refund',
-        });
+        if (subProvider.name === 'waffo') {
+          await updateWaffoSubscription(session);
+        } else {
+          await updateBySubscriptionNo(sub.subscriptionNo, {
+            status: info?.status || SubscriptionStatus.CANCELED,
+            canceledAt: info?.canceledAt || new Date(),
+            canceledEndAt: info?.canceledEndAt || null,
+            canceledReason: reason || 'Refunded by admin',
+            canceledReasonType: 'refund',
+          });
+        }
       }
       subscriptionCanceled = true;
     } catch (error: any) {

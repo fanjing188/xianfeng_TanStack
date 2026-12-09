@@ -5,6 +5,9 @@ import { ArrowLeft, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { tDynamic } from '@/core/i18n/dynamic';
+import { adminErrorMessage } from '@/lib/admin-error-message';
+import { adminPaymentProvider, adminStatusLabel } from '@/lib/admin-labels';
+import { adminRbacLabel } from '@/lib/admin-rbac-label';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
@@ -107,7 +110,7 @@ const ORDER_TYPES = [
 ] as const;
 
 function formatAmount(amount: number, currency: string) {
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat('zh-CN', {
     style: 'currency',
     currency: currency || 'USD',
   }).format(amount / 100);
@@ -180,7 +183,10 @@ function UserDetailPage() {
       <div className="space-y-4 p-6">
         <BackLink />
         <p className="text-muted-foreground">
-          {detailQuery.error?.message || m['admin.user_detail.not_found']()}
+          {adminErrorMessage(
+            detailQuery.error,
+            m['admin.user_detail.not_found']()
+          )}
         </p>
       </div>
     );
@@ -239,15 +245,15 @@ function UserDetailPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label={m['admin.user_detail.stat_balance']()}
-          value={stats.creditBalance.toLocaleString()}
+          value={stats.creditBalance.toLocaleString('zh-CN')}
         />
         <Stat
           label={m['admin.user_detail.stat_granted']()}
-          value={stats.creditsGranted.toLocaleString()}
+          value={stats.creditsGranted.toLocaleString('zh-CN')}
         />
         <Stat
           label={m['admin.user_detail.stat_consumed']()}
-          value={stats.creditsConsumed.toLocaleString()}
+          value={stats.creditsConsumed.toLocaleString('zh-CN')}
         />
         <Stat
           label={m['admin.user_detail.stat_paid']()}
@@ -315,14 +321,18 @@ function UserDetailPage() {
                 {user.country || <Empty />}
               </Field>
               <Field label={m['admin.user_detail.locale']()}>
-                {user.locale || <Empty />}
+                {user.locale ? (
+                  adminStatusLabel('admin.settings.option.', user.locale)
+                ) : (
+                  <Empty />
+                )}
               </Field>
               <Field label={m['admin.user_detail.roles']()}>
                 {roles.length > 0 ? (
                   <div className="flex flex-wrap gap-1">
                     {roles.map((r) => (
                       <Badge key={r.roleId} variant="outline">
-                        {r.roleTitle || r.roleName}
+                        {adminRbacLabel(r.roleTitle || r.roleName)}
                       </Badge>
                     ))}
                   </div>
@@ -431,7 +441,7 @@ function UserOrders({ userId }: { userId: string }) {
     },
     {
       header: m['admin.payments.provider'](),
-      cell: (o) => o.paymentProvider,
+      cell: (o) => adminPaymentProvider(o.paymentProvider),
     },
     {
       header: m['admin.payments.created_at'](),
@@ -600,7 +610,10 @@ function UserCredits({ userId }: { userId: string }) {
     },
     {
       header: m['admin.credits.scene'](),
-      cell: (c) => c.transactionScene || '—',
+      cell: (c) =>
+        c.transactionScene
+          ? adminStatusLabel('admin.credits.scene_', c.transactionScene)
+          : '—',
     },
     {
       header: m['admin.credits.description'](),

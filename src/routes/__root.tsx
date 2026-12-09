@@ -7,11 +7,13 @@ import {
   HeadContent,
   Outlet,
   Scripts,
+  useLocation,
   type ErrorComponentProps,
 } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
 import { ThemeProvider } from 'next-themes';
 
+import { Link } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
 import {
   APPEARANCE_CONFIG_KEYS,
@@ -28,6 +30,7 @@ import {
 } from '@/config/appearance';
 import { parseCookieConsent } from '@/lib/cookie-consent';
 import { getQueryClient } from '@/lib/query-client';
+import { m } from '@/paraglide/messages.js';
 import { getLocale, locales, localizeUrl } from '@/paraglide/runtime.js';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useCookieConsent } from '@/hooks/use-cookie-consent';
@@ -211,6 +214,7 @@ function RootComponent() {
 
 function RootDocument({ children }: { children: ReactNode }) {
   const { appearance, appearanceEnabled } = useAppearance();
+  useLocation({ select: (location) => location.pathname });
   return (
     <html
       lang={getLocale()}
@@ -233,10 +237,10 @@ function NotFound() {
   return (
     <div className="bg-background text-foreground flex min-h-screen flex-col items-center justify-center gap-4">
       <h1 className="text-6xl font-bold">404</h1>
-      <p className="text-muted-foreground">Page not found</p>
-      <a href="/" className="text-sm underline underline-offset-4">
-        Back to home
-      </a>
+      <p className="text-muted-foreground">{m['common.error.not_found']()}</p>
+      <Link href="/" className="text-sm underline underline-offset-4">
+        {m['common.error.home']()}
+      </Link>
     </div>
   );
 }
@@ -244,10 +248,8 @@ function NotFound() {
 function RootError({ error, reset }: ErrorComponentProps) {
   return (
     <div className="bg-background text-foreground flex min-h-screen flex-col items-center justify-center gap-4">
-      <h1 className="text-4xl font-bold">Oops</h1>
-      <p className="text-muted-foreground">
-        Something went wrong. Please try again.
-      </p>
+      <h1 className="text-4xl font-bold">{m['common.error.title']()}</h1>
+      <p className="text-muted-foreground">{m['common.error.description']()}</p>
       {import.meta.env.DEV && error instanceof Error && (
         <pre className="bg-muted mt-2 max-w-lg overflow-auto rounded p-4 text-xs">
           {error.message}
@@ -258,7 +260,7 @@ function RootError({ error, reset }: ErrorComponentProps) {
         onClick={reset}
         className="text-sm underline underline-offset-4"
       >
-        Try again
+        {m['common.error.retry']()}
       </button>
     </div>
   );

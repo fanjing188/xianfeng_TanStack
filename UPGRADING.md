@@ -46,6 +46,59 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## Waffo Pancake payments
+
+Waffo is available for mapped USD one-time purchases and monthly or yearly
+subscriptions. It is disabled by default. Existing projects can enable
+it through the payment settings. No database migration is required.
+
+1. In the Waffo test store, create the products and prices you want to sell.
+   Match the local catalog amount, currency and billing interval. Keep coupons,
+   trials, and self-service plan changes disabled for these products.
+2. Set **Test** mode in the application's Waffo payment settings and enter the
+   merchant ID, store ID, API signing private key and Waffo webhook verification
+   public key for test mode. Use `CONFIG_ENCRYPTION_KEY` when storing the private
+   key in admin settings. Map local product IDs to Waffo product IDs as JSON,
+   for example `{"starter_monthly":"PROD_…","starter_lifetime":"PROD_…"}`.
+3. Set the application's public URL (`VITE_APP_URL`) to the HTTPS test
+   deployment or an HTTPS tunnel for a local smoke test. In Waffo, register
+   `https://<your-domain>/api/payment/notify/waffo` with the **Raw** payload
+   format. Subscribe to `order.completed`, `subscription.activated`,
+   `subscription.payment_succeeded`, `subscription.renewed`,
+   `subscription.recovered`, `subscription.past_due`,
+   `subscription.canceling`, `subscription.uncanceled`,
+   `subscription.canceled`, `refund.succeeded`, and `refund.failed`.
+4. Enable Waffo and test a one-time payment, a subscription, and a full refund.
+   A pending refund can be checked from the existing admin refund dialog.
+   The app records charges and refunds in the catalog currency. Waffo handles
+   any local currency conversion for the buyer.
+   Handle partial refunds and refunds initiated outside the site's admin
+   through manual reconciliation.
+5. Use separate test and production deployments or databases. After Waffo
+   approves the production store, publish its products, configure its production
+   keys and webhook, and verify the mapping before enabling real payments.
+   Keep the live configuration available while existing orders or
+   subscriptions need notifications, cancellation, or refunds.
+
+## 2026-12-09: Chinese-only admin console
+
+Use `/admin` and its unprefixed subpaths for admin bookmarks and links.
+The console always opens in Chinese. Paths beginning with `/zh/admin`
+return 404.
+
+## 2026-12-09: Schema preservation and payment settlement
+
+- Builds initialize `src/config/db/schema.ts` only when it is missing. Keep the
+  site's working schema. If switching database dialects, save the site's
+  additions before explicitly running `pnpm db:setup`, then port them to the
+  new dialect.
+- Pending refunds retain credits and other entitlements until the provider
+  confirms success. Use the refund action on the same order to refresh the
+  provider status. This reuses the original refund options.
+- This upgrade requires no schema migration. Reconcile previously missed
+  renewals and orders already recorded as refunded with a pending provider
+  result against the provider's records before changing historical data.
+
 ## 2026-10-17: Guest posts (off by default)
 
 Outside authors can submit paid articles: they write at

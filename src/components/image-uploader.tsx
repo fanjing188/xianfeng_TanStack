@@ -17,7 +17,25 @@ export interface ImageUploaderValue {
   size?: number;
 }
 
+const uploadLabels = {
+  failed: 'Upload failed',
+  only_image: 'Only image files are supported',
+  size_limit: ({ name, size }: { name: string; size: number }) =>
+    `"${name}" exceeds the ${size}MB limit`,
+  invalid_image: ({ name }: { name: string }) => `"${name}" is not an image`,
+  first_images: ({ count }: { count: number }) =>
+    `Only the first ${count} image(s) will be added`,
+  drop: 'Drop to upload',
+  preview: 'Preview',
+  replace: 'Replace image',
+  uploading: 'Uploading...',
+  remove: 'Remove image',
+  upload: 'Upload',
+  limit: ({ size }: { size: number }) => `Max ${size}MB`,
+};
+
 interface ImageUploaderProps {
+  labels?: typeof uploadLabels;
   allowMultiple?: boolean;
   maxImages?: number;
   maxSizeMB?: number;
@@ -72,6 +90,7 @@ export function ImageUploader({
   className,
   defaultPreviews,
   onChange,
+  labels = uploadLabels,
 }: ImageUploaderProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const isInitializedRef = useRef(false);
@@ -205,7 +224,9 @@ export function ImageUploader({
         .catch((error: any) => {
           console.error('Upload failed:', error);
           toast.error(
-            error?.message ? `Upload failed: ${error.message}` : 'Upload failed'
+            labels === uploadLabels && error?.message
+              ? `Upload failed: ${error.message}`
+              : labels.failed
           );
           setItems((prev) =>
             prev.map((item) => {
@@ -228,12 +249,12 @@ export function ImageUploader({
       const file = selectedFiles[0];
       if (!file) return;
       if (!file.type?.startsWith('image/')) {
-        toast.error('Only image files are supported');
+        toast.error(labels.only_image);
         if (inputRef.current) inputRef.current.value = '';
         return;
       }
       if (file.size > maxBytes) {
-        toast.error(`"${file.name}" exceeds the ${maxSizeMB}MB limit`);
+        toast.error(labels.size_limit({ name: file.name, size: maxSizeMB }));
         if (inputRef.current) inputRef.current.value = '';
         return;
       }
@@ -245,11 +266,11 @@ export function ImageUploader({
     const filesToAdd = selectedFiles
       .filter((file) => {
         if (!file.type?.startsWith('image/')) {
-          toast.error(`"${file.name}" is not an image`);
+          toast.error(labels.invalid_image({ name: file.name }));
           return false;
         }
         if (file.size > maxBytes) {
-          toast.error(`"${file.name}" exceeds the ${maxSizeMB}MB limit`);
+          toast.error(labels.size_limit({ name: file.name, size: maxSizeMB }));
           return false;
         }
         return true;
@@ -281,9 +302,7 @@ export function ImageUploader({
     }
 
     if (availableSlots < selectedFiles.length) {
-      toast.message(
-        `Only the first ${filesToAdd.length} image(s) will be added`
-      );
+      toast.message(labels.first_images({ count: filesToAdd.length }));
     }
 
     const newItems = filesToAdd.map((file) => ({
@@ -326,7 +345,9 @@ export function ImageUploader({
         } catch (error: any) {
           console.error('Upload failed:', error);
           toast.error(
-            error?.message ? `Upload failed: ${error.message}` : 'Upload failed'
+            labels === uploadLabels && error?.message
+              ? `Upload failed: ${error.message}`
+              : labels.failed
           );
           setItems((prev) =>
             prev.map((current) => {
@@ -441,7 +462,7 @@ export function ImageUploader({
       {isDragActive && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-black/10 backdrop-blur-sm">
           <div className="bg-background/80 text-foreground rounded-full px-4 py-2 text-sm font-medium shadow-sm">
-            Drop to upload
+            {labels.drop}
           </div>
         </div>
       )}
@@ -478,7 +499,7 @@ export function ImageUploader({
             <div className="relative overflow-hidden rounded-lg">
               <img
                 src={item.preview}
-                alt="Preview"
+                alt={labels.preview}
                 className="h-32 w-32 rounded-lg object-cover"
               />
               {item.size && (
@@ -494,7 +515,7 @@ export function ImageUploader({
                     variant="secondary"
                     className="bg-background/50 text-foreground hover:bg-background/50 h-10 w-10 rounded-full shadow-sm backdrop-blur focus-visible:ring-2 focus-visible:ring-white/70"
                     onClick={() => openReplacePicker(item.id)}
-                    aria-label="Replace image"
+                    aria-label={labels.replace}
                   >
                     <RefreshCw className="h-5 w-5" />
                   </Button>
@@ -502,12 +523,12 @@ export function ImageUploader({
               )}
               {item.status === 'uploading' && (
                 <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/60 text-xs font-medium text-white">
-                  Uploading...
+                  {labels.uploading}
                 </div>
               )}
               {item.status === 'error' && (
                 <div className="absolute inset-0 z-10 flex items-center justify-center bg-red-500/70 text-xs font-medium text-white">
-                  Failed
+                  {labels.failed}
                 </div>
               )}
               <Button
@@ -516,7 +537,7 @@ export function ImageUploader({
                 variant="destructive"
                 className="absolute top-2 right-2 z-20 h-7 w-7"
                 onClick={() => handleRemove(item.id)}
-                aria-label="Remove image"
+                aria-label={labels.remove}
               >
                 <X className="h-4 w-4" />
               </Button>
@@ -535,8 +556,10 @@ export function ImageUploader({
                 <div className="border-border flex h-10 w-10 items-center justify-center rounded-full border border-dashed">
                   <Upload className="h-5 w-5" />
                 </div>
-                <span className="text-xs font-medium">Upload</span>
-                <span className="text-primary text-xs">Max {maxSizeMB}MB</span>
+                <span className="text-xs font-medium">{labels.upload}</span>
+                <span className="text-primary text-xs">
+                  {labels.limit({ size: maxSizeMB })}
+                </span>
               </button>
             </div>
           </div>

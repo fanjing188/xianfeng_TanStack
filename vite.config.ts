@@ -80,7 +80,19 @@ export default defineConfig({
       outputStructure: 'message-modules',
       cookieName: 'PARAGLIDE_LOCALE',
       strategy: ['url', 'cookie', 'baseLocale'],
+      routeStrategies: [
+        { match: '/admin/:path(.*)?', strategy: ['url', 'baseLocale'] },
+      ],
       urlPatterns: [
+        // Resolve the admin URL as Chinese while routing links from either
+        // site locale to the same dashboard.
+        {
+          pattern: '/admin/:path(.*)?',
+          localized: [
+            ['zh', '/admin/:path(.*)?'],
+            ['en', '/admin/:path(.*)?'],
+          ],
+        },
         // API endpoints are never locale-prefixed.
         {
           pattern: '/api/:path(.*)?',

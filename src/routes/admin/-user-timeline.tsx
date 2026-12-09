@@ -9,6 +9,7 @@ import {
 
 import { tDynamic } from '@/core/i18n/dynamic';
 import { getEventDefinition, type EventTone } from '@/config/events';
+import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiGet } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
@@ -67,7 +68,7 @@ const TONES: Record<string, string> = {
 function money(amount: unknown, currency: unknown) {
   if (typeof amount !== 'number') return null;
   try {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('zh-CN', {
       style: 'currency',
       currency: String(currency || 'USD'),
     }).format(amount / 100);
@@ -176,7 +177,9 @@ export function UserTimeline({ userId }: { userId: string }) {
             ))}
           </div>
         ) : query.isError ? (
-          <p className="text-muted-foreground text-sm">{query.error.message}</p>
+          <p className="text-muted-foreground text-sm">
+            {adminErrorMessage(query.error)}
+          </p>
         ) : events.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             {m['admin.user_detail.timeline_empty']()}

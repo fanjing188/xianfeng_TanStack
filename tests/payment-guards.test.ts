@@ -43,7 +43,8 @@ before(async () => {
     .values({ id: 'u1', name: 'A', email: 'a@example.test' });
 });
 after(async () => {
-  await rm(directory, { recursive: true, force: true });
+  db().$client.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 5 });
 });
 
 async function createdOrder(orderNo: string, provider: string, amount: number) {

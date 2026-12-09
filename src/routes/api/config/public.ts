@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 
+import { listWaffoCheckoutProductIds } from '@/config/waffo';
 import { filterPublicConfigs, getAllConfigs } from '@/modules/config/service';
 import { respData } from '@/lib/resp';
 
@@ -53,6 +54,9 @@ function isEmailSendingConfigured(configs: Record<string, string>): boolean {
 async function GET({ request }: { request: Request }) {
   const configs = await getAllConfigs();
   const result = filterPublicConfigs(configs, publicKeys);
+  const waffoProductIds = listWaffoCheckoutProductIds(configs);
+  result.waffo_enabled = waffoProductIds.length ? 'true' : 'false';
+  result.waffo_product_ids = JSON.stringify(waffoProductIds);
   const emailConfigured = isEmailSendingConfigured(configs);
   result.password_reset_enabled =
     configs.email_auth_enabled !== 'false' && emailConfigured
