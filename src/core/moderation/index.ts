@@ -17,10 +17,24 @@ export type ModerationContent = Readonly<{
 
 export type ModerationDecision = 'allow' | 'block' | 'unavailable';
 
+export type ModerationVerdict =
+  | ModerationDecision
+  | {
+      decision: ModerationDecision;
+      requestId?: string;
+      pending?: boolean;
+      unsupported?: boolean;
+    };
+
 export interface ModerationProvider {
+  readonly timeoutMs?: number;
   /** Return one decision per item, in text-then-image order. */
   review(
     content: ModerationContent,
-    context: { phase: 'input' | 'output'; signal: AbortSignal }
-  ): Promise<readonly ModerationDecision[]>;
+    context: {
+      phase: 'input' | 'output';
+      signal: AbortSignal;
+      requestKey?: string;
+    }
+  ): Promise<readonly ModerationVerdict[]>;
 }

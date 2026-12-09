@@ -4,6 +4,7 @@ import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
 import type { ModerationImageType } from '@/core/moderation';
 import { aiTask } from '@/config/db/schema';
+import type { ModerationPlan } from '@/config/moderation';
 import { planConsume, planRevoke, revoke } from '@/modules/credits/service';
 import { getUuid } from '@/lib/hash';
 
@@ -29,6 +30,8 @@ export type ModeratedTaskFailure =
   | 'generation_failed'
   | 'result_unavailable';
 
+export type TaskModerationPolicy = ModerationPlan | 'off';
+
 /**
  * Create an AI task with optional credit consumption.
  */
@@ -41,9 +44,20 @@ export async function createTask(params: {
   costCredits?: number;
   options?: any;
   moderated?: boolean;
+  moderationPolicy?: TaskModerationPolicy;
+  moderationInputRequestIds?: string[];
 }): Promise<AITask> {
-  const { userId, mediaType, provider, model, prompt, costCredits, moderated } =
-    params;
+  const {
+    userId,
+    mediaType,
+    provider,
+    model,
+    prompt,
+    costCredits,
+    moderated,
+    moderationPolicy,
+    moderationInputRequestIds,
+  } = params;
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const taskData: typeof aiTask.$inferInsert = {
@@ -74,7 +88,13 @@ export async function createTask(params: {
     if (plan || moderated) {
       taskData.taskInfo = JSON.stringify({
         creditId: plan?.consumedCredit.id,
-        moderation: moderated ? { input: 'allow' } : undefined,
+        moderation: moderated
+          ? {
+              input: moderationPolicy === 'off' ? 'disabled' : 'allow',
+              policy: moderationPolicy,
+              inputRequestIds: moderationInputRequestIds,
+            }
+          : undefined,
       });
     }
 
@@ -180,7 +200,10 @@ function moderatedTaskInProgress(providerTaskId: string | null) {
 /** Internal persistence step. Call only with a verdict from the server workflow. */
 export async function finishModeratedTask(
   task: AITask,
-  completion: { result: ApprovedTaskResult } | { failure: ModeratedTaskFailure }
+  completion: (
+    | { result: ApprovedTaskResult }
+    | { failure: ModeratedTaskFailure }
+  ) & { outputRequestIds?: string[] }
 ) {
   const success = 'result' in completion;
   const info = JSON.parse(task.taskInfo ?? '{}');
@@ -204,9 +227,16 @@ export async function finishModeratedTask(
           status: success ? AITaskStatus.SUCCESS : AITaskStatus.FAILED,
           taskInfo: JSON.stringify({
             ...info,
-            moderation: success
-              ? { input: 'allow', output: 'allow' }
-              : { input: 'allow', failure: completion.failure },
+            moderation: {
+              ...info.moderation,
+              output: success
+                ? info.moderation?.policy === 'off'
+                  ? 'disabled'
+                  : 'allow'
+                : undefined,
+              failure: success ? undefined : completion.failure,
+              outputRequestIds: completion.outputRequestIds,
+            },
           }),
           taskResult: success ? JSON.stringify(completion.result) : null,
         })

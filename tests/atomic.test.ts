@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,6 +96,8 @@ const { settleCheckoutOrder, handleSubscriptionRenewal } =
   await import('../src/modules/payment/service');
 const { consume, revoke, getBalance } =
   await import('../src/modules/credits/service');
+const { getAdminConfigs, saveConfigs } =
+  await import('../src/modules/config/service');
 const { AITaskStatus, createTask, getTasks, updateTask } =
   await import('../src/modules/ai-tasks/service');
 const {
@@ -687,6 +690,307 @@ for (const mode of MODES) {
         failure: 'moderation_unavailable',
       }
     );
+  });
+
+  test(`[${mode}] moderation defaults off and an off task stays off when settings are enabled`, async (t) => {
+    setAtomicModeForTests(mode);
+    t.after(async () => {
+      await saveConfigs({ moderation_enabled: 'false' });
+    });
+    const u = `u${user++}`;
+    const dependency = {
+      storage: {
+        putPrivate: async () => assert.fail('unexpected image result'),
+        getReadUrl: async () => assert.fail('unexpected URL signing'),
+      },
+    };
+    const originalFetch = globalThis.fetch;
+    const moderationCalls: string[] = [];
+    t.mock.method(
+      globalThis,
+      'fetch',
+      async (url: URL | RequestInfo, init?: RequestInit) => {
+        if (String(url) === 'https://api.openai.com/v1/moderations') {
+          moderationCalls.push(String(url));
+          return Response.json({ results: [{ flagged: false }] });
+        }
+        return originalFetch(url, init);
+      }
+    );
+    const submission = await submitModeratedTask(dependency, {
+      userId: u,
+      mediaType: 'text',
+      provider: 'generator',
+      model: 'model',
+      prompt: 'prompt',
+      generate: async () => ({
+        status: 'processing',
+        providerTaskId: 'job-off',
+      }),
+    });
+    assert.equal(submission.code, 'accepted');
+    const { taskId } = submission;
+    const [task] = await getTasks({ userId: u });
+    assert.equal(JSON.parse(task.taskInfo!).moderation.policy, 'off');
+    await saveConfigs({
+      moderation_enabled: 'true',
+      moderation_provider: 'openai',
+      moderation_openai_api_key: 'test-openai-moderation-key',
+    });
+    await settleModeratedTask(dependency, {
+      taskId,
+      provider: 'generator',
+      providerTaskId: 'job-off',
+      generation: {
+        status: 'success',
+        content: { texts: ['generated'], images: [] },
+      },
+    });
+    assert.deepEqual(moderationCalls, []);
+    assert.deepEqual(
+      await getModeratedTaskForUser(dependency.storage, u, taskId),
+      {
+        taskId,
+        status: 'success',
+        result: { texts: ['generated'], images: [] },
+      }
+    );
+  });
+
+  test(`[${mode}] enabled tasks use the saved provider for input and keep it for output after settings change`, async (t) => {
+    setAtomicModeForTests(mode);
+    t.after(async () => {
+      await saveConfigs({ moderation_enabled: 'false' });
+    });
+    const u = `u${user++}`;
+    await grantCredits(u, 10);
+    await saveConfigs({
+      moderation_enabled: 'true',
+      moderation_provider: 'openai',
+      moderation_openai_api_key: 'test-openai-moderation-key',
+    });
+    const configs = await getAdminConfigs();
+    assert.ok(configs.moderation_openai_api_key);
+    assert.notEqual(
+      configs.moderation_openai_api_key,
+      'test-openai-moderation-key'
+    );
+    const dependency = {
+      storage: {
+        putPrivate: async () =>
+          assert.fail('blocked output must not be stored'),
+        getReadUrl: async () =>
+          assert.fail('blocked output must not be signed'),
+      },
+    };
+    const originalFetch = globalThis.fetch;
+    const checks: { host: string; key: string | null; text: string }[] = [];
+    t.mock.method(
+      globalThis,
+      'fetch',
+      async (url: URL | RequestInfo, init?: RequestInit) => {
+        const address = String(url);
+        if (!address.endsWith('/v1/moderations'))
+          return originalFetch(url, init);
+        const text = JSON.parse(String(init?.body)).input;
+        checks.push({
+          host: new URL(address).hostname,
+          key: new Headers(init?.headers).get('authorization'),
+          text,
+        });
+        return Response.json({ results: [{ flagged: text === 'generated' }] });
+      }
+    );
+    const submission = await submitModeratedTask(dependency, {
+      userId: u,
+      mediaType: 'text',
+      provider: 'generator',
+      model: 'model',
+      prompt: 'prompt',
+      costCredits: 6,
+      generate: async () => ({
+        status: 'processing',
+        providerTaskId: 'job-on',
+      }),
+    });
+    assert.equal(submission.code, 'accepted');
+    const { taskId } = submission;
+    assert.equal(await getBalance(u), 4);
+    await saveConfigs({
+      moderation_enabled: 'false',
+      moderation_provider: 'apimart',
+      moderation_apimart_api_key: 'test-apimart-moderation-key',
+    });
+    await settleModeratedTask(dependency, {
+      taskId,
+      provider: 'generator',
+      providerTaskId: 'job-on',
+      generation: {
+        status: 'success',
+        content: { texts: ['generated'], images: [] },
+      },
+    });
+    assert.deepEqual(checks, [
+      {
+        host: 'api.openai.com',
+        key: 'Bearer test-openai-moderation-key',
+        text: 'prompt',
+      },
+      {
+        host: 'api.openai.com',
+        key: 'Bearer test-openai-moderation-key',
+        text: 'generated',
+      },
+    ]);
+    assert.equal(await getBalance(u), 10);
+    assert.deepEqual(
+      await getModeratedTaskForUser(dependency.storage, u, taskId),
+      {
+        taskId,
+        status: 'failed',
+        failure: 'output_blocked',
+      }
+    );
+  });
+
+  test(`[${mode}] Waffo handles only input text and preserves the approval request ID`, async (t) => {
+    setAtomicModeForTests(mode);
+    t.after(async () => {
+      await saveConfigs({ moderation_enabled: 'false' });
+    });
+    const u = `u${user++}`;
+    await grantCredits(u, 10);
+    const { privateKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+    const waffoSettings = {
+      moderation_enabled: 'true',
+      moderation_provider: 'waffo',
+      moderation_waffo_merchant_id: 'test-waffo-merchant',
+      moderation_waffo_private_key: privateKey,
+    };
+    await assert.rejects(
+      saveConfigs({
+        ...waffoSettings,
+        moderation_secondary_provider: '',
+      }),
+      /images and generated outputs/
+    );
+    await saveConfigs({
+      ...waffoSettings,
+      moderation_secondary_provider: 'openai',
+      moderation_openai_api_key: 'test-openai-moderation-key',
+    });
+    const dependency = {
+      storage: {
+        putPrivate: async () => assert.fail('unexpected image result'),
+        getReadUrl: async () => assert.fail('unexpected URL signing'),
+      },
+    };
+    const originalFetch = globalThis.fetch;
+    const checks: string[] = [];
+    t.mock.method(
+      globalThis,
+      'fetch',
+      async (url: URL | RequestInfo, init?: RequestInit) => {
+        const address = String(url);
+        if (
+          address === 'https://api.waffo.ai/v1/actions/verification/scan-prompt'
+        ) {
+          const { prompt } = JSON.parse(String(init?.body));
+          checks.push(`waffo:${prompt}`);
+          return Response.json({
+            data: {
+              action: prompt === 'hold for review' ? 'review' : 'allow',
+              requestId: 'waffo-request-1',
+            },
+          });
+        }
+        if (address === 'https://api.openai.com/v1/moderations') {
+          const { input } = JSON.parse(String(init?.body));
+          checks.push(
+            `openai:${typeof input === 'string' ? input : input[0].type}`
+          );
+          return Response.json({ results: [{ flagged: false }] });
+        }
+        return originalFetch(url, init);
+      }
+    );
+    const input = {
+      userId: u,
+      mediaType: 'image',
+      provider: 'generator',
+      model: 'model',
+      costCredits: 5,
+    } as const;
+    assert.deepEqual(
+      await submitModeratedTask(dependency, {
+        ...input,
+        prompt: 'hold for review',
+        generate: async () =>
+          assert.fail('pending input must not start generation'),
+      }),
+      { code: 'moderation_pending' }
+    );
+    assert.equal(await getBalance(u), 10);
+    assert.deepEqual(await getTasks({ userId: u }), []);
+    const submission = await submitModeratedTask(dependency, {
+      ...input,
+      prompt: 'prompt',
+      referenceImages: [{ mimeType: 'image/png', bytes: new Uint8Array([23]) }],
+      generate: async () => ({
+        status: 'success',
+        content: { texts: ['generated'], images: [] },
+      }),
+    });
+    assert.equal(submission.code, 'accepted');
+    assert.deepEqual(checks, [
+      'waffo:hold for review',
+      'waffo:prompt',
+      'openai:image_url',
+      'openai:generated',
+    ]);
+    const [task] = await getTasks({ userId: u });
+    assert.deepEqual(JSON.parse(task.taskInfo!).moderation.inputRequestIds, [
+      'waffo-request-1',
+    ]);
+    assert.equal(await getBalance(u), 5);
+  });
+
+  test(`[${mode}] unreadable moderation settings prevent submission`, async (t) => {
+    setAtomicModeForTests(mode);
+    const u = `u${user++}`;
+    await grantCredits(u, 10);
+    const brokenRead = t.mock.method(db(), 'select', () => {
+      throw new Error('database unavailable');
+    });
+    try {
+      const result = await submitModeratedTask(
+        {
+          storage: {
+            putPrivate: async () => assert.fail('unexpected private write'),
+            getReadUrl: async () => assert.fail('unexpected URL signing'),
+          },
+        },
+        {
+          userId: u,
+          mediaType: 'text',
+          provider: 'generator',
+          model: 'model',
+          prompt: 'prompt',
+          costCredits: 5,
+          generate: async () =>
+            assert.fail('settings must be read before generation'),
+        }
+      );
+      assert.deepEqual(result, { code: 'moderation_unavailable' });
+    } finally {
+      brokenRead.mock.restore();
+    }
+    assert.equal(await getBalance(u), 10);
+    assert.deepEqual(await getTasks({ userId: u }), []);
   });
 
   test(`[${mode}] concurrent renewals of one period create one order`, async () => {

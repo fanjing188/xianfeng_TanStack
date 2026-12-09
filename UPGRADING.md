@@ -50,17 +50,36 @@ exports, permission codes, and behavior that changes for end users.
 
 Products can adopt the server workflow in `src/server/ai-tasks/moderation.ts`.
 The existing task schema supports this workflow. Products adopt it per generation
-endpoint and supply their own moderation provider and private result storage.
+endpoint and supply private result storage. The settings in **Admin → Settings →
+AI → Content moderation** then control new tasks through those endpoints.
+
+- Turn on moderation and select OpenAI, APIMart or SeeAPI for text and images.
+  Select Waffo to check input prompts with Prompt Sift, and pair it with one of
+  the other three providers for reference images and generated outputs. Waffo
+  accepts a moderation merchant ID and RSA key, or the stored Waffo payment
+  credentials if reuse is selected. `Test connection` checks the selected paths
+  with safe samples, including while moderation is off.
+- OpenAI and APIMart accept inline images. SeeAPI Image Moderation 2.0 requires
+  static PNG/JPEG with both sides 280–8192 pixels and 78,400–32,000,000 total
+  pixels. The SeeAPI text endpoint limits each item to 20,000 characters. The
+  workflow applies its existing smaller file size limit and rejects inputs that
+  the selected provider cannot inspect. SeeAPI polling uses a 30-second deadline
+  per attempt and reuses the same inference on retries of identical content.
+- Settings changes apply to new submissions. In-flight tasks retain their saved
+  provider choices and use the latest credentials for those providers. Keep
+  those credentials available until the tasks finish. Tasks submitted while the
+  switch is off still use private storage and owner-scoped results.
 
 - Submit after authentication, rate limiting and server-side price lookup. Pass
   the final prompts and the bytes of every reference image. Use the reviewed
   `content` passed to `generate` when calling the generator. The product resolves
   owned media and decodes static JPEG, PNG or WebP before calling the workflow.
   Apply the same decoding to generated media, including thumbnails.
-- The moderation adapter returns one decision per text and image in input order,
-  with text decisions first. Its requests should honor the supplied abort signal.
-  Missing verdicts or service errors block release. Input checks have a five-second
-  deadline. Output checks retry once on an unavailable verdict.
+- Products with their own server-managed moderation can still inject an adapter.
+  It returns one decision per item in text-then-image order and honors the abort
+  signal. Missing verdicts or service errors block release. Output checks retry
+  once on transient failures. A Waffo `review` returns `moderation_pending` before
+  generation and charging, and the caller may offer the user a later retry.
 - Return normalized text and image bytes from synchronous generation. For async
   jobs, submit the provider job ID and call `settleModeratedTask` after a verified
   callback or trusted poll. If a callback can arrive before submission has saved

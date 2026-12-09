@@ -184,7 +184,8 @@ before(async () => {
 after(async () => {
   server.closeAllConnections();
   await new Promise<void>((done) => server.close(() => done()));
-  await rm(directory, { recursive: true, force: true });
+  db().$client.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 5 });
 });
 function request(
   operation: string,
@@ -786,11 +787,12 @@ test('post create/read/update/delete works through the common REST boundary', as
 });
 test('configuration secrets are masked and audit never exposes payloads or raw credentials', async () => {
   const secret = 'test-only-secret-value';
+  const moderationKey = 'sample-moderation-credential';
   assert.equal(
     (
       await request(
         'settings_update',
-        { stripe_secret_key: secret },
+        { stripe_secret_key: secret, moderation_openai_api_key: moderationKey },
         fullToken,
         'settings-test-key'
       )
@@ -799,6 +801,7 @@ test('configuration secrets are masked and audit never exposes payloads or raw c
   );
   const body = await (await request('settings_get', {})).text();
   assert(!body.includes(secret));
+  assert(!body.includes(moderationKey));
   const { items: audit, total } = await access.listExecutions({
     userId: fullAgentId,
     pageSize: 100,
@@ -822,6 +825,7 @@ test('configuration secrets are masked and audit never exposes payloads or raw c
     )
   );
   assert(!JSON.stringify(audit).includes(secret));
+  assert(!JSON.stringify(audit).includes(moderationKey));
   assert(!JSON.stringify(audit).includes(fullToken));
   assert(!('response' in audit[0]));
 });

@@ -1,13 +1,29 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 import { db, hasDatabaseConfigured, isCloudflareWorker } from '@/core/db';
+import { atomic } from '@/core/db/atomic';
 import { envConfigs } from '@/config';
 import { config } from '@/config/db/schema';
+import { validateModerationSettings } from '@/config/moderation';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from '@/lib/crypto';
 
 import { getSettings } from './settings';
 
 export type ConfigMap = Record<string, string>;
+
+const MODERATION_RUNTIME_KEYS = [
+  ...getSettings()
+    .filter(({ group }) => group === 'moderation')
+    .map(({ name }) => name),
+  'waffo_merchant_id',
+  'waffo_private_key',
+];
+
+async function readConfigValue(value: string | null): Promise<string | null> {
+  return value !== null && isEncryptedSecret(value)
+    ? decryptSecret(value)
+    : value;
+}
 
 // In-memory cache
 let cachedConfigs: ConfigMap | null = null;
@@ -45,17 +61,13 @@ export async function getDbConfigs(): Promise<ConfigMap> {
     for (const row of rows) {
       if (!row.name || row.value === null || row.value === undefined) continue;
 
-      if (isEncryptedSecret(row.value)) {
-        const plain = await decryptSecret(row.value);
-        if (plain === null) {
-          // Wrong/rotated encryption key — skip so env value (if any) applies.
-          console.warn(`[config] failed to decrypt "${row.name}", skipping`);
-          continue;
-        }
-        result[row.name] = plain;
-      } else {
-        result[row.name] = row.value;
+      const plain = await readConfigValue(row.value);
+      if (plain === null) {
+        // Wrong/rotated encryption key — skip so env value (if any) applies.
+        console.warn(`[config] failed to decrypt "${row.name}", skipping`);
+        continue;
       }
+      result[row.name] = plain;
     }
 
     cachedConfigs = result;
@@ -73,6 +85,38 @@ export async function getDbConfigs(): Promise<ConfigMap> {
 export async function getAllConfigs(): Promise<ConfigMap> {
   const dbConfigs = await getDbConfigs();
   return { ...envConfigs, ...dbConfigs };
+}
+
+async function readModerationSettings(): Promise<ConfigMap> {
+  if (!hasDatabaseConfigured()) {
+    throw new Error('Moderation settings database is unavailable');
+  }
+  const rows: (typeof config.$inferSelect)[] = await db()
+    .select()
+    .from(config)
+    .where(inArray(config.name, MODERATION_RUNTIME_KEYS));
+
+  const environment: ConfigMap = envConfigs;
+  const result: ConfigMap = {};
+  for (const name of MODERATION_RUNTIME_KEYS) {
+    if (environment[name] !== undefined) result[name] = environment[name];
+  }
+  for (const { name, value } of rows) {
+    const plain = await readConfigValue(value);
+    // A missing or undecryptable stored credential must fail validation when selected.
+    result[name] = plain ?? '';
+  }
+  return result;
+}
+
+/** A failed read cannot be treated as a disabled moderation switch. */
+export async function getModerationRuntimeConfigs(): Promise<ConfigMap> {
+  const result = await readModerationSettings();
+  const enabled = result.moderation_enabled;
+  if (enabled !== undefined && enabled !== 'true' && enabled !== 'false') {
+    throw new Error('Invalid moderation switch value');
+  }
+  return result;
 }
 
 /**
@@ -177,39 +221,59 @@ export function assertEndpointSecretsResupplied(
  * encrypted at rest — see SECRET_SETTING_NAMES / SECRET_KEY_PATTERN.
  */
 export async function saveConfigs(configs: ConfigMap) {
-  assertEndpointSecretsResupplied(configs, await getAllConfigs());
+  const saved = await getAllConfigs();
+  assertEndpointSecretsResupplied(configs, saved);
+  const changes = Object.entries(configs).filter(
+    ([name, value]) =>
+      !PROTECTED_CONFIG_KEYS.has(name) && !isMaskedConfigValue(value)
+  );
+  if (changes.some(([name]) => MODERATION_RUNTIME_KEYS.includes(name))) {
+    const moderation = await readModerationSettings();
+    const updated = { ...moderation, ...Object.fromEntries(changes) };
+    const moderationChanged = changes.some(([name, value]) => {
+      if (value === moderation[name]) return false;
+      if (name.startsWith('moderation_')) return true;
+      return (
+        updated.moderation_provider === 'waffo' &&
+        updated.moderation_waffo_reuse_payment === 'true' &&
+        (name === 'waffo_merchant_id' || name === 'waffo_private_key')
+      );
+    });
+    if (moderationChanged) {
+      for (const key of [
+        'moderation_enabled',
+        'moderation_waffo_reuse_payment',
+      ]) {
+        const value = updated[key];
+        if (value !== undefined && value !== 'true' && value !== 'false') {
+          throw new Error(`Invalid switch value for ${key}`);
+        }
+      }
+      const invalid = validateModerationSettings(updated);
+      if (invalid) throw new Error(invalid);
+    }
+  }
   const entries = await Promise.all(
-    Object.entries(configs)
-      .filter(
-        ([name, value]) =>
-          !PROTECTED_CONFIG_KEYS.has(name) && !isMaskedConfigValue(value)
-      )
-      .map(
-        async ([name, value]): Promise<[string, string]> =>
-          isSecretConfigKey(name)
-            ? [name, await encryptSecret(value)]
-            : [name, value]
-      )
+    changes.map(
+      async ([name, value]): Promise<[string, string]> =>
+        isSecretConfigKey(name)
+          ? [name, await encryptSecret(value)]
+          : [name, value]
+    )
   );
   if (entries.length === 0) {
     return;
   }
 
-  await db().transaction(async (tx: any) => {
-    for (const [name, value] of entries) {
-      const [existing] = await tx
-        .select()
-        .from(config)
-        .where(eq(config.name, name))
-        .limit(1);
-
-      if (existing) {
-        await tx.update(config).set({ value }).where(eq(config.name, name));
-      } else {
-        await tx.insert(config).values({ name, value });
-      }
-    }
-  });
+  // Commit a provider selection and its credentials together on D1 as well.
+  await atomic((q) =>
+    entries.map(([name, value]) =>
+      q
+        .insert(config)
+        .values({ name, value })
+        .onConflictDoUpdate({ target: config.name, set: { value } })
+    )
+  );
 
   // Invalidate cache
   cachedConfigs = null;

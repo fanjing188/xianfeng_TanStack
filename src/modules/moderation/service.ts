@@ -3,10 +3,18 @@ import {
   type ModerationContent,
   type ModerationDecision,
   type ModerationProvider,
+  type ModerationVerdict,
 } from '@/core/moderation';
 
 const MIB = 1024 * 1024;
 const REVIEW_TIMEOUT_MS = 5000;
+
+export type ModerationReview = {
+  decision: ModerationDecision;
+  requestIds?: string[];
+  pending?: boolean;
+  unsupported?: boolean;
+};
 
 /** The product must decode and validate images as static before constructing this input. */
 export function snapshotContent(
@@ -47,11 +55,15 @@ export function snapshotContent(
 async function review(
   provider: ModerationProvider,
   phase: 'input' | 'output',
-  content: ModerationContent
-): Promise<ModerationDecision> {
+  content: ModerationContent,
+  requestKey?: string
+): Promise<ModerationReview> {
   // Isolate the reviewed snapshot from SDKs that mutate input buffers.
-  const copy = snapshotContent(content);
-  if (!copy) return 'unavailable';
+  const copy = snapshotContent({
+    ...content,
+    texts: content.texts.filter((text) => text.trim()),
+  });
+  if (!copy) return { decision: 'unavailable' };
   const itemCount = copy.texts.length + copy.images.length;
 
   const controller = new AbortController();
@@ -61,23 +73,40 @@ async function review(
       timer = setTimeout(() => {
         resolve(undefined);
         controller.abort();
-      }, REVIEW_TIMEOUT_MS);
+      }, provider.timeoutMs ?? REVIEW_TIMEOUT_MS);
     });
 
     const decisions = await Promise.race([
-      provider.review(copy, { phase, signal: controller.signal }),
+      provider.review(copy, { phase, signal: controller.signal, requestKey }),
       timeout,
     ]);
     if (!Array.isArray(decisions) || decisions.length !== itemCount) {
-      return 'unavailable';
+      return { decision: 'unavailable' };
     }
-    if (decisions.includes('block')) return 'block';
-    // Array.from also checks missing entries in a sparse response.
-    return Array.from(decisions).every((decision) => decision === 'allow')
-      ? 'allow'
-      : 'unavailable';
+    const verdicts = Array.from(
+      decisions,
+      (value: ModerationVerdict | undefined) =>
+        typeof value === 'string' ? { decision: value } : value
+    );
+    const requestIds = verdicts.flatMap((verdict) =>
+      typeof verdict?.requestId === 'string' && verdict.requestId.length <= 255
+        ? [verdict.requestId]
+        : []
+    );
+    const pending = verdicts.some((verdict) => verdict?.pending === true);
+    const unsupported = verdicts.some(
+      (verdict) => verdict?.unsupported === true
+    );
+    const decision = verdicts.some((verdict) => verdict?.decision === 'block')
+      ? 'block'
+      : !pending &&
+          !unsupported &&
+          verdicts.every((verdict) => verdict?.decision === 'allow')
+        ? 'allow'
+        : 'unavailable';
+    return { decision, requestIds, pending, unsupported };
   } catch {
-    return 'unavailable';
+    return { decision: 'unavailable' };
   } finally {
     clearTimeout(timer);
   }
@@ -85,17 +114,21 @@ async function review(
 
 export function reviewInput(
   provider: ModerationProvider,
-  content: ModerationContent
+  content: ModerationContent,
+  requestKey?: string
 ) {
-  return review(provider, 'input', content);
+  return review(provider, 'input', content, requestKey);
 }
 
 export async function reviewOutput(
   provider: ModerationProvider,
-  content: ModerationContent
+  content: ModerationContent,
+  requestKey?: string
 ) {
-  const decision = await review(provider, 'output', content);
-  return decision === 'unavailable'
-    ? review(provider, 'output', content)
-    : decision;
+  const result = await review(provider, 'output', content, requestKey);
+  return result.decision === 'unavailable' &&
+    !result.pending &&
+    !result.unsupported
+    ? review(provider, 'output', content, requestKey)
+    : result;
 }

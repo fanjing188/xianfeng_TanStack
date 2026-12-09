@@ -1,8 +1,10 @@
 import {
   assertEndpointSecretsResupplied,
   getAllConfigs,
+  getModerationRuntimeConfigs,
   isMaskedConfigValue,
 } from '@/modules/config/service';
+import { getSettings } from '@/modules/config/settings';
 import { getTestSpec, runTest } from '@/modules/config/settings-test';
 import {
   sendTestGuestPostNotification,
@@ -11,6 +13,7 @@ import {
 } from '@/modules/notify/service';
 import { respData, respErr } from '@/lib/resp';
 
+import { testModerationSettings } from '../../ai-tasks/moderation-settings';
 import type { AdminHandlerContext } from '../types';
 
 export async function POST({ request, actor }: AdminHandlerContext) {
@@ -28,6 +31,20 @@ export async function POST({ request, actor }: AdminHandlerContext) {
       if (field.required && !inputs[field.name]) {
         return respErr(`Missing required field: ${field.label}`);
       }
+    }
+
+    if (group === 'moderation') {
+      const configs = await getModerationRuntimeConfigs();
+      for (const setting of getSettings()) {
+        if (setting.group !== 'moderation') continue;
+        const value = overrides[setting.name];
+        if (typeof value === 'string' && !isMaskedConfigValue(value)) {
+          configs[setting.name] = value;
+        }
+      }
+      return respData(await testModerationSettings(configs), {
+        headers: { 'Cache-Control': 'no-store' },
+      });
     }
 
     // Test against the values currently entered in the form (possibly unsaved),
