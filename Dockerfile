@@ -12,6 +12,7 @@ WORKDIR /app
 # postinstall hook can stamp out a matching schema.ts during install.
 COPY package.json pnpm-lock.yaml* vite.config.ts ./
 COPY scripts/db-setup.mjs scripts/db-setup.mjs
+COPY scripts/postinstall.mjs scripts/postinstall.mjs
 COPY src/config/db/schema.sqlite.ts src/config/db/schema.sqlite.ts
 COPY src/config/db/schema.postgres.ts src/config/db/schema.postgres.ts
 COPY src/config/db/schema.mysql.ts src/config/db/schema.mysql.ts

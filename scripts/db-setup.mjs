@@ -1,6 +1,5 @@
 // Copies the matching schema template into src/config/db/schema.ts based on
-// DATABASE_PROVIDER. Called from `pnpm db:setup` and from `prebuild` so the
-// build always lines up with the runtime dialect.
+// DATABASE_PROVIDER. Builds only initialize a missing working copy.
 //
 // Templates committed to git:
 //   schema.sqlite.ts   (default; also used by turso / d1)
@@ -10,7 +9,7 @@
 // Env-file loading mirrors scripts/with-env.ts so this script picks up
 // DATABASE_PROVIDER from .env.<NODE_ENV> / .env.local / .env when run from
 // `pnpm install` postinstall (which doesn't go through with-env.ts).
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 function loadEnvFile(filePath) {
@@ -61,13 +60,21 @@ if (!templateName) {
 
 const src = resolve(`src/config/db/schema.${templateName}.ts`);
 const dst = resolve('src/config/db/schema.ts');
+const ifMissing = process.argv.includes('--if-missing');
+
+if (ifMissing && existsSync(dst)) process.exit(0);
 
 if (!existsSync(src)) {
   console.error(`db-setup: template not found at ${src}`);
   process.exit(1);
 }
 
-copyFileSync(src, dst);
+try {
+  copyFileSync(src, dst, ifMissing ? constants.COPYFILE_EXCL : 0);
+} catch (error) {
+  if (ifMissing && error.code === 'EEXIST') process.exit(0);
+  throw error;
+}
 console.log(
   `db-setup: schema.ts ← schema.${templateName}.ts (DATABASE_PROVIDER=${provider})`
 );

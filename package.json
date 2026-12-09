@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev --port 3000",
-    "prebuild": "node scripts/db-setup.mjs",
+    "prebuild": "node scripts/db-setup.mjs --if-missing",
     "build": "vite build",
     "start": "node .output/server/index.mjs",
-    "precf:build": "node scripts/db-setup.mjs",
+    "precf:build": "node scripts/db-setup.mjs --if-missing",
     "cf:build": "NITRO_PRESET=cloudflare_module vite build",
     "cf:deploy": "sh -c 'set -a && [ -f .env.production ] && . ./.env.production; set +a && pnpm cf:build && exec wrangler deploy'",
     "postinstall": "node scripts/postinstall.mjs",
