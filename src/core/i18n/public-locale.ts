@@ -1,6 +1,8 @@
 import { createIsomorphicFn } from '@tanstack/react-start';
 import { getRequest } from '@tanstack/react-start/server';
 
+import { documentAdminPanelPath } from '@/core/i18n/admin-panel';
+import { hasPathPrefix } from '@/lib/admin-panel-path';
 import { getCookie, getCookieFromHeader } from '@/lib/cookie';
 import {
   baseLocale,
@@ -8,9 +10,6 @@ import {
   isLocale,
   localizeHref,
 } from '@/paraglide/runtime.js';
-
-export const isAdminPath = (pathname: string) =>
-  /^\/admin(?:\/|$)/.test(pathname);
 
 const currentPath = createIsomorphicFn()
   .client(() => window.location.pathname)
@@ -23,7 +22,8 @@ const readLocaleCookie = createIsomorphicFn()
   );
 
 export function publicNavigationLocale() {
-  if (!isAdminPath(currentPath())) return undefined;
+  const prefix = documentAdminPanelPath();
+  if (!prefix || !hasPathPrefix(currentPath(), prefix)) return undefined;
   const locale = readLocaleCookie();
   return isLocale(locale) ? locale : baseLocale;
 }

@@ -24,6 +24,7 @@ import {
 import { PaymentType, type PaymentOrder } from '@/core/payment/types';
 import { R2Provider } from '@/core/storage/r2';
 import { envConfigs } from '@/config';
+import { getAdminPanelPath } from '@/config/admin-panel';
 import { getUniSeq } from '@/lib/hash';
 
 import type { TestResult } from './settings-test-specs';
@@ -105,7 +106,12 @@ function configuredAppName(configs: Record<string, string>) {
 }
 
 function configuredSuccessUrl(group: string, configs: Record<string, string>) {
-  return `${configs.app_url || envConfigs.app_url || 'http://localhost:3000'}/admin/settings?test=${group}`;
+  const base = (
+    configs.app_url ||
+    envConfigs.app_url ||
+    'http://localhost:3000'
+  ).replace(/\/+$/, '');
+  return `${base}${getAdminPanelPath()}/settings?test=${group}`;
 }
 
 // --- Resend ---------------------------------------------------------------

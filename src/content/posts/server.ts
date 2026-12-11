@@ -108,7 +108,9 @@ export const getBlogPreviewFn = createServerFn()
   .inputValidator((data: { slug: string }) => data)
   .handler(async ({ data }): Promise<BlogPostDetail | null> => {
     try {
-      const { getRequest } = await import('@tanstack/react-start/server');
+      const { getRequest, setResponseHeader } =
+        await import('@tanstack/react-start/server');
+      setResponseHeader('Cache-Control', 'private, no-store');
       const { getAuth } = await import('@/core/auth');
       const session = await getAuth().api.getSession({
         headers: getRequest().headers,
@@ -119,10 +121,19 @@ export const getBlogPreviewFn = createServerFn()
         await import('@/modules/guest-posts/service');
       const row = await findGuestPostBySlug(data.slug);
       if (!row) return null;
-      if (row.authorId !== session.user.id) {
-        const { hasPermission } = await import('@/modules/rbac/service');
-        if (!(await hasPermission(session.user.id, 'admin.guest-posts.read'))) {
+      const isAuthor = row.authorId === session.user.id;
+      let adminReviewHref: string | undefined;
+      if (!isAuthor) {
+        const { getUserPermissionCodes } =
+          await import('@/modules/rbac/service');
+        const { matchPermission } = await import('@/core/auth/rbac');
+        const codes = await getUserPermissionCodes(session.user.id);
+        if (!matchPermission('admin.guest-posts.read', codes)) {
           return null;
+        }
+        if (matchPermission('admin.*', codes)) {
+          const { getAdminPanelPath } = await import('@/config/admin-panel');
+          adminReviewHref = `${getAdminPanelPath()}/guest-posts?id=${encodeURIComponent(row.guestPostId)}`;
         }
       }
       const p = row.post;
@@ -146,7 +157,8 @@ export const getBlogPreviewFn = createServerFn()
         previewInfo: {
           guestPostId: row.guestPostId,
           status: row.status,
-          isAuthor: row.authorId === session.user.id,
+          isAuthor,
+          adminReviewHref,
           priceInCents: pkg?.priceInCents ?? 0,
           currency: pkg?.currency ?? 'usd',
           minWords,

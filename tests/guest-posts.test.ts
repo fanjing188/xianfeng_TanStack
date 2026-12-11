@@ -35,7 +35,8 @@ const { settleCheckoutOrder, refundOrder } =
 const posts = await import('../src/modules/posts/service');
 
 after(async () => {
-  await rm(directory, { recursive: true, force: true });
+  db().$client.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const author = 'author-1';

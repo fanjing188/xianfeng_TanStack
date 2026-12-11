@@ -1,14 +1,29 @@
 import handler from '@tanstack/react-start/server-entry';
 
 import { envConfigs } from './config';
+import { getAdminPanelPath } from './config/admin-panel';
 import { runWithDbScope } from './core/db/request-scope';
+import {
+  hasPathPrefix,
+  INTERNAL_ADMIN_PATH,
+  isRetiredAdminPath,
+  replacePathPrefix,
+} from './lib/admin-panel-path';
 import {
   getCookieFromHeader,
   REFERRER_COOKIE,
   sanitizeReferrer,
   sanitizeUtm,
 } from './lib/cookie';
+import { ADMIN_RETURN_PARAM } from './lib/redirect';
 import { paraglideMiddleware } from './paraglide/server.js';
+import {
+  adminPageHeaders,
+  getAdminPageAccess,
+  getAdminSignInHref,
+} from './server/admin/page-access';
+
+const adminReturnPath = /^\/(?:zh\/)?(?:sign-in|sign-up|verify-email)\/?$/;
 
 // On Cloudflare Workers, stash the binding env (D1, ASSETS, …) on globalThis
 // so synchronous code paths (e.g. the db() singleton with DATABASE_PROVIDER=d1)
@@ -103,12 +118,62 @@ export default {
 };
 
 async function handleRequest(req: Request): Promise<Response> {
-  const response = withPoweredBy(
-    await paraglideMiddleware(req, () => handler.fetch(req))
+  const url = new URL(req.url);
+  const panelPath = getAdminPanelPath();
+  if (isRetiredAdminPath(url.pathname, panelPath)) {
+    return new Response('Not Found', {
+      status: 404,
+      headers: adminPageHeaders,
+    });
+  }
+
+  const isPanel = hasPathPrefix(url.pathname, panelPath);
+  if (isPanel) {
+    const access = await getAdminPageAccess(req, url.pathname);
+    if (access === 'denied') {
+      return new Response('Not Found', {
+        status: 404,
+        headers: adminPageHeaders,
+      });
+    }
+    if (access === 'sign-in') {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          ...adminPageHeaders,
+          Location: getAdminSignInHref(req, url),
+        },
+      });
+    }
+  }
+
+  let response = withPoweredBy(
+    await paraglideMiddleware(req, () => handler.fetch(req), {
+      // Use the existing Chinese admin locale rule without changing the
+      // request URL that TanStack and the session guard receive.
+      effectiveRequestUrl: isPanel
+        ? replacePathPrefix(url, panelPath, INTERNAL_ADMIN_PATH)
+        : undefined,
+    })
   );
+  if (
+    isPanel ||
+    (adminReturnPath.test(url.pathname) &&
+      url.searchParams.get(ADMIN_RETURN_PARAM) === '1')
+  ) {
+    const headers = new Headers(response.headers);
+    for (const [key, value] of Object.entries(adminPageHeaders)) {
+      headers.set(key, value);
+    }
+    response = new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
   // First-touch attribution: remember UTM params for 30 days so sign-up can
   // stamp them onto the user row. Never overwrite an existing cookie.
-  const params = new URL(req.url).searchParams;
+  const params = url.searchParams;
   const cookieHeader = req.headers.get('cookie');
   for (const key of UTM_COOKIE_KEYS) {
     const value = params.get(key);

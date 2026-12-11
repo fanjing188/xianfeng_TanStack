@@ -20,6 +20,7 @@ Object.assign(process.env, {
   AUTH_SECRET: 'isolated-admin-test-secret-not-a-real-credential',
   NODE_ENV: 'test',
   VITE_APP_URL: 'http://localhost:3000',
+  ADMIN_PANEL_PATH: '/private-test-panel',
 });
 execFileSync(
   process.execPath,
@@ -40,6 +41,7 @@ const { getBalance } = await import('../src/modules/credits/service');
 const { getUserPermissionCodes } = await import('../src/modules/rbac/service');
 const { authenticateAdmin } = await import('../src/server/admin/auth');
 const { getAuth } = await import('../src/core/auth');
+const { getAdminPageAccess } = await import('../src/server/admin/page-access');
 const { hashPassword } = await import('better-auth/crypto');
 const { runAdminRoute, executeAdmin, findOperation, adminErrorResponse } =
   await import('../src/server/admin/execute');
@@ -1043,6 +1045,25 @@ test('browser sessions still read and write, while foreign origins and bad beare
     .map((value: string) => value.split(';')[0])
     .join('; ');
   assert(cookie);
+  const adminPage = new Request(
+    'http://localhost:3000/private-test-panel/users/owner',
+    { headers: { Cookie: cookie } }
+  );
+  assert.equal(
+    await getAdminPageAccess(adminPage, '/private-test-panel/users/owner'),
+    'allowed'
+  );
+  assert.equal(
+    await getAdminPageAccess(adminPage, '/admin/users/owner'),
+    'denied'
+  );
+  assert.equal(
+    await getAdminPageAccess(
+      new Request(adminPage.url),
+      new URL(adminPage.url).pathname
+    ),
+    'sign-in'
+  );
   const read = await runAdminRoute('users_list', {
     request: new Request('http://localhost:3000/api/admin/users', {
       headers: { Cookie: cookie },

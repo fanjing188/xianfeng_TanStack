@@ -7,9 +7,15 @@ import { authClient, signIn, signUp, useSession } from '@/core/auth/client';
 import { Link, useRouter } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
 import { apiPost } from '@/lib/api-client';
-import { resolveAfterAuthUrl, safeInternalPath } from '@/lib/redirect';
+import {
+  ADMIN_RETURN_PARAM,
+  authReturnHref,
+  readAdminReturnPath,
+  resolveAfterAuthUrl,
+  safeInternalPath,
+  verifyEmailPath,
+} from '@/lib/redirect';
 import { m } from '@/paraglide/messages.js';
-import { localizeHref } from '@/paraglide/runtime.js';
 import { usePublicConfig } from '@/hooks/use-public-config';
 import { TextField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
@@ -41,39 +47,43 @@ function SignUpPage() {
   const navigatingRef = useRef(false);
   const [error, setError] = useState('');
 
-  const [redirectParam, setRedirectParam] = useState<string | null>(null);
-  const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
+  const [authSearch, setAuthSearch] = useState<URLSearchParams | null>(null);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setRedirectParam(params.get('redirect'));
-    setCallbackUrl(params.get('callbackUrl'));
+    setAuthSearch(new URLSearchParams(window.location.search));
   }, []);
+
+  const redirectParam = authSearch?.get('redirect');
+  const callbackUrl = authSearch?.get('callbackUrl');
+  const adminReturnPath = readAdminReturnPath(authSearch);
 
   // Already signed in (visited /sign-up directly, or a stale callbackUrl looped
   // back here) → go home. The auth pages never gate themselves, so this can't loop.
   useEffect(() => {
-    if (sessionPending || navigatingRef.current) return;
+    if (!authSearch || sessionPending || navigatingRef.current) return;
     if (session?.user) {
       navigatingRef.current = true;
-      router.push('/');
+      if (adminReturnPath) {
+        window.location.replace(adminReturnPath);
+      } else {
+        router.push('/');
+      }
     }
-  }, [sessionPending, session?.user, router]);
+  }, [adminReturnPath, authSearch, sessionPending, session?.user, router]);
 
   // Allow only same-site relative paths, and never an auth page (would loop).
   const safeCallbackUrl = safeInternalPath(callbackUrl);
 
-  const afterLoginUrl = resolveAfterAuthUrl({
-    redirect: redirectParam,
-    callbackUrl,
-    fallback: '/settings',
-  });
+  const afterLoginUrl =
+    adminReturnPath ||
+    resolveAfterAuthUrl({ redirect: redirectParam, callbackUrl });
 
   // Carry callbackUrl/redirect across to sign-in so the destination survives the switch.
   const switchQuery = (() => {
     const p = new URLSearchParams();
     if (safeCallbackUrl) p.set('callbackUrl', safeCallbackUrl);
     if (redirectParam) p.set('redirect', redirectParam);
+    if (adminReturnPath) p.set(ADMIN_RETURN_PARAM, '1');
     const s = p.toString();
     return s ? `?${s}` : '';
   })();
@@ -141,12 +151,14 @@ function SignUpPage() {
         }
 
         if (emailVerificationEnabled) {
-          const verifyPath = `/verify-email?sent=1&email=${encodeURIComponent(
-            value.email
-          )}&callbackUrl=${encodeURIComponent(afterLoginUrl)}`;
+          const verifyPath = verifyEmailPath(
+            value.email,
+            afterLoginUrl,
+            !!adminReturnPath
+          );
           void authClient.sendVerificationEmail({
             email: value.email,
-            callbackURL: localizeHref(afterLoginUrl),
+            callbackURL: authReturnHref(afterLoginUrl, adminReturnPath),
           });
           router.push(verifyPath);
         } else {
@@ -154,7 +166,9 @@ function SignUpPage() {
           // cookie — a client push would let the guard read a stale (logged-out)
           // session store and bounce straight back to /sign-in.
           navigatingRef.current = true;
-          window.location.assign(localizeHref(afterLoginUrl));
+          window.location.assign(
+            authReturnHref(afterLoginUrl, adminReturnPath)
+          );
         }
       } catch (err: any) {
         setError(err.message || 'Sign up failed');

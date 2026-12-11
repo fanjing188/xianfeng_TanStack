@@ -16,6 +16,7 @@ import {
   type NotifyResult,
 } from '@/core/notify';
 import { envConfigs } from '@/config';
+import { getAdminPanelPath } from '@/config/admin-panel';
 import {
   guestPost,
   order,
@@ -310,7 +311,7 @@ export function buildPaymentVars(params: {
     utm_term: u?.utmTerm || '',
     ip: u?.ip || '',
     locale: u?.locale || '',
-    admin_url: `${adminBase(configs)}/admin/payments?search=${encodeURIComponent(o.orderNo)}`,
+    admin_url: `${adminBase(configs)}${getAdminPanelPath()}/payments?search=${encodeURIComponent(o.orderNo)}`,
   };
 }
 
@@ -529,7 +530,7 @@ export function buildTicketVars(params: {
       timeZone
     ),
     country: formatCountry((u?.country || '').toUpperCase(), language),
-    admin_url: `${adminBase(configs)}/admin/tickets?id=${encodeURIComponent(t.id)}`,
+    admin_url: `${adminBase(configs)}${getAdminPanelPath()}/tickets?id=${encodeURIComponent(t.id)}`,
   };
 }
 
@@ -620,7 +621,7 @@ function buildGuestPostVars(params: {
     preview_url: g.slug
       ? `${base}/blog/${encodeURIComponent(g.slug)}?preview=1`
       : '',
-    admin_url: `${base}/admin/guest-posts?id=${encodeURIComponent(g.id)}`,
+    admin_url: `${base}${getAdminPanelPath()}/guest-posts?id=${encodeURIComponent(g.id)}`,
   };
 }
 

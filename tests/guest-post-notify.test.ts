@@ -16,6 +16,7 @@ Object.assign(process.env, {
   AUTH_SECRET: 'isolated-gp-notify-test-secret-not-a-real-credential',
   NODE_ENV: 'test',
   VITE_APP_URL: 'http://localhost:3000',
+  ADMIN_PANEL_PATH: '/ops-notify-test',
 });
 execFileSync(
   process.execPath,
@@ -52,7 +53,8 @@ const notify = await import('../src/modules/notify/service');
 
 after(async () => {
   server.close();
-  await rm(directory, { recursive: true, force: true });
+  db().$client.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 5 });
 });
 
 await saveConfigs({
@@ -120,7 +122,7 @@ test('paying sends "awaiting review" with package, amount and links (on by defau
   );
   assert.equal(
     data.admin_url,
-    `http://localhost:3000/admin/guest-posts?id=${id}`
+    `http://localhost:3000/ops-notify-test/guest-posts?id=${id}`
   );
 });
 

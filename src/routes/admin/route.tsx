@@ -1,4 +1,10 @@
-import { createFileRoute, Outlet } from '@tanstack/react-router';
+import {
+  createFileRoute,
+  notFound,
+  Outlet,
+  redirect,
+} from '@tanstack/react-router';
+import { createServerFn } from '@tanstack/react-start';
 import {
   Bot,
   CreditCard,
@@ -13,7 +19,37 @@ import { envConfigs } from '@/config';
 import { m } from '@/paraglide/messages.js';
 import { AppLayout } from '@/components/app-layout';
 
+const checkAdminPage = createServerFn()
+  .inputValidator((href: string) => href)
+  .handler(async ({ data }) => {
+    const { getRequest, setResponseHeaders } =
+      await import('@tanstack/react-start/server');
+    const { adminPageHeaders, getAdminPageAccess, getAdminSignInHref } =
+      await import('@/server/admin/page-access');
+    setResponseHeaders(new Headers(adminPageHeaders));
+
+    const request = getRequest();
+    const url = new URL(data, request.url);
+    if (url.origin !== new URL(request.url).origin) {
+      return { access: 'denied' as const };
+    }
+    const access = await getAdminPageAccess(request, url.pathname);
+    return {
+      access,
+      signInHref:
+        access === 'sign-in' ? getAdminSignInHref(request, url) : null,
+    };
+  });
+
 export const Route = createFileRoute('/admin')({
+  beforeLoad: async ({ location }) => {
+    const { access, signInHref } = await checkAdminPage({
+      data: location.publicHref,
+    });
+    if (access === 'allowed') return;
+    if (signInHref) throw redirect({ href: signInHref, reloadDocument: true });
+    throw notFound();
+  },
   component: AdminLayout,
 });
 

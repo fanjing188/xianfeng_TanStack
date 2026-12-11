@@ -12,7 +12,9 @@
  *   attaches the session token. Only schemes the admin allow-lists are honored.
  */
 
-import { deLocalizeHref } from '@/paraglide/runtime.js';
+import { deLocalizeHref, localizeHref } from '@/paraglide/runtime.js';
+
+export const ADMIN_RETURN_PARAM = 'adminReturn';
 
 // Never bounce back into an auth page — that loops.
 const AUTH_PATH_RE =
@@ -28,20 +30,21 @@ export function safeInternalPath(
 ): string | null {
   if (!input) return null;
 
-  let path = input;
-  if (!path.startsWith('/') || path.startsWith('//')) {
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    if (!origin) return null;
-    try {
-      const url = new URL(path, origin);
-      if (url.origin !== origin) return null;
-      path = url.pathname + url.search + url.hash;
-    } catch {
-      return null;
-    }
+  const hasBrowserOrigin = typeof window !== 'undefined';
+  if (!hasBrowserOrigin && (!input.startsWith('/') || input.startsWith('//'))) {
+    return null;
   }
-
-  return AUTH_PATH_RE.test(path) ? null : path;
+  const origin = hasBrowserOrigin
+    ? window.location.origin
+    : 'https://internal.invalid';
+  try {
+    const url = new URL(input, origin);
+    if (url.origin !== origin || url.pathname.startsWith('//')) return null;
+    const path = url.pathname + url.search + url.hash;
+    return AUTH_PATH_RE.test(deLocalizeHref(path)) ? null : path;
+  } catch {
+    return null;
+  }
 }
 
 // Schemes that execute or embed rather than hand off to an installed app.
@@ -101,6 +104,31 @@ export function resolveAfterAuthUrl(params: {
   return (
     safeInternalPath(callbackUrl) || safeInternalPath(redirect) || fallback
   );
+}
+
+export function readAdminReturnPath(
+  params: URLSearchParams | null
+): string | null {
+  return params?.get(ADMIN_RETURN_PARAM) === '1'
+    ? safeInternalPath(params.get('callbackUrl'))
+    : null;
+}
+
+export function authReturnHref(
+  localizablePath: string,
+  adminPath: string | null
+) {
+  return adminPath ?? localizeHref(localizablePath);
+}
+
+export function verifyEmailPath(
+  email: string,
+  callbackUrl: string,
+  adminReturn: boolean
+) {
+  const query = new URLSearchParams({ sent: '1', email, callbackUrl });
+  if (adminReturn) query.set(ADMIN_RETURN_PARAM, '1');
+  return `/verify-email?${query}`;
 }
 
 /**

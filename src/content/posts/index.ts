@@ -54,6 +54,7 @@ export type BlogPostDetail = BlogPost & {
     guestPostId: string;
     status: string;
     isAuthor: boolean;
+    adminReviewHref?: string;
     /** Package price, formatted on the client. */
     priceInCents: number;
     currency: string;

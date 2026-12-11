@@ -48,6 +48,10 @@ export const Route = createFileRoute('/blog/$slug')({
     if (!post) throw notFound();
     return { locale, post };
   },
+  headers: ({ loaderData }) =>
+    loaderData?.post.previewInfo
+      ? { 'Cache-Control': 'private, no-store' }
+      : undefined,
   head: ({ loaderData }) => {
     if (!loaderData) return {};
     const { locale, post } = loaderData;
@@ -162,24 +166,25 @@ function PreviewBanner({
     }
   }
   // Nothing to do here: a way back (the author's list, or the review dialog).
-  if (info && !action) {
+  const returnHref = info?.isAuthor
+    ? '/settings/guest-posts'
+    : info?.adminReviewHref;
+  const ReturnLink = info?.isAuthor ? Link : 'a';
+  if (returnHref && !action) {
     action = (
-      <Link
-        href={
-          info.isAuthor
-            ? '/settings/guest-posts'
-            : `/admin/guest-posts?id=${info.guestPostId}`
-        }
+      <ReturnLink
+        href={returnHref}
+        referrerPolicy="no-referrer"
         className={cn(
           buttonVariants({ variant: 'outline', size: 'sm' }),
           'shrink-0 gap-1.5'
         )}
       >
-        {info.isAuthor
+        {info?.isAuthor
           ? m['blog.preview_my_posts']()
           : m['blog.preview_back_review']()}
         <ArrowRight className="size-3.5" />
-      </Link>
+      </ReturnLink>
     );
   }
   return (

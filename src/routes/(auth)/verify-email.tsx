@@ -6,8 +6,13 @@ import { toast } from 'sonner';
 import { authClient, useSession } from '@/core/auth/client';
 import { Link, useRouter } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
+import {
+  ADMIN_RETURN_PARAM,
+  authReturnHref,
+  readAdminReturnPath,
+} from '@/lib/redirect';
 import { m } from '@/paraglide/messages.js';
-import { deLocalizeHref, localizeHref } from '@/paraglide/runtime.js';
+import { deLocalizeHref } from '@/paraglide/runtime.js';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -62,21 +67,21 @@ function VerifyEmailPage() {
   const router = useRouter();
   const { data: session, isPending } = useSession();
   const [email, setEmail] = useState<string | null>(null);
-  const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
-  const [paramsReady, setParamsReady] = useState(false);
+  const [authSearch, setAuthSearch] = useState<URLSearchParams | null>(null);
   const [loading, setLoading] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const lastSessionCheckAtRef = useRef(0);
+  const callbackUrl = authSearch?.get('callbackUrl');
+  const adminReturnPath = readAdminReturnPath(authSearch);
+  const paramsReady = authSearch !== null;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const e = params.get('email');
-    const cb = params.get('callbackUrl');
     const sent = params.get('sent');
 
     setEmail(e);
-    setCallbackUrl(cb);
-    setParamsReady(true);
+    setAuthSearch(params);
 
     if (sent === '1') {
       if (getCooldownRemainingSeconds(e) === 0) {
@@ -100,20 +105,23 @@ function VerifyEmailPage() {
     }
   }, [paramsReady, email, callbackUrl, router]);
 
-  const nextUrl = useMemo(() => {
-    const decoded = safeDecodeCallbackUrl(callbackUrl);
-    return stripLocalePrefix(decoded);
-  }, [callbackUrl]);
+  const nextUrl =
+    authSearch?.get(ADMIN_RETURN_PARAM) === '1'
+      ? (adminReturnPath ?? '/')
+      : stripLocalePrefix(safeDecodeCallbackUrl(callbackUrl));
 
   const signInPath = useMemo(() => {
     const query = new URLSearchParams();
     query.set('callbackUrl', nextUrl || '/');
+    if (adminReturnPath) query.set(ADMIN_RETURN_PARAM, '1');
     return `/sign-in?${query.toString()}`;
-  }, [nextUrl]);
+  }, [adminReturnPath, nextUrl]);
+
+  const nextHref = authReturnHref(nextUrl, adminReturnPath);
 
   const hardNavigateToNextUrl = () => {
     if (typeof window === 'undefined') return;
-    window.location.assign(localizeHref(nextUrl));
+    window.location.assign(nextHref);
   };
 
   const checkSessionAndRedirect = async () => {
@@ -139,14 +147,14 @@ function VerifyEmailPage() {
 
   // If session exists, redirect to next.
   useEffect(() => {
-    if (!isPending && session?.user) {
+    if (paramsReady && !isPending && session?.user) {
       hardNavigateToNextUrl();
     }
-  }, [isPending, session?.user, nextUrl]);
+  }, [paramsReady, isPending, session?.user, nextHref]);
 
   // Brief polling on mount: detect verification link → cookie → session.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!paramsReady) return;
     let cancelled = false;
     let attempts = 0;
     const maxAttempts = 12;
@@ -164,11 +172,11 @@ function VerifyEmailPage() {
     return () => {
       cancelled = true;
     };
-  }, [nextUrl]);
+  }, [paramsReady, nextHref]);
 
   // Cross-tab sync: re-check session on focus / visibility change.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!paramsReady) return;
     const onFocus = () => void checkSessionAndRedirect();
     const onVisibility = () => {
       if (document.visibilityState === 'visible')
@@ -180,7 +188,7 @@ function VerifyEmailPage() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [nextUrl]);
+  }, [paramsReady, nextHref]);
 
   const handleResend = async () => {
     if (!email) {
@@ -194,7 +202,7 @@ function VerifyEmailPage() {
       setLoading(true);
       const result = await authClient.sendVerificationEmail({
         email,
-        callbackURL: localizeHref(nextUrl || '/'),
+        callbackURL: nextHref,
       });
       if (result?.error) {
         toast.error(

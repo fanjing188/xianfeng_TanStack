@@ -38,7 +38,8 @@ const { GET: timeline } =
 const { Route: eventsRoute } = await import('../src/routes/api/events');
 
 after(async () => {
-  await rm(directory, { recursive: true, force: true });
+  db().$client.close();
+  await rm(directory, { recursive: true, force: true, maxRetries: 5 });
 });
 
 await db()
@@ -132,7 +133,14 @@ test('POST /api/events refuses cross-origin and signed-out callers', async () =>
   assert.equal(rows.length, 0);
 });
 
-test('the timeline shows product events and custom sources', async () => {
+test('the timeline shows custom admin links to administrator browser sessions', async (t) => {
+  const previousPath = process.env.ADMIN_PANEL_PATH;
+  process.env.ADMIN_PANEL_PATH = '/ops-timeline-test';
+  t.after(() => {
+    if (previousPath === undefined) delete process.env.ADMIN_PANEL_PATH;
+    else process.env.ADMIN_PANEL_PATH = previousPath;
+    customTimelineSources.length = 0;
+  });
   customTimelineSources.push({
     kind: 'gift_template',
     load: async () => [
@@ -145,17 +153,24 @@ test('the timeline shows product events and custom sources', async () => {
       { id: 'g2', at: new Date(), href: '//evil.example/x' },
     ],
   });
-  const res = await timeline({
-    request: new Request('http://admin.internal/users/timeline?userId=u1'),
-    params: {},
-    actor: { userId: 'admin', permissions: ['*'] },
-  } as any);
-  const { data } = await res.json();
+  const loadTimeline = (tokenId?: string) =>
+    timeline({
+      request: new Request('http://admin.internal/users/timeline?userId=u1'),
+      params: {},
+      actor: { userId: 'admin', permissions: ['*'], tokenId },
+    }).then((res) => res.json());
+  const [{ data }, agent] = await Promise.all([
+    loadTimeline(),
+    loadTimeline('agent-key'),
+  ]);
   const risk = data.items.find((e: any) => e.kind === 'risk_flagged');
   assert.deepEqual(risk.detail, { reason: 'ip_burst' });
   const g1 = data.items.find((e: any) => e.key === 'gift_template:g1');
   const g2 = data.items.find((e: any) => e.key === 'gift_template:g2');
-  assert.equal(g1.href, '/admin/gifts?id=g1');
+  assert.equal(g1.href, '/ops-timeline-test/gifts?id=g1');
   assert.equal(g2.href, undefined, 'protocol-relative hrefs are dropped');
-  customTimelineSources.length = 0;
+  assert.equal(
+    agent.data.items.find((e: any) => e.key === 'gift_template:g1').href,
+    '/admin/gifts?id=g1'
+  );
 });

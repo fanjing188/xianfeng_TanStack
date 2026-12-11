@@ -46,6 +46,21 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-10 · Configurable admin panel entrance
+
+Set `ADMIN_PANEL_PATH` in `.env.development` for local development, in the
+server environment for Node deployments, or in `wrangler.jsonc` under `vars`
+for Cloudflare Workers. Use a unique top-level path with lowercase letters,
+digits and hyphens, such as `/ops-unique-suffix`. Choose a path outside the
+site's existing pages, API and static assets. Restart the server or deploy the
+updated Worker to apply the setting.
+
+The default is `/admin` when the variable is unset. After changing it, sign in
+as an administrator and use the account menu to check the new entrance before
+updating bookmarks. The old path returns 404. Admin pages continue to use
+unprefixed URLs. Restore the previous setting and restart or redeploy to roll
+back. No database migration or changes to `/api/admin/*` clients are required.
+
 ## Waffo Pancake payments
 
 Waffo is available for mapped USD one-time purchases and monthly or yearly

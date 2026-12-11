@@ -20,6 +20,8 @@
     // sync with .env.production (better-auth trustedOrigins, payment callbacks).
     "VITE_APP_URL": "https://<worker>.<your-subdomain>.workers.dev",
     "VITE_APP_NAME": "My App",
+    // Optional runtime path for the admin panel. The default is /admin.
+    // "ADMIN_PANEL_PATH": "/ops-unique-suffix",
     // Self-hosted Plausible script host(s), comma-separated. Optional.
     // "PLAUSIBLE_SCRIPT_HOSTS": "stats.example.com",
   },

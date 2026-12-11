@@ -39,7 +39,6 @@ export function Footer() {
           href: '/settings',
           external: true,
         },
-        { label: m['landing.footer.admin'](), href: '/admin', external: true },
       ],
     },
     {

@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, isNotNull, lte, ne } from 'drizzle-orm';
 
 import { db } from '@/core/db';
+import { getAdminPanelPath } from '@/config/admin-panel';
 import {
   aiTask,
   credit,
@@ -12,6 +13,7 @@ import {
 } from '@/config/db/schema';
 import { respData, respErr } from '@/lib/resp';
 
+import { canOperate } from '../auth';
 import { customTimelineSources } from '../timeline-sources';
 import type { AdminHandlerContext } from '../types';
 
@@ -92,7 +94,7 @@ const rankOf = (key: string) => KIND_RANK[key.slice(0, key.indexOf(':'))] ?? 99;
 // so an adjusted event is never skipped between pages.
 const SLACK_MS = 1000;
 
-export async function GET({ request }: AdminHandlerContext) {
+export async function GET({ request, actor }: AdminHandlerContext) {
   try {
     const url = new URL(request.url);
     const userId = url.searchParams.get('userId');
@@ -465,12 +467,19 @@ export async function GET({ request }: AdminHandlerContext) {
       }
       push(e.kind, e.id, e.at, detail);
     }
+    const panelPath =
+      !actor.tokenId && canOperate(actor, 'admin.*')
+        ? getAdminPanelPath()
+        : null;
     for (const source of customRows)
       for (const row of source.rows) {
-        const href =
+        let href =
           typeof row.href === 'string' && /^\/(?![/\\])/.test(row.href)
             ? row.href
             : undefined;
+        if (href && panelPath) {
+          href = href.replace(/^\/admin(?=[/?#]|$)/, panelPath);
+        }
         push(source.kind, row.id, row.at, row.detail ?? {}, undefined, href);
       }
 

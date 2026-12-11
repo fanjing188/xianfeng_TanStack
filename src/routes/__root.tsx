@@ -13,6 +13,7 @@ import {
 import { createServerFn } from '@tanstack/react-start';
 import { ThemeProvider } from 'next-themes';
 
+import { documentAdminPanelPath } from '@/core/i18n/admin-panel';
 import { Link } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
 import {
@@ -30,6 +31,7 @@ import {
 } from '@/config/appearance';
 import { parseCookieConsent } from '@/lib/cookie-consent';
 import { getQueryClient } from '@/lib/query-client';
+import { ADMIN_RETURN_PARAM } from '@/lib/redirect';
 import { m } from '@/paraglide/messages.js';
 import { getLocale, locales, localizeUrl } from '@/paraglide/runtime.js';
 import { useAppearance } from '@/hooks/use-appearance';
@@ -161,6 +163,12 @@ function RootComponent() {
   const analytics = Route.useLoaderData();
   const consentEnabled = !!analytics?.cookieConsentEnabled;
   const consent = useCookieConsent(analytics?.cookieConsent ?? null);
+  const location = useLocation();
+  const search = new URLSearchParams(location.searchStr);
+  const isPrivatePage =
+    !!documentAdminPanelPath() ||
+    search.get(ADMIN_RETURN_PARAM) === '1' ||
+    (location.pathname.startsWith('/blog/') && search.has('preview'));
   // With the banner on, ad scripts wait for an explicit "accept".
   const adsAllowed = !consentEnabled || consent === 'accepted';
 
@@ -176,33 +184,36 @@ function RootComponent() {
         disableTransitionOnChange
       >
         <Outlet />
-        <SandboxPreviewBridge />
+        {!isPrivatePage && <SandboxPreviewBridge />}
         {/* Appearance on: toasts follow the theme (globals.css). */}
         <Toaster
           position="top-center"
           richColors={!analytics?.appearanceEnabled}
         />
-        <GoogleOneTap />
-        {analytics?.gaId ? (
+        {!isPrivatePage && <GoogleOneTap />}
+        {!isPrivatePage && analytics?.gaId ? (
           <GoogleAnalytics
             measurementId={analytics.gaId}
             consentMode={consentEnabled}
           />
         ) : null}
-        {analytics?.plausibleDomain || analytics?.plausibleSrc ? (
+        {!isPrivatePage &&
+        (analytics?.plausibleDomain || analytics?.plausibleSrc) ? (
           <Plausible
             domain={analytics.plausibleDomain}
             src={analytics.plausibleSrc || undefined}
           />
         ) : null}
-        {analytics?.adsenseCode ? (
+        {!isPrivatePage && analytics?.adsenseCode ? (
           <Ads code={analytics.adsenseCode} loadScript={adsAllowed} />
         ) : null}
-        <CustomerService
-          crispWebsiteId={analytics?.crispWebsiteId || undefined}
-          tawkPropertyId={analytics?.tawkPropertyId || undefined}
-          tawkWidgetId={analytics?.tawkWidgetId || undefined}
-        />
+        {!isPrivatePage && (
+          <CustomerService
+            crispWebsiteId={analytics?.crispWebsiteId || undefined}
+            tawkPropertyId={analytics?.tawkPropertyId || undefined}
+            tawkWidgetId={analytics?.tawkWidgetId || undefined}
+          />
+        )}
         {consentEnabled ? (
           <CookieConsent initial={analytics?.cookieConsent ?? null} />
         ) : null}
@@ -218,6 +229,7 @@ function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html
       lang={getLocale()}
+      data-admin-panel={documentAdminPanelPath() ?? undefined}
       data-theme={appearanceEnabled ? appearance.theme : undefined}
       style={appearanceEnabled ? appearanceStyle(appearance) : undefined}
       suppressHydrationWarning

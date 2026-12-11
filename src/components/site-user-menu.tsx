@@ -28,7 +28,7 @@ export function SiteUserMenu({
 }) {
   const router = useRouter();
   const { data } = useUserPermissions();
-  const isAdmin = data?.isAdmin === true;
+  const adminPanelPath = data?.adminPanelPath;
 
   async function handleSignOut() {
     await signOut();
@@ -69,8 +69,8 @@ export function SiteUserMenu({
           <SettingsIcon className="size-4" />
           {m['common.nav.settings']()}
         </DropdownMenuItem>
-        {isAdmin && (
-          <DropdownMenuItem render={<Link href="/admin" />}>
+        {adminPanelPath && (
+          <DropdownMenuItem render={<a href={adminPanelPath} />}>
             <ShieldIcon className="size-4" />
             {m['common.systems.admin']()}
           </DropdownMenuItem>
