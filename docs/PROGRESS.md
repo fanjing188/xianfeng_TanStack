@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-12 容器镜像双构建入口
+
+- 执行人：Cindy。新增 GitHub Actions 主入口和独立的 Google Cloud Build 备用入口。两个入口使用同一 Dockerfile，产出推往 GHCR 的 amd64 镜像，供 1Panel 按 digest 拉取。
+- 本地通过工作流静态检查及 Google 提交、推送步骤模拟。完成 amd64 PostgreSQL 配置的镜像构建，验证公开域名写入产物，容器首页与静态资源返回 HTTP 200。
+- 云端构建、GHCR 推送和 1Panel 上线尚未执行。配置见 [容器镜像构建](container-build.md)。
+
 ## 2026-12-09 APIMart 和 Kie 生图渠道
 
 - 执行人：Cindy。母模板后台 AI 设置新增两家生成凭据和只读连接测试，服务端支持按供应商提交和查询图片任务。具体模型由子站指定。

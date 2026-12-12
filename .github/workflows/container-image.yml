@@ -1,0 +1,56 @@
+name: Build and publish container image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      APP_URL: ${{ vars.VITE_APP_URL }}
+      DATABASE_PROVIDER: ${{ vars.DATABASE_PROVIDER || 'postgresql' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set image coordinates
+        id: image
+        shell: bash
+        run: |
+          bash scripts/check-container-build.sh
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="sha-${GITHUB_SHA}-gha-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "ref=${image}:${tag}" >> "$GITHUB_OUTPUT"
+          echo "name=${image}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        id: build
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.image.outputs.ref }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            VITE_APP_URL=${{ env.APP_URL }}
+            DATABASE_PROVIDER=${{ env.DATABASE_PROVIDER }}
+          cache-from: type=gha,scope=production-image-amd64
+          cache-to: type=gha,scope=production-image-amd64,mode=max
+      - name: Show deployment image
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          printf '1Panel image: %s@%s\n' "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"

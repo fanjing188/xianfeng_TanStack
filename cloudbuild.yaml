@@ -1,0 +1,49 @@
+steps:
+  - id: Build image
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    env:
+      - APP_URL=${_APP_URL}
+      - DATABASE_PROVIDER=${_DATABASE_PROVIDER}
+      - IMAGE=${_GHCR_IMAGE}
+      - SOURCE_URL=${_SOURCE_URL}
+      - REVISION=${_SOURCE_SHA}
+      - BUILD_RUN=$BUILD_ID
+    args:
+      - -euc
+      - |
+        bash scripts/check-container-build.sh
+        docker build --platform linux/amd64 \
+          --build-arg "VITE_APP_URL=$$APP_URL" \
+          --build-arg "DATABASE_PROVIDER=$$DATABASE_PROVIDER" \
+          --label "org.opencontainers.image.source=$$SOURCE_URL" \
+          --label "org.opencontainers.image.revision=$$REVISION" \
+          --tag "$$IMAGE:sha-$$REVISION-gcb-$$BUILD_RUN" .
+  - id: Push to GHCR
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    secretEnv:
+      - GHCR_TOKEN
+    env:
+      - IMAGE=${_GHCR_IMAGE}
+      - GHCR_USERNAME=${_GHCR_USERNAME}
+      - REVISION=${_SOURCE_SHA}
+      - BUILD_RUN=$BUILD_ID
+    args:
+      - -euc
+      - |
+        export DOCKER_CONFIG="$$(mktemp -d)"
+        trap 'rm -rf "$$DOCKER_CONFIG"' EXIT
+        printf '%s' "$$GHCR_TOKEN" | docker login ghcr.io -u "$$GHCR_USERNAME" --password-stdin
+        docker push "$$IMAGE:sha-$$REVISION-gcb-$$BUILD_RUN"
+        docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+          "$$IMAGE:sha-$$REVISION-gcb-$$BUILD_RUN"
+timeout: 1800s
+options:
+  logging: CLOUD_LOGGING_ONLY
+substitutions:
+  _DATABASE_PROVIDER: postgresql
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/ghcr-push-token/versions/latest
+      env: GHCR_TOKEN

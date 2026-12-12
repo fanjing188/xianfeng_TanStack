@@ -108,6 +108,8 @@ Provider credentials live in admin Settings (encrypted at rest when
 | `pnpm admin:token` | Manage agent tokens; `sync-permissions` after upgrades |
 | `pnpm cf:deploy`   | Build and deploy to Cloudflare Workers                 |
 
+[Docker image publishing with GitHub Actions and Google Cloud Build](docs/container-build.md).
+
 ## Claude Code Skills
 
 | Skill                | What it does                                                   |

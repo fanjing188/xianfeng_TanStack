@@ -38,6 +38,9 @@ wrangler.example.jsonc
 
 # docs & misc
 docs
+.worktrees
+.cindy-worktrees
+.verify
 README.md
 LICENSE
 .DS_Store

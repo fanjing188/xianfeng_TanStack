@@ -34,7 +34,8 @@ WORKDIR /app
 ENV NODE_ENV=production
 
 COPY . .
-RUN pnpm build
+ARG VITE_APP_URL
+RUN if [ -n "$VITE_APP_URL" ]; then export VITE_APP_URL; fi && pnpm build
 
 # Production image — run the nitro server output
 FROM base AS runner
