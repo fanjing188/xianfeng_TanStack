@@ -17,6 +17,10 @@ import {
   requirePermission,
 } from './auth';
 import { handlers } from './handlers';
+import {
+  providerTestEnabled,
+  requireOperationEnabled,
+} from './operation-access';
 import { AdminError, type AdminActor } from './types';
 
 const MAX_REQUEST_BYTES = 2_000_000;
@@ -91,8 +95,14 @@ export async function executeAdmin(
   actor: AdminActor,
   idempotencyKey?: string | null
 ) {
+  requireOperationEnabled(operation);
   requirePermission(actor, operation.permission);
   const input = operation.schema.parse(rawInput) as Record<string, unknown>;
+  if (
+    operation.name === 'settings_test' &&
+    !providerTestEnabled(String(input.group))
+  )
+    throw new AdminError('Test unavailable', 404);
   if (!operation.readOnly && actor.tokenId && !idempotencyKey)
     throw new AdminError('Idempotency-Key is required for admin token writes');
   if (idempotencyKey && !/^[A-Za-z0-9_.:-]{8,128}$/.test(idempotencyKey))
@@ -216,6 +226,7 @@ export async function runAdminRoute(
     const actor = await authenticateAdmin(context.request);
     checkSessionOrigin(context.request, actor);
     const operation = findOperation(name);
+    requireOperationEnabled(operation);
     requirePermission(actor, operation.permission);
     const input = ['GET', 'DELETE'].includes(operation.method)
       ? Object.fromEntries(new URL(context.request.url).searchParams)

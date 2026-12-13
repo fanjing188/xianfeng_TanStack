@@ -171,3 +171,51 @@ test('explicit SaaS capability overrides protect their pages and API aliases', (
   assert.equal(sitePathAccess('/api/user/profile', flags), 'allowed');
   assert.equal(sitePathAccess('/settings/profile', flags), 'allowed');
 });
+
+test('Agent, MCP and HTTP share the same feature gates before privileged work', async () => {
+  const { adminOperations } = await import('../src/lib/admin-operations');
+  const { operationEnabled, requireOperationEnabled, providerTestEnabled } =
+    await import('../src/server/admin/operation-access');
+  const restricted = resolveCapabilities({
+    preset: 'saas',
+    overrides: {
+      billing: false,
+      credits: false,
+      tickets: false,
+      ai: false,
+      storage: false,
+      blog: false,
+    },
+  });
+  for (const operation of adminOperations) {
+    assert(operationEnabled(operation, legacy), operation.name);
+    assert(!operationEnabled(operation, server), operation.name);
+    assert.equal(
+      operationEnabled(operation, restricted),
+      sitePathAccess(operation.path, restricted) === 'allowed'
+    );
+  }
+  for (const name of [
+    'orders_refund',
+    'credits_adjust',
+    'posts_create',
+    'guest_posts_review',
+    'ai_tasks_list',
+    'tickets_reply',
+    'subscriptions_list',
+  ]) {
+    const operation = adminOperations.find((o) => o.name === name)!;
+    assert.throws(() => requireOperationEnabled(operation, restricted), {
+      status: 404,
+    });
+  }
+  for (const group of ['paypal', 'r2', 'apimart', 'moderation'])
+    assert.equal(providerTestEnabled(group, restricted), false);
+  assert(providerTestEnabled('resend', restricted));
+  assert(
+    operationEnabled(
+      adminOperations.find((o) => o.name === 'users_list')!,
+      restricted
+    )
+  );
+});

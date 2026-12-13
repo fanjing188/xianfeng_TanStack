@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start';
+import { capabilities } from '@/product/capabilities';
 
 import {
   getLocalPosts,
@@ -39,6 +40,7 @@ async function getDbPosts(): Promise<BlogPost[]> {
 export const getBlogPostsFn = createServerFn()
   .inputValidator((data: { locale: string; limit?: number }) => data)
   .handler(async ({ data }) => {
+    if (!capabilities.blog) return [];
     const dbPosts = await getDbPosts();
     return mergePosts(dbPosts, getLocalPosts(data.locale), {
       limit: data.limit,
@@ -53,6 +55,7 @@ export const getBlogPostsFn = createServerFn()
 export const getBlogPostFn = createServerFn()
   .inputValidator((data: { slug: string; locale: string }) => data)
   .handler(async ({ data }): Promise<BlogPostDetail | null> => {
+    if (!capabilities.blog) return null;
     try {
       const { findPublishedBySlug } = await import('@/modules/posts/service');
       const row = await findPublishedBySlug(data.slug);
@@ -91,6 +94,7 @@ export const getBlogPostFn = createServerFn()
 
 /** Whether the site accepts guest posts (the blog links to /guest-post). */
 export const getGuestPostsOpenFn = createServerFn().handler(async () => {
+  if (!capabilities.blog || !capabilities.billing) return false;
   try {
     const { getAllConfigs } = await import('@/modules/config/service');
     const configs = await getAllConfigs();
@@ -107,6 +111,7 @@ export const getGuestPostsOpenFn = createServerFn().handler(async () => {
 export const getBlogPreviewFn = createServerFn()
   .inputValidator((data: { slug: string }) => data)
   .handler(async ({ data }): Promise<BlogPostDetail | null> => {
+    if (!capabilities.blog || !capabilities.billing) return null;
     try {
       const { getRequest, setResponseHeader } =
         await import('@tanstack/react-start/server');

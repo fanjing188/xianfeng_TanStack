@@ -1,3 +1,6 @@
+import { sitePathAccess } from '@/product/access';
+import { capabilities } from '@/product/capabilities';
+
 import { getAuth } from '@/core/auth';
 import { getAdminPanelPath } from '@/config/admin-panel';
 import { hasPermission } from '@/modules/rbac/service';
@@ -18,7 +21,12 @@ export const adminPageHeaders = {
 };
 
 export async function getAdminPageAccess(request: Request, pathname: string) {
-  if (!hasPathPrefix(pathname, getAdminPanelPath())) return 'denied' as const;
+  const panel = getAdminPanelPath();
+  if (
+    !hasPathPrefix(pathname, panel) ||
+    sitePathAccess(pathname, capabilities, panel) !== 'allowed'
+  )
+    return 'denied' as const;
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session?.user) return 'sign-in' as const;
   return (await hasPermission(session.user.id, 'admin.*'))

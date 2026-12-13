@@ -5,6 +5,8 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
+import { sitePathAccess } from '@/product/access';
+import { capabilities } from '@/product/capabilities';
 import {
   Bot,
   CreditCard,
@@ -106,6 +108,13 @@ function AdminLayout() {
     },
   ];
 
+  const visibleItems = navItems.flatMap<(typeof navItems)[number]>((item) => {
+    const allowed = (href: string) =>
+      sitePathAccess(href, capabilities) === 'allowed';
+    if (!item.items) return allowed(item.href) ? [item] : [];
+    const items = item.items.filter((child) => allowed(child.href));
+    return items.length ? [{ ...item, href: items[0].href, items }] : [];
+  });
   const footerNavItems = [
     {
       href: '/admin/agent',
@@ -122,7 +131,7 @@ function AdminLayout() {
 
   return (
     <AppLayout
-      navItems={navItems}
+      navItems={visibleItems}
       footerNavItems={footerNavItems}
       brand={envConfigs.app_name}
       logo={envConfigs.app_logo}
