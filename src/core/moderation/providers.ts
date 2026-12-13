@@ -1,6 +1,8 @@
-import { createHash, randomUUID, sign } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+
+import { signWaffoRequest } from '@/lib/waffo-signature';
 
 import type {
   ModerationImage,
@@ -8,6 +10,7 @@ import type {
   ModerationVerdict,
 } from './index';
 import { seeApiImageSupported } from './seeapi-image';
+import { webpForReview } from './webp-review';
 
 export type ModerationProviderId = 'openai' | 'apimart' | 'seeapi' | 'waffo';
 
@@ -56,7 +59,8 @@ const waffoResponse = z.object({
 });
 
 function dataUrl(image: ModerationImage): string {
-  return `data:${image.mimeType};base64,${Buffer.from(image.bytes).toString('base64')}`;
+  const { buffer, byteOffset, byteLength } = image.bytes;
+  return `data:${image.mimeType};base64,${Buffer.from(buffer, byteOffset, byteLength).toString('base64')}`;
 }
 
 function itemProvider(check: CheckItem): ModerationProvider {
@@ -136,16 +140,31 @@ function seeApiProvider(apiKey: string): ModerationProvider {
   const provider = itemProvider(
     async (item, index, { phase, requestKey, signal }) => {
       const text = typeof item === 'string';
-      if (text ? item.length > 20_000 : !seeApiImageSupported(item)) {
+      if (typeof item !== 'string' && item.mimeType === 'image/webp') {
+        try {
+          item = {
+            bytes: await webpForReview(item.bytes, signal),
+            mimeType: 'image/png',
+          };
+        } catch {
+          return { decision: 'unavailable', unsupported: !signal.aborted };
+        }
+      }
+      if (
+        typeof item === 'string'
+          ? item.length > 20_000
+          : !seeApiImageSupported(item)
+      ) {
         return { decision: 'unavailable', unsupported: true };
       }
       const body = JSON.stringify({
         model: text ? 'text-nsfw-filter' : 'nsfw-filter-2',
         endpoint: text ? 'text-moderation' : 'image-moderation',
         provider: 'seeapi',
-        input: text
-          ? { text: item }
-          : { image_url: dataUrl(item), strict_special_care: true },
+        input:
+          typeof item === 'string'
+            ? { text: item }
+            : { image_url: dataUrl(item), strict_special_care: true },
       });
       const idempotencyKey = createHash('sha256')
         .update(JSON.stringify([phase, requestKey, index]))
@@ -155,7 +174,7 @@ function seeApiProvider(apiKey: string): ModerationProvider {
       let response = await fetch(SEEAPI_URL, {
         method: 'POST',
         headers: { ...headers, 'Idempotency-Key': idempotencyKey },
-        redirect: 'error',
+        redirect: 'manual',
         signal,
         body,
       });
@@ -180,7 +199,7 @@ function seeApiProvider(apiKey: string): ModerationProvider {
         backoff = Math.min(backoff * 2, 4_000);
         response = await fetch(`${SEEAPI_URL}/${encodeURIComponent(id)}`, {
           headers,
-          redirect: 'error',
+          redirect: 'manual',
           signal,
         });
       }
@@ -200,12 +219,7 @@ function waffoProvider(
     }
     const body = JSON.stringify({ prompt: item, semantic: 'enforce' });
     const timestamp = Math.floor(Date.now() / 1000).toString();
-    const hash = createHash('sha256').update(body).digest('base64');
-    const signature = sign(
-      'sha256',
-      Buffer.from(`POST\n${WAFFO_PATH}\n${timestamp}\n${hash}`),
-      privateKey.trim().replace(/\\n/g, '\n')
-    ).toString('base64');
+    const signature = signWaffoRequest(WAFFO_PATH, timestamp, body, privateKey);
     const response = await fetch(WAFFO_URL, {
       method: 'POST',
       headers: {
@@ -215,7 +229,7 @@ function waffoProvider(
         'X-Signature': signature,
       },
       body,
-      redirect: 'error',
+      redirect: 'manual',
       signal,
     });
     if (!response.ok) return 'unavailable';

@@ -1,4 +1,4 @@
-import { createHash, sign, verify } from 'node:crypto';
+import { signWaffoRequest, verifyWaffoWebhook } from '@/lib/waffo-signature';
 
 import {
   PaymentEventType,
@@ -928,11 +928,11 @@ export class WaffoProvider implements PaymentProvider {
       !/^\d{13}$/.test(timestamp) ||
       !/^[A-Za-z0-9+/]+={0,2}$/.test(signature) ||
       Math.abs(Date.now() - Number(timestamp)) > WEBHOOK_TOLERANCE_MS ||
-      !verify(
-        'sha256',
-        Buffer.from(`${timestamp}.${raw}`),
-        this.pem(this.configs.webhookPublicKey),
-        Buffer.from(signature, 'base64')
+      !verifyWaffoWebhook(
+        timestamp,
+        raw,
+        signature,
+        this.configs.webhookPublicKey
       )
     )
       throw new WaffoInvalidWebhookError('Invalid Waffo webhook signature');
@@ -976,12 +976,12 @@ export class WaffoProvider implements PaymentProvider {
   ): Promise<T> {
     const body = JSON.stringify(params);
     const timestamp = Math.floor(Date.now() / 1000).toString();
-    const hash = createHash('sha256').update(body).digest('base64');
-    const signature = sign(
-      'sha256',
-      Buffer.from(`POST\n${path}\n${timestamp}\n${hash}`),
-      this.pem(this.configs.privateKey)
-    ).toString('base64');
+    const signature = signWaffoRequest(
+      path,
+      timestamp,
+      body,
+      this.configs.privateKey
+    );
     const response = await fetch(`${API_ORIGIN}${path}`, {
       method: 'POST',
       headers: {
@@ -992,7 +992,8 @@ export class WaffoProvider implements PaymentProvider {
         ...(idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {}),
       },
       body,
-      redirect: 'error',
+      // Workerd accepts manual/follow. The status check rejects redirects.
+      redirect: 'manual',
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok)
@@ -1004,9 +1005,5 @@ export class WaffoProvider implements PaymentProvider {
     if (!payload?.data || payload.errors?.length)
       throw new Error('Waffo API returned an error');
     return payload.data;
-  }
-
-  private pem(key: string): string {
-    return key.trim().replace(/\\n/g, '\n');
   }
 }

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import mdx from '@mdx-js/rollup';
@@ -43,10 +44,18 @@ function workersDbProvider(): string {
   return process.env.DATABASE_PROVIDER || 'd1';
 }
 
+const reviewWasm = fileURLToPath(
+  new URL('./src/core/moderation/codec/webp-review.wasm', import.meta.url)
+);
+
 const workersDb = isCloudflareBuild ? workersDbProvider() : '';
 const keepPostgres = workersDb === 'postgresql' || workersDb === 'postgres';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  define: {
+    __MODERATION_WORKER_BUILD__: JSON.stringify(isCloudflareBuild),
+    __BUNDLED_WEBP_REVIEW__: JSON.stringify(command === 'build'),
+  },
   server: {
     port: 3000,
     // Cloud sandboxes (ShipAny Code / e2b) proxy the dev server through a
@@ -64,6 +73,20 @@ export default defineConfig({
       : {},
   },
   plugins: [
+    {
+      // Nitro emits a precompiled WASM module for Workers and embeds it in Node.
+      name: 'moderation-review-wasm',
+      enforce: 'pre',
+      apply: 'build',
+      resolveId(id) {
+        if (id === 'moderation-review:webp.wasm?module') {
+          return this.environment.name === 'nitro'
+            ? reviewWasm + '?module'
+            : { id, external: true };
+        }
+      },
+    },
+
     // MDX must run before the react plugin so JSX in compiled MDX gets transformed.
     // .claude/ holds agent skills served verbatim (`?raw`) — never compile them.
     {
@@ -125,4 +148,4 @@ export default defineConfig({
     viteReact(),
     nitro(),
   ],
-});
+}));
