@@ -7,6 +7,8 @@ user-invocable: true
 
 # Clone Website
 
+For requested working features with a tracked lifecycle, follow [new-task](../new-task/SKILL.md). Visual-only work needs no task registration.
+
 You are about to reverse-engineer and rebuild **$ARGUMENTS** as pixel-perfect clones.
 
 When multiple URLs are provided, process them independently and in parallel where possible, while keeping each site's extraction artifacts isolated in dedicated folders (for example, `docs/research/<hostname>/`).

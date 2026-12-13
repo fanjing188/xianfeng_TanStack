@@ -57,7 +57,7 @@ For any code that builds LLM prompts (`src/core/ai/`, AI task handlers):
 
 ## 4. Auth & access control
 
-- New API routes: is there a session check? Compare with the pattern in AGENTS.md —
+- New API routes: is there a session check? Compare with the [API pattern](../../../../docs/backend.md) —
   `auth.api.getSession()` + `respErr('Unauthorized')`.
 - Admin routes: session check alone is NOT enough — verify RBAC/permission check
   (`matchPermission`) is present.
@@ -74,6 +74,7 @@ For any code that builds LLM prompts (`src/core/ai/`, AI task handlers):
   config; webhook handlers without signature verification; non-idempotent webhook
   processing (replay → double credit grant); race conditions on credit consumption
   (check-then-write without transaction).
+- **Tasks**: check [task policy](../../../../docs/task-system.md), ownership, separate log and private content permissions, safe summaries, and idempotent settlement. Agent tokens must never receive private content.
 - **State machines**: status transitions that skip validation (e.g. setting an order
   to `paid` via a generic update endpoint).
 - **Numeric edge cases**: negative quantities/amounts accepted; integer parsing
@@ -85,8 +86,7 @@ For any code that builds LLM prompts (`src/core/ai/`, AI task handlers):
 
 - API responses returning whole db rows (`select().from(table)`) where the row contains
   secrets/PII — password hashes, tokens, emails of other users, encrypted config values.
-- Server-only env vars referenced in client components or passed via props into
-  `"use client"` files. Only `NEXT_PUBLIC_*` may reach the client.
+- Server secrets referenced by browser code or exposed through public `VITE_*` settings.
 - Error handlers returning raw error/stack to the response body.
 - Logging of credentials, tokens, or full request bodies.
 - Admin-masked secrets: verify masked values aren't round-tripped back into storage.

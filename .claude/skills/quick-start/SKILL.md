@@ -82,6 +82,8 @@ Default `DATABASE_URL` values:
 
 ### 0.3 Initialize database schema
 
+For a new site only, confirm the working schema has no customizations. Existing sites follow [UPGRADING.md](../../../UPGRADING.md) and skip database initialization.
+
 Run `pnpm db:setup` — this copies the matching dialect template into `schema.ts` based on `DATABASE_PROVIDER`:
 
 ```bash
@@ -99,12 +101,14 @@ cp src/config/db/schema.mysql.ts src/config/db/schema.ts     # MySQL
 
 ### 0.4 Push schema and initialize
 
+Only on an authorized disposable development database.
+
 ```bash
 pnpm db:push                                  # create tables
-pnpm rbac:init --admin-email=<email> --admin-password=<password>  # create roles + admin user
+pnpm rbac:init                                # seed fresh roles
 ```
 
-Ask the user for their admin email and password. If they don't provide one, just run `pnpm rbac:init` without the flags and tell them to create a user via sign-up page, then promote manually.
+Use sign-up and an authorized role assignment. Keep passwords out of chat.
 
 ### 0.5 Update translations
 
@@ -290,7 +294,8 @@ Connect landing page elements to modules:
 | Pricing toggle (monthly/annual) | Client-side state, pass to checkout |
 | Feature usage stats on dashboard | → `/api/credits` for balance |
 | Paywall / "upgrade" / out-of-credits prompt | → `track('paywall_hit', { feature })` from `@/lib/track` (shows in the admin user timeline) |
-| Server-side block (abuse, risk check) | → `recordEvent({ userId, kind: 'risk_flagged', detail })` in the API route |
+| Task rejected before acceptance | → `rejectTaskRequest` via the task workflow, without raw input |
+| Independent risk event outside task tracking | → `recordEvent({ userId, kind: 'risk_flagged', detail })` in the API route |
 | User settings | Already wired (`/settings/profile`) |
 | API key management | Already wired (`/settings/apikeys`) |
 | Admin panel | Already wired (`/admin`). Users → detail shows each user's activity timeline |

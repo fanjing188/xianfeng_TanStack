@@ -2,6 +2,8 @@
 
 业务需要跟踪受理、执行和交付时，从 [new-task](../.claude/skills/new-task/SKILL.md) 接入统一任务中心。同步与异步任务共用生命周期。模板提供任务记录和后台诊断，执行器、队列、重试策略、业务结果及用户入口由实际功能负责。普通 CRUD 和用户行为埋点继续使用各自的接口。
 
+涉及扣费或退款时加读[原子写入](database.md)，涉及身份、回调或私有数据时加读[安全规则](security.md)。
+
 ## 注册任务类型
 
 在 `src/config/tasks.ts` 的 `taskTypes` 数组中通过 `defineTaskType` 注册。`getTaskType(key)` 查询定义，类型未注册时任务服务会拒绝创建。
@@ -38,6 +40,8 @@
 - **轮询。** 服务端用原供应商任务 ID 和原账号查询，限制频率与超时。前端通过 `@/lib/api-client` 和 TanStack Query 查询功能的鉴权状态接口，终态时停止轮询。前端只渲染响应中允许公开的状态、进度及已授权结果。
 
 ## 诊断和权限
+
+后台只读查询见 [Agent 接口](admin-agent.md)。列表和详情使用 `admin.tasks.read`，日志使用 `admin.tasks.logs`，未受理记录使用 `admin.tasks.rejections`。Agent 令牌不能读取私有内容。旧站按[升级说明](../UPGRADING.md)单独登记浏览器内容权限。
 
 - `taskRun` 是执行快照，`taskEvent` 是按 `runId` 和 `version` 追踪的技术时间线。`taskRequest` 单独反映未受理尝试。统计执行量和成功率时只纳入已受理运行。异常是诊断信息，超过期限的运行仍保留原状态。
 - `parameters` 和 `detail` 是服务筛选的 JSON 摘要。使用有限的枚举、数字和布尔值，例如尺寸、计数、耗时或稳定错误码。`parameters` 按类型注册字段筛选，事件详情按 `src/lib/task-fields.ts` 的白名单筛选。业务入口仍须主动选择安全字段和受控值。

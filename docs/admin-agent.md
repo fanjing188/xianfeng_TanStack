@@ -36,6 +36,14 @@ Send `Authorization: Bearer <agent admin key>` to:
 | Existing `/api/admin/*` endpoints               | Same operations through their original REST URLs                                                                               |
 | `GET /api/admin/agent/audit?page=1&pageSize=20` | Execution history without replay payloads: an admin session sees every agent (`&userId=` to filter); a key sees only its agent |
 
+## Task diagnostics
+
+Discover the site's allowed operations first. Use `tasks_list` and `tasks_get` with `admin.tasks.read`. Filter by `typeKey` or `anomaly: "any"`. Supply UTC milliseconds for inclusive `from` and exclusive `until`. Use the returned run ID for detail and paginated `tasks_logs` (`admin.tasks.logs`). Legacy AI rows can have no event history.
+
+Query `tasks_rejections` separately with `admin.tasks.rejections`. These attempts have no accepted run and stay outside success rates. The older `ai_tasks_list` and `ai_tasks_get` cover AI only. Agent keys cannot read private prompts or results. See [upgrade steps](../UPGRADING.md) for the separate browser content permission.
+
+## Examples
+
 Read example:
 
 ```json

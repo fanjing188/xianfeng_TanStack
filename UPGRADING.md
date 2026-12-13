@@ -24,7 +24,7 @@ the project last pulled**, oldest of those first.
    - Cloudflare D1: re-run `/deploy-cloudflare`. Its Phase 4 generates and
      applies migrations.
 5. **Register new permissions.** Run `pnpm admin:token sync-permissions`. It
-   adds missing `admin.*` permission rows and never changes role assignments.
+   adds missing operation permission rows and never changes role assignments.
    Re-running `/deploy-cloudflare` does **not** do this, because it skips RBAC
    once roles exist. For remote D1, run the command against the local D1 copy
    and apply the `INSERT OR IGNORE` dump, the same way Phase 4.5 of that skill
@@ -60,7 +60,11 @@ The AI-specific list and detail endpoints stay available for existing clients.
    rows appear without backfill, event history or inferred completion times.
 2. Register `admin.tasks.read`, `admin.tasks.logs`, `admin.tasks.rejections`
    and `admin.tasks.content` in existing RBAC installations and grant only the
-   required permissions. Check matching wildcards and agent roles. A fresh
+   required permissions. The sync command covers read, logs and rejections.
+   It skips `admin.tasks.content` because this is a field-level permission.
+   If missing, an authorized super admin can register it under Permissions
+   with resource `tasks`, action `content` and title `View Private Task Content`.
+   Review role grants separately. Check matching wildcards and agent roles. A fresh
    ordinary admin role includes general task read. Existing AI read grants still
    cover only AI endpoints. The panel keeps its existing `admin.*` gate.
    Log and rejection reads have separate permissions. Only browser sessions
@@ -445,8 +449,7 @@ No schema, env or permission changes.
   `track()` (`@/lib/track`) from the browser for kinds marked
   `client: true`. Browser reports go through `POST /api/events`, which is
   signed-in only, same-origin only, rate-limited, and capped to a small flat
-  detail. `PricingTable` reports `plan_selected`. See AGENTS.md → "Product
-  events".
+  detail. `PricingTable` reports `plan_selected`. See [product events](docs/events.md).
 - **Custom timeline sources**: `src/server/admin/timeline-sources.ts` plugs
   rows from the project's own tables into the timeline.
 - User detail page: an "Activity" timeline (`users_timeline`,
@@ -579,8 +582,7 @@ grant_<orderNo>`, so the unique index allows one grant per order. Older
 
 ### New, no action needed
 
-- `atomic()` / `guard()` in `src/core/db/atomic.ts`. See AGENTS.md
-  → "Atomic writes".
+- `atomic()` / `guard()` in `src/core/db/atomic.ts`. See [atomic writes](docs/database.md).
 - Admin Agent API (`/admin/agent`), the conversion funnel, overview KPIs and the
   `analytics_report` operation. See `docs/admin-agent.md`.
 - `src/lib/sql-search.ts` for admin list search.

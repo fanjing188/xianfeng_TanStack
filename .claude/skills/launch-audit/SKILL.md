@@ -143,6 +143,8 @@ components, trim bundles, keep marketing routes static.
 
 ## 5. security — pre-deploy vulnerability sweep
 
+For tracked work, follow the [task acceptance checks](../../../docs/task-system.md). Verify separate rejection counts, owner isolation, restricted logs and private content, duplicate callbacks and safe diagnostic copies.
+
 **Surface:** the whole project — API routes (`src/routes/api/*`, `createFileRoute` server
 handlers), module services, auth & RBAC, env handling, user input, file uploads.
 

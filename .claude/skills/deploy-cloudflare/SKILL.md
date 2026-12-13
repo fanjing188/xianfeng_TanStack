@@ -1,11 +1,13 @@
 ---
 name: deploy-cloudflare
 description: "Deploy this project to Cloudflare Workers (nitro cloudflare_module preset + wrangler). Auto-handles D1 setup, secrets, schema push, and redeploy. Use when the user says 'deploy to cloudflare', 'ship to workers', 'push to cf', '部署到 cloudflare', or asks how to publish to Workers."
-argument-hint: "[--admin-email=X --admin-password=Y | --admin=X | --domain=X | --rotate-secrets | --force-rbac]"
+argument-hint: "[--admin-email=X | --admin=X | --domain=X | --rotate-secrets | --force-rbac]"
 user-invocable: true
 ---
 
 # Deploy to Cloudflare Workers — $ARGUMENTS
+
+Confirm authorization for the target, migrations, secrets and deployment before the corresponding steps. On existing sites follow [UPGRADING.md](../../../UPGRADING.md) first. Check task tables and permissions separately. Preserve role grants and custom schemas.
 
 You are driving a Cloudflare Workers deployment of this TanStack Start project. The build pipeline is `NITRO_PRESET=cloudflare_module vite build` (nitro merges the root `wrangler.jsonc` into the generated `.output/server/wrangler.json`, plus a `.wrangler/deploy/config.json` redirect), then `wrangler deploy`. Both are wrapped in `pnpm run cf:deploy`.
 
@@ -31,7 +33,7 @@ The skill is designed to be run **any number of times**. A repeat invocation aut
 
 1. **Cloudflare authorization** — skipped if `wrangler whoami` already shows authenticated.
 2. **Final deploy confirmation** — always asked; deploy is irreversible.
-3. **(Optional) Admin credentials** — only asked on first deploy when no `super_admin` exists yet. User picks one of: `email password` (agent creates the account directly so user can log in immediately), `email` (promote an existing user — requires prior sign-up via web), or `skip` (assign later with `/deploy-cloudflare --admin-email=X --admin-password=Y` or `--admin=X`).
+3. **Admin setup** — prefer promoting an existing verified user with explicit authorization. Otherwise skip until signup or use secure local credentials on a fresh installation.
 
 Every other step (D1 create, schema migrations, RBAC seed, secrets, URL fixup) is automatic AND idempotent. So **"再发布一下" / "ship again"** = run `/deploy-cloudflare` again.
 
@@ -56,7 +58,7 @@ Narrate auto-picked resource names BEFORE acting so the user can interject with 
 1. **Never auto-run the final deploy.** The production push is irreversible — always confirm. The Phase 7 redeploy to fix a baked URL is part of the same confirmed deploy event and needs no re-confirmation.
 2. **Never echo secret values.** Generate with `openssl`; pipe values from env files directly into `wrangler secret put` (`grep ... | cut -d= -f2- | wrangler ...`). Never `cat` an env file into the conversation.
 3. **Always run the deploy through `pnpm run cf:deploy`.** It sources `.env.production` into the shell BEFORE the build. This matters because `src/lib/env.ts` `loadEnvFiles()` resolves `.env.local > .env.{NODE_ENV} > .env` and never overwrites existing `process.env` — shell-sourced prod values win over any localhost URL lingering in `.env.local`/`.env.development`, so the right `VITE_APP_URL` gets baked into the bundle (better-auth `trustedOrigins`, payment callbacks, canonicals).
-4. **Admin password handling (Phase 9.A):** the user types the password into chat once; pass it to `init-rbac.ts --admin-password=...` and never echo it back — not in narration, commits, or env files. It's stored hashed (better-auth/crypto). Remind them to rotate it after first login.
+4. **Admin password handling** — use secure local input only. Keep passwords out of chat, logs and committed files.
 5. **Don't hand-edit `.output/server/wrangler.json`** — it's generated. All config belongs in the root `wrangler.jsonc`, which nitro merges at build time.
 
 ## Phase 0: Preflight
@@ -112,7 +114,7 @@ Note for the report: the no-storage image-upload fallback writes to local disk a
 
 Run all checks in parallel; every later phase reads these results.
 
-**Postgres backend** (`wrangler.jsonc` has a `hyperdrive` binding): skip the D1 commands below (`d1 list` / `d1 migrations list` / `d1 execute`) — instead check the Hyperdrive id is real (`npx wrangler hyperdrive list`), and probe RBAC/admin via `pnpm rbac:init` later (it's a no-op when seeded).
+**Postgres backend** (`wrangler.jsonc` has a `hyperdrive` binding): skip the D1 commands below (`d1 list` / `d1 migrations list` / `d1 execute`) — instead check the Hyperdrive id is real (`npx wrangler hyperdrive list`). Inspect existing roles read-only.
 
 ```bash
 WORKER=$(node -e "const fs=require('fs');const s=fs.readFileSync('wrangler.jsonc','utf8').replace(/\/\/.*$/gm,'');console.log(JSON.parse(s).name)")
@@ -170,7 +172,7 @@ Use INSTEAD of Phase 3 when the backend decision (see "Database backend" above) 
 
 ### 1. Get the connection string
 
-Ask the user for their Postgres connection string if it's not already in `.env.development`/`.env.local` (`DATABASE_URL=postgres://...`). Requirements: publicly reachable from Cloudflare (or via Hyperdrive-supported access methods), TLS recommended. Treat the URL as a secret — never echo it back (it embeds the password).
+Use the authorized local secret source for the Postgres connection string. Never request credentials in chat or print the URL.
 
 ### 2. Create the Hyperdrive config (auto)
 
@@ -200,25 +202,25 @@ Do NOT put `DATABASE_URL` in `vars` (vars are public). It isn't needed at runtim
 
 ### 4. Schema + RBAC directly against PG (auto, replaces Phases 4 & 4.5)
 
-`src/config/db/schema.ts` must be the postgres dialect. If the working copy is still sqlite/mysql (check the imports at the top), run `DATABASE_PROVIDER=postgresql pnpm db:setup` — but WARN first if `schema.ts` has custom tables beyond the template (they'd be overwritten; port them over after the copy).
+Verify the PostgreSQL dialect. Use `DATABASE_PROVIDER=postgresql pnpm db:setup` only on a fresh site with no customizations. Port existing site changes manually before generating SQL.
 
 ```bash
 # Schema: drizzle talks to the real PG directly (NOT through Hyperdrive)
 DATABASE_PROVIDER=postgresql DATABASE_URL="$PG_URL" pnpm db:generate
 DATABASE_PROVIDER=postgresql DATABASE_URL="$PG_URL" pnpm db:migrate
 
-# RBAC seed (idempotent — init-rbac has its own existence checks)
+# Fresh database only, skip on upgrades
 DATABASE_PROVIDER=postgresql DATABASE_URL="$PG_URL" pnpm rbac:init
 ```
 
 If `drizzle/` already holds migrations for another dialect (journal from a previous sqlite/d1 setup), move it aside (`mv drizzle drizzle.d1.bak`) and generate fresh.
 
-Incremental runs: just re-run both — drizzle skips applied migrations, `rbac:init` is a no-op when seeded.
+On upgrades review pending migrations and follow the permission sync procedure in UPGRADING.md. Re-running `rbac:init` replaces seeded role grants.
 
 ### 5. Admin (replaces Phase 9's D1 SQL)
 
 ```bash
-# create-account mode
+# Fresh installation only, use instead of the seed above
 DATABASE_PROVIDER=postgresql DATABASE_URL="$PG_URL" pnpm rbac:init --admin-email="$EMAIL" --admin-password="$PASS"
 # promote-existing mode
 DATABASE_PROVIDER=postgresql DATABASE_URL="$PG_URL" pnpm rbac:assign "$EMAIL" super_admin
@@ -352,7 +354,7 @@ Then report success with the live URL. Any 500 → one-shot `npx wrangler tail` 
 
 **Skip prompt if:** `ADMIN_COUNT > 0` and no `--admin*` flag.
 
-Flag modes: `--admin-email=X --admin-password=Y` → 9.A create; `--admin=X` → 9.B promote. Otherwise prompt the three options (create with password ⚠️ visible in chat once / promote existing — sign up at `<URL>/sign-up` first / skip).
+Prefer `--admin=X` to promote an existing verified account with authorization. Otherwise skip or use 9.A with secure local input on first setup.
 
 ### 9.A Create account directly
 
@@ -392,7 +394,7 @@ Just the `INSERT OR IGNORE ... SELECT` + verify from above. 0 rows → user hasn
 | Flag | Effect |
 |---|---|
 | (none) | Idempotent re-run; only the deploy confirmation fires |
-| `--admin-email=X --admin-password=Y` | Phase 9.A create-account mode |
+| `--admin-email=X` | Phase 9.A create-account mode |
 | `--admin=email@x.com` | Phase 9.B promote-existing mode |
 | `--domain=app.example.com` | Switch to custom domain (routes + env + redeploy); `--domain=default` reverts to workers.dev |
 | `--rotate-secrets` | Re-upload all secrets |

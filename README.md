@@ -1,20 +1,23 @@
 # xianfeng_TanStack
 
-A headless SaaS engine for building AI-powered products with Claude Code, on
-TanStack Start. Pre-wired business logic (payments, credits, subscriptions,
+面向 Agent 快速开发和持续迭代的 SaaS 模板。让 Agent 先读 [AGENTS.md](AGENTS.md)，再按[开发导航](docs/README.md)选择仓库内的流程。无需全局 Skill。已有项目请先看[升级说明](UPGRADING.md)。
+
+A TanStack Start SaaS template for agent-driven development. Pre-wired business logic (payments, credits, subscriptions,
 auth, RBAC, i18n, CMS) with minimal UI — you build your product pages on top.
 
 ## Quick Start
 
+Use a fresh, disposable local database. Preserve existing site schemas and roles.
+
 ```bash
+cp -n .env.example .env.development   # configure local settings before installation
 pnpm install
-cp .env.example .env.development   # then fill in the values (AUTH_SECRET etc.)
 pnpm db:push
-pnpm rbac:init --admin-email=admin@example.com --admin-password=your-password
+pnpm rbac:init  # fresh database only
 pnpm dev
 ```
 
-Open `http://localhost:3000`, sign in with the admin account, and configure
+Open `http://localhost:3000`, sign up, have an authorized owner assign the admin role, then sign in, and configure
 payments, login providers, email, storage and AI at `/admin/settings`.
 
 > Local env lives in `.env.development` (gitignored). It is loaded by both Vite
@@ -28,7 +31,8 @@ payments, login providers, email, storage and AI at `/admin/settings`.
 - **Credits** — FIFO consumption, expiration, auto-grant on signup, refunds
 - **Guest posts** — Paid articles: authors pay to submit, admins approve, request changes or reject with a refund; published with sponsored links
 - **Support tickets** — User tickets with a floating support button and an admin inbox
-- **AI** — Replicate, Gemini, Fal, Kie providers with task tracking and credit deduction
+- **AI** — Provider integrations with credit settlement and optional moderation
+- **[Task center](docs/task-system.md)** — Registered task types, progress, redacted events and separate rejected requests
 - **RBAC** — Roles, permissions, wildcard matching, admin management
 - **Agent API** — Scoped admin tokens, an MCP server and an audit log, so agents can run the back office
 - **API keys & invite codes** — Key CRUD + validation; trial invite codes with batch generation
@@ -77,7 +81,7 @@ The user center (`/settings`) has profile, credits, billing, payments, API
 keys, support tickets and guest posts. Optional pages can be switched off at
 Settings → Users.
 
-The admin panel (`/admin`):
+The admin panel defaults to `/admin`. The task center uses the configured panel path plus `/ai-tasks`.
 
 | Section  | Pages                                                                                       |
 | -------- | ------------------------------------------------------------------------------------------- |
@@ -85,6 +89,7 @@ The admin panel (`/admin`):
 | Users    | Users (with activity timeline), Invite Codes, Roles, Permissions                            |
 | Billing  | Payments, Subscriptions, Credits                                                            |
 | Content  | Categories, Posts, Guest Posts, Tickets                                                     |
+| Tasks    | Accepted runs, anomalies, event history and rejected requests                               |
 | Agent    | Agent accounts, tokens and audit log                                                        |
 | Settings | General, Users, Auth, Payment, Email, Storage, AI, Analytics, Ads, Customer Service, Notify |
 
@@ -93,37 +98,42 @@ Provider credentials live in admin Settings (encrypted at rest when
 
 ## Commands
 
-| Command            | Description                                            |
-| ------------------ | ------------------------------------------------------ |
-| `pnpm dev`         | Start Vite dev server (port 3000)                      |
-| `pnpm build`       | Production build                                       |
-| `pnpm start`       | Run the production server                              |
-| `pnpm db:setup`    | Copy schema template for chosen database               |
-| `pnpm db:push`     | Push schema to database (dev)                          |
-| `pnpm db:generate` | Generate migration SQL (production)                    |
-| `pnpm db:migrate`  | Run migrations (production)                            |
-| `pnpm db:studio`   | Drizzle Studio GUI                                     |
-| `pnpm rbac:init`   | Create roles + permissions + optional admin user       |
-| `pnpm rbac:assign` | Assign role to user                                    |
-| `pnpm admin:token` | Manage agent tokens; `sync-permissions` after upgrades |
-| `pnpm cf:deploy`   | Build and deploy to Cloudflare Workers                 |
+| Command             | Description                                            |
+| ------------------- | ------------------------------------------------------ |
+| `pnpm check:guides` | Check repository guidance and skill links              |
+| `pnpm check:tasks`  | Check task definitions and writes                      |
+| `pnpm test:tasks`   | Test task lifecycle                                    |
+| `pnpm dev`          | Start Vite dev server (port 3000)                      |
+| `pnpm build`        | Production build                                       |
+| `pnpm start`        | Run the production server                              |
+| `pnpm db:setup`     | Copy schema template for chosen database               |
+| `pnpm db:push`      | Push schema to database (dev)                          |
+| `pnpm db:generate`  | Generate migration SQL (production)                    |
+| `pnpm db:migrate`   | Run migrations (production)                            |
+| `pnpm db:studio`    | Drizzle Studio GUI                                     |
+| `pnpm rbac:init`    | Create roles + permissions + optional admin user       |
+| `pnpm rbac:assign`  | Assign role to user                                    |
+| `pnpm admin:token`  | Manage agent tokens; `sync-permissions` after upgrades |
+| `pnpm cf:deploy`    | Build and deploy to Cloudflare Workers                 |
 
 [Docker image publishing with GitHub Actions and Google Cloud Build](docs/container-build.md).
 
-## Claude Code Skills
+## Repository skills
 
-| Skill                | What it does                                                   |
-| -------------------- | -------------------------------------------------------------- |
-| `/quick-start`       | Build a complete SaaS from a brief or reference URL            |
-| `/clone-website`     | Rebuild an existing website on this template                   |
-| `/new-module`        | Create a backend module (service + API)                        |
-| `/new-page`          | Create a dashboard page with API wiring + nav entry            |
-| `/new-static-page`   | Create an MDX content page (legal, about, FAQ)                 |
-| `/design-theme`      | Restyle the palette and fonts                                  |
-| `/generate-image`    | AI-generate a decorative image for a page                      |
-| `/security-scan`     | Check the diff for secrets and vulnerabilities before a commit |
-| `/launch-audit`      | Responsive, theme, SEO, performance and security sweep         |
-| `/deploy-cloudflare` | Deploy to Cloudflare Workers (D1 or Postgres + Hyperdrive)     |
+| Skill                | What it does                                                         |
+| -------------------- | -------------------------------------------------------------------- |
+| `/quick-start`       | Build a complete SaaS from a brief or reference URL                  |
+| `/clone-website`     | Rebuild an existing website on this template                         |
+| `/new-task`          | Integrate tracked work into the shared lifecycle                     |
+| `/shipany-admin`     | Inspect site operations through the [admin API](docs/admin-agent.md) |
+| `/new-module`        | Create a backend module (service + API)                              |
+| `/new-page`          | Create a dashboard page with API wiring + nav entry                  |
+| `/new-static-page`   | Create an MDX content page (legal, about, FAQ)                       |
+| `/design-theme`      | Restyle the palette and fonts                                        |
+| `/generate-image`    | AI-generate a decorative image for a page                            |
+| `/security-scan`     | Check the diff for secrets and vulnerabilities before a commit       |
+| `/launch-audit`      | Responsive, theme, SEO, performance and security sweep               |
+| `/deploy-cloudflare` | Deploy to Cloudflare Workers (D1 or Postgres + Hyperdrive)           |
 
 Agent guidance lives in [AGENTS.md](./AGENTS.md); upgrade steps for existing
 projects in [UPGRADING.md](./UPGRADING.md).

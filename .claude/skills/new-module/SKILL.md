@@ -28,7 +28,7 @@ Check if the existing schema can be reused:
 - `taskRun`, `taskEvent`, `taskRequest` — shared lifecycle and submission diagnostics through the [task system](../../../docs/task-system.md)
 - `aiTask` — AI-specific data attached to its shared run by ID through the AI workflow
 
-If a new table is needed, add it to `src/config/db/schema.ts` under the "Custom tables" section, using the same dialect already in the file. Then run `pnpm db:push`.
+If a new table is needed, add it to `src/config/db/schema.ts` under the "Custom tables" section, using the same dialect already in the file. Follow the schema workflow in [database rules](../../../docs/database.md).
 
 ## Step 3: Create Service
 
@@ -110,8 +110,8 @@ export async function remove(params: { userId: string; id: string }) {
 3. **Export pure functions** — no React, no route handlers, no middleware
 4. **Use `getUuid()`** for IDs, `getSnowId()`/`getUniSeq()` for order-like sequential IDs
 5. **Soft delete** via `deletedAt` field — don't hard-delete user data
-6. **Atomic writes** for multi-statement or multi-table operations: `atomic((q) => [guard(...), q.update(...), q.insert(...)])` from `@/core/db/atomic`. Never use `db().transaction()`, because on D1 it runs statements one by one with no rollback. Read first, build all writes up front, and express conditions as `guard`s (see AGENTS.md → "Atomic writes").
-7. **Money, credits, permissions, secrets**: follow AGENTS.md → "Security & Integrity Rules for New Features"
+6. **Atomic writes** for multi-statement or multi-table operations: `atomic((q) => [guard(...), q.update(...), q.insert(...)])` from `@/core/db/atomic`. Never use `db().transaction()`, because on D1 it runs statements one by one with no rollback. Read first, build all writes up front, and express conditions as `guard`s (see [atomic writes](../../../docs/database.md)).
+7. **Money, credits, permissions, secrets**: follow [security rules](../../../docs/security.md)
 8. **D1 limit**: at most 100 bound parameters per statement. Chunk big `inArray` lists and bulk inserts.
 9. **Admin timeline visibility**: decide what an admin investigating a user should see from this feature (see "Product events" below). Don't import `@/modules/events/service` from your service, because modules don't import each other. Record events in the API route.
 

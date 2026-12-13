@@ -24,6 +24,7 @@
     "prepare": "husky",
     "admin:token": "tsx scripts/with-env.ts node --import tsx scripts/admin-token.ts",
     "admin:mcp": "tsx scripts/admin-mcp.ts",
+    "check:guides": "node scripts/check-guides.mjs",
     "check:tasks": "node --import tsx scripts/check-tasks.ts",
     "test:tasks": "node --import tsx --test tests/tasks.test.ts",
     "test:admin": "node --import tsx --test tests/admin-agent.test.ts",
