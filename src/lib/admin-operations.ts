@@ -9,6 +9,8 @@ const page = {
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 };
 const search = { ...page, search: short.optional() };
+const taskTime = z.coerce.number().int().min(0).max(8640000000000000);
+const taskDateRange = { from: taskTime.optional(), until: taskTime.optional() };
 const postStatus = z.enum(['draft', 'pending', 'published', 'archived']);
 const ticketStatus = z.enum(['open', 'replied', 'closed']);
 // No 'draft': unpaid drafts never show up in admin lists.
@@ -262,11 +264,75 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'ai_tasks_get',
-    'Inspect one AI task and its settlement. Private content is restricted to owner sessions.',
+    'Inspect one AI task and its settlement. A browser session with tasks.content can view private content.',
     'ai-tasks.read',
     'GET',
     'ai-tasks/{id}',
     z.object({ id }).strict()
+  ),
+  op(
+    'tasks_list',
+    'List task runs with filtered totals. Dates are UTC milliseconds, until exclusive.',
+    'tasks.read',
+    'GET',
+    'tasks',
+    z
+      .object({
+        ...search,
+        ...taskDateRange,
+        typeKey: id.optional(),
+        category: id.optional(),
+        stage: id.optional(),
+        anomaly: id.optional(),
+        provider: id.optional(),
+        model: id.optional(),
+        mediaType: id.optional(),
+        status: z
+          .enum([
+            'accepted',
+            'pending',
+            'processing',
+            'waiting',
+            'success',
+            'failed',
+            'canceled',
+            'stale',
+          ])
+          .optional(),
+      })
+      .strict()
+  ),
+  op(
+    'tasks_get',
+    'Inspect one task run. A browser session with tasks.content can view private AI content.',
+    'tasks.read',
+    'GET',
+    'tasks/{id}',
+    z.object({ id }).strict()
+  ),
+  op(
+    'tasks_rejections',
+    'List task requests that were not accepted.',
+    'tasks.rejections',
+    'GET',
+    'tasks/rejections',
+    z
+      .object({
+        ...search,
+        ...taskDateRange,
+        typeKey: id.optional(),
+        stage: id.optional(),
+        reason: id.optional(),
+      })
+      .strict()
+  ),
+  op(
+    'tasks_logs',
+    'Read one task run’s redacted diagnostic events.',
+    'tasks.logs',
+    'GET',
+    'tasks/{id}/logs',
+    z.object({ ...page, id }).strict()
   ),
   op(
     'credits_list',

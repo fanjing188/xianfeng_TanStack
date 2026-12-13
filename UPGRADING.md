@@ -46,22 +46,37 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
-## 2026-12-13 · Site-wide AI task inspection
+## 2026-12-13 · Shared task center
 
-The admin panel now includes `/ai-tasks` under the configured panel path.
-Review existing grants of `admin.ai-tasks.read` and matching wildcards, including
-agent roles. These now enable the read-only operations `ai_tasks_list` and
-`ai_tasks_get`. The panel still requires `admin.*`. Only browser sessions with
-that permission receive prompts and approved result previews. User identity
-fields and credit transactions require the respective user and credit read
-permissions. No schema change or role reset is required.
+Read the [integration guide](docs/task-system.md) before enabling new writers.
+The panel continues to use the configured panel path followed by `/ai-tasks`.
+The AI-specific list and detail endpoints stay available for existing clients.
 
-Only non-deleted rows in `ai_task` are listed. Sites with independent queues
-must persist tasks through the shared service to appear here. No historical
-inputs are reconstructed. Image previews use five-minute signed reads from
-the configured R2 bucket under the upload prefix and `moderated-ai/<task>/<image>`.
-Check that your private writer uses that location. Other storage layouts need
-a matching private read adapter. Never substitute a public URL.
+1. Merge `taskRun`, `taskEvent`, `taskRequest` and the unique index import from
+   the matching database template into the site's ignored schema working copy.
+   Preserve custom tables. Generate and review a migration for the three new
+   tables and their foreign keys and indexes. Apply it before deploying the new
+   readers or writers. Do not reset roles or replace the site's schema. Old AI
+   rows appear without backfill, event history or inferred completion times.
+2. Register `admin.tasks.read`, `admin.tasks.logs`, `admin.tasks.rejections`
+   and `admin.tasks.content` in existing RBAC installations and grant only the
+   required permissions. Check matching wildcards and agent roles. A fresh
+   ordinary admin role includes general task read. Existing AI read grants still
+   cover only AI endpoints. The panel keeps its existing `admin.*` gate.
+   Log and rejection reads have separate permissions. Only browser sessions
+   with content and relevant read access may inspect sensitive content. Identity
+   and billing fields require the corresponding user and credit read grants.
+3. Use the AI workflow for AI types. Register a private reader at server startup
+   for each AI type that needs approved image previews. The reader must target
+   the same private store and immutable keys as the writer. Public upload
+   settings no longer enable previews. Historical credit links without verified
+   task metadata need manual reconciliation. Review in-flight jobs before the
+   switch. A lost submission receipt must surface as `SubmissionUnknownError`
+   for the moderated workflow to flag it for investigation without resubmission.
+4. Exercise a new and legacy task, a rejected request, duplicate callbacks and
+   restricted accounts. Check task totals and credit reversals. If rolling back,
+   stop new writers and drain in-flight work first. Retain all added tables.
+   Reconcile jobs completed by older code before re-enabling the new reader.
 
 ## 2026-12-10 · Configurable admin panel entrance
 

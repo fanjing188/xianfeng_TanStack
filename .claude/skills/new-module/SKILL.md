@@ -13,18 +13,20 @@ Create a new module following the ShipAny module pattern.
 
 From "$ARGUMENTS", determine:
 - **Module name** (lowercase, e.g., `projects`, `notifications`, `webhooks`)
-- **What data it manages** — check if the existing 19 tables in `schema.ts` cover it, or if new tables are needed
+- **What data it manages** — check if the existing tables in `schema.ts` cover it, or if new tables are needed
 - **CRUD operations** needed (create, list, get, update, delete)
 - **Business logic** beyond CRUD (validation, side effects, cross-service calls)
+- **Tracked work** — if the module accepts work with a lifecycle, use [new-task](../new-task/SKILL.md) to design acceptance and settlement before implementing the module. Keep domain data in its owning module and call the task service from server orchestration.
 
 ## Step 2: Check Schema
 
-The existing schema has 19 tables. Check if any can be reused:
+Check if the existing schema can be reused:
 - `post` + `taxonomy` — generic content system (can store any content type via `type` field)
 - `config` — key-value settings
 - `credit` — any point/balance system
 - `order` — any purchase/transaction tracking
-- `aiTask` — any async job tracking
+- `taskRun`, `taskEvent`, `taskRequest` — shared lifecycle and submission diagnostics through the [task system](../../../docs/task-system.md)
+- `aiTask` — AI-specific data attached to its shared run by ID through the AI workflow
 
 If a new table is needed, add it to `src/config/db/schema.ts` under the "Custom tables" section, using the same dialect already in the file. Then run `pnpm db:push`.
 
@@ -167,6 +169,7 @@ For dynamic params, use `$param.ts` (read via `params.param` in the handler cont
 
 1. Run `pnpm build` — must pass
 2. Test with `pnpm dev` — verify the API responds correctly
+3. For tracked work, run `pnpm check:tasks` and `pnpm test:tasks` and verify the feature's acceptance, lifecycle, and settlement cases in the task guide.
 
 ## Step 6: Report
 

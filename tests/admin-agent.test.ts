@@ -1211,6 +1211,36 @@ test('AI task inspection respects scopes, filters, moderation and credit ownersh
   assert.equal(list.items[0].prompt, undefined);
   assert.equal(owner.result.texts[0], 'private result');
   assert.equal(owner.prompt, 'private prompt');
+  const privateAgent = await request('tasks_get', { id: 'task-one' });
+  assert.equal(privateAgent.status, 200);
+  assert.equal(privateAgent.headers.get('cache-control'), 'no-store');
+  assert.doesNotMatch(
+    await privateAgent.text(),
+    /private prompt|private result|taskInfo|taskResult/
+  );
+  for (const operation of [
+    'tasks_list',
+    'tasks_get',
+    'tasks_logs',
+    'tasks_rejections',
+  ]) {
+    const input = ['tasks_list', 'tasks_rejections'].includes(operation)
+      ? {}
+      : { id: 'task-one' };
+    assert.equal((await request(operation, input, readToken)).status, 403);
+  }
+  const timeline = await request('users_timeline', { userId: 'owner' });
+  assert.equal(timeline.status, 200);
+  const text = await timeline.text();
+  assert.match(text, /task-one/);
+  assert.doesNotMatch(text, /task-gone/);
+  const restrictedTimeline = await request(
+    'users_timeline',
+    { userId: 'owner' },
+    readToken
+  );
+  assert.equal(restrictedTimeline.status, 200);
+  assert.doesNotMatch(await restrictedTimeline.text(), /task-one|task-gone/);
   assert.doesNotMatch(
     await agent.text(),
     /private prompt|private result|taskInfo|taskResult/

@@ -336,7 +336,10 @@ export async function planDeductForRefund(params: {
 
 // --- Revoke (restore credits from a consumed record) ---
 
-export async function planRevoke(consumeCreditId: string) {
+export async function planRevoke(
+  consumeCreditId: string,
+  task?: { id: string; userId: string; costCredits: number }
+) {
   const [consumeRecord] = await db()
     .select()
     .from(credit)
@@ -349,6 +352,21 @@ export async function planRevoke(consumeCreditId: string) {
     )
     .limit(1);
 
+  if (task && consumeRecord) {
+    let taskId: unknown;
+    try {
+      taskId = JSON.parse(consumeRecord.metadata ?? 'null')?.taskId;
+    } catch {
+      return;
+    }
+    if (
+      consumeRecord.userId !== task.userId ||
+      consumeRecord.transactionScene !== 'ai_task' ||
+      consumeRecord.credits !== -task.costCredits ||
+      taskId !== task.id
+    )
+      return;
+  }
   if (!consumeRecord || !consumeRecord.consumedDetail) return;
 
   const items: { creditId: string; creditsConsumed: number }[] = JSON.parse(
@@ -363,7 +381,19 @@ export async function planRevoke(consumeCreditId: string) {
         table: credit,
         column: 'userId',
         where: eq(credit.id, consumeCreditId),
-        require: eq(credit.status, CreditStatus.ACTIVE),
+        require: and(
+          eq(credit.status, CreditStatus.ACTIVE),
+          task
+            ? and(
+                eq(credit.userId, task.userId),
+                eq(credit.transactionScene, 'ai_task'),
+                eq(credit.transactionType, CreditTransactionType.CONSUME),
+                eq(credit.credits, -task.costCredits),
+                eq(credit.metadata, consumeRecord.metadata!),
+                eq(credit.consumedDetail, consumeRecord.consumedDetail!)
+              )
+            : undefined
+        )!,
         message: 'Already revoked',
       }),
       q

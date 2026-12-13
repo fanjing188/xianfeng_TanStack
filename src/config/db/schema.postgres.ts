@@ -13,6 +13,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 const table = pgTable;
@@ -450,6 +451,79 @@ export const userRole = table(
 );
 
 // ─── AI ──────────────────────────────────────────────────────────────────────
+
+export const taskRun = table(
+  'task_run',
+  {
+    id: text('id').primaryKey(),
+    requestId: text('request_id').notNull().unique(),
+    userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+    typeKey: text('type_key').notNull(),
+    category: text('category').notNull(),
+    status: text('status').notNull(),
+    stage: text('stage').notNull(),
+    progress: integer('progress'),
+    provider: text('provider'),
+    model: text('model'),
+    providerTaskId: text('provider_task_id'),
+    businessId: text('business_id'),
+    source: text('source'),
+    parameters: text('parameters'),
+    errorCode: text('error_code'),
+    anomaly: text('anomaly'),
+    createdAt: timestamp('created_at').notNull(),
+    startedAt: timestamp('started_at'),
+    updatedAt: timestamp('updated_at').notNull(),
+    finishedAt: timestamp('finished_at'),
+    deadlineAt: timestamp('deadline_at'),
+    version: integer('version').notNull(),
+    deletedAt: timestamp('deleted_at'),
+  },
+  (t) => [
+    index('idx_task_run_created_at').on(t.createdAt),
+    index('idx_task_run_user_id_created_at').on(t.userId, t.createdAt),
+    index('idx_task_run_type_key_created_at').on(t.typeKey, t.createdAt),
+    index('idx_task_run_status_created_at').on(t.status, t.createdAt),
+    index('idx_task_run_stage_created_at').on(t.stage, t.createdAt),
+    index('idx_task_run_provider_task_id').on(t.providerTaskId),
+  ]
+);
+
+export const taskEvent = table(
+  'task_event',
+  {
+    id: text('id').primaryKey(),
+    runId: text('run_id')
+      .notNull()
+      .references(() => taskRun.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    stage: text('stage').notNull(),
+    status: text('status').notNull(),
+    detail: text('detail'),
+    createdAt: timestamp('created_at').notNull(),
+    version: integer('version').notNull(),
+  },
+  (t) => [uniqueIndex('idx_task_event_run_id_version').on(t.runId, t.version)]
+);
+
+export const taskRequest = table(
+  'task_request',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+    typeKey: text('type_key').notNull(),
+    stage: text('stage').notNull(),
+    reason: text('reason').notNull(),
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: timestamp('created_at').notNull(),
+    occurrences: integer('occurrences').notNull().default(1),
+  },
+  (t) => [
+    index('idx_task_request_created_at').on(t.createdAt),
+    index('idx_task_request_type_key_created_at').on(t.typeKey, t.createdAt),
+    index('idx_task_request_user_id_created_at').on(t.userId, t.createdAt),
+  ]
+);
 
 export const aiTask = table(
   'ai_task',

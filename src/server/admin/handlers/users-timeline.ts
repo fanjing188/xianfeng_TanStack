@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, gte, isNotNull, lte, ne } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  or,
+} from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { getAdminPanelPath } from '@/config/admin-panel';
@@ -7,6 +19,7 @@ import {
   credit,
   order,
   subscription,
+  taskRun,
   ticket,
   user,
   userEvent,
@@ -114,6 +127,18 @@ export async function GET({ request, actor }: AdminHandlerContext) {
     const notBefore = (at: unknown, floor: unknown) =>
       at && floor && toDate(floor) > toDate(at) ? floor : at;
     const by = (col: any) => (ascending ? asc(col) : desc(col));
+    const showCredits = canOperate(actor, 'admin.credits.read');
+    const showAi =
+      canOperate(actor, 'admin.tasks.read') ||
+      canOperate(actor, 'admin.ai-tasks.read');
+    const visibleAi = and(
+      isNull(aiTask.deletedAt),
+      isNull(taskRun.deletedAt),
+      or(
+        isNull(taskRun.id),
+        and(eq(taskRun.category, 'ai'), eq(taskRun.userId, aiTask.userId))
+      )
+    );
 
     const [
       [profile],
@@ -251,58 +276,68 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         )
         .orderBy(by(subscription.canceledAt))
         .limit(limit),
-      db()
-        .select({
-          id: credit.id,
-          transactionNo: credit.transactionNo,
-          at: credit.createdAt,
-          type: credit.transactionType,
-          scene: credit.transactionScene,
-          credits: credit.credits,
-          description: credit.description,
-          orderNo: credit.orderNo,
-        })
-        .from(credit)
-        .where(
-          and(
-            eq(credit.userId, userId),
-            ne(credit.status, 'deleted'),
-            from(credit.createdAt)
-          )
-        )
-        .orderBy(by(credit.createdAt))
-        .limit(limit),
-      db()
-        .select({
-          id: aiTask.id,
-          at: aiTask.createdAt,
-          mediaType: aiTask.mediaType,
-          model: aiTask.model,
-          cost: aiTask.costCredits,
-        })
-        .from(aiTask)
-        .where(and(eq(aiTask.userId, userId), from(aiTask.createdAt)))
-        .orderBy(by(aiTask.createdAt))
-        .limit(limit),
-      db()
-        .select({
-          id: aiTask.id,
-          at: aiTask.updatedAt,
-          status: aiTask.status,
-          mediaType: aiTask.mediaType,
-          model: aiTask.model,
-        })
-        .from(aiTask)
-        .where(
-          and(
-            eq(aiTask.userId, userId),
-            ne(aiTask.status, 'pending'),
-            ne(aiTask.status, 'processing'),
-            from(aiTask.updatedAt)
-          )
-        )
-        .orderBy(by(aiTask.updatedAt))
-        .limit(limit),
+      showCredits
+        ? db()
+            .select({
+              id: credit.id,
+              transactionNo: credit.transactionNo,
+              at: credit.createdAt,
+              type: credit.transactionType,
+              scene: credit.transactionScene,
+              credits: credit.credits,
+              description: credit.description,
+              orderNo: credit.orderNo,
+            })
+            .from(credit)
+            .where(
+              and(
+                eq(credit.userId, userId),
+                ne(credit.status, 'deleted'),
+                from(credit.createdAt)
+              )
+            )
+            .orderBy(by(credit.createdAt))
+            .limit(limit)
+        : [],
+      showAi
+        ? db()
+            .select({
+              id: aiTask.id,
+              at: aiTask.createdAt,
+              mediaType: aiTask.mediaType,
+              model: aiTask.model,
+              ...(showCredits ? { cost: aiTask.costCredits } : {}),
+            })
+            .from(aiTask)
+            .leftJoin(taskRun, eq(taskRun.id, aiTask.id))
+            .where(
+              and(eq(aiTask.userId, userId), visibleAi, from(aiTask.createdAt))
+            )
+            .orderBy(by(aiTask.createdAt))
+            .limit(limit)
+        : [],
+      showAi
+        ? db()
+            .select({
+              id: aiTask.id,
+              at: aiTask.updatedAt,
+              status: aiTask.status,
+              mediaType: aiTask.mediaType,
+              model: aiTask.model,
+            })
+            .from(aiTask)
+            .leftJoin(taskRun, eq(taskRun.id, aiTask.id))
+            .where(
+              and(
+                eq(aiTask.userId, userId),
+                visibleAi,
+                inArray(aiTask.status, ['success', 'failed']),
+                from(aiTask.updatedAt)
+              )
+            )
+            .orderBy(by(aiTask.updatedAt))
+            .limit(limit)
+        : [],
       db()
         .select({ id: ticket.id, at: ticket.createdAt, title: ticket.title })
         .from(ticket)
@@ -437,7 +472,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
       push('task_created', t.id, t.at, {
         mediaType: t.mediaType,
         model: t.model,
-        cost: t.cost,
+        ...(showCredits ? { cost: t.cost } : {}),
       });
     for (const t of tasksFinished)
       push(

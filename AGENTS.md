@@ -24,6 +24,7 @@ This is a **headless SaaS engine** — pre-wired business logic (payments, credi
 - `pnpm db:generate` — Generate SQL migration files (production — safe, reviewable)
 - `pnpm db:migrate` — Run pending migrations
 - `pnpm db:studio` — Drizzle Studio GUI
+- `pnpm check:tasks` / `pnpm test:tasks` — check task integration and run task lifecycle tests
 
 ### First-time setup
 
@@ -77,6 +78,7 @@ src/
 │   ├── apikeys/service.ts       # API key CRUD + validation
 │   ├── rbac/service.ts          # Role/permission checks, wildcard matching
 │   ├── config/service.ts        # DB key-value config with 1h cache
+│   ├── tasks/service.ts         # Shared task runs, lifecycle events, and rejected requests
 │   ├── ai-tasks/service.ts      # AI task tracking with credit deduction/revocation
 │   ├── notify/service.ts        # Bot notifications (paid orders) + client-safe templates.ts
 │   ├── guest-posts/service.ts   # Paid guest posts: pay → review → publish (refund on reject)
@@ -84,7 +86,7 @@ src/
 │
 ├── config/
 │   ├── index.ts                 # All env vars (app, db, auth, stripe, resend, storage, ai, locale)
-│   ├── db/schema.ts             # All table definitions (21 built-in + custom tables)
+│   ├── db/schema.ts             # All table definitions (built-in + custom tables)
 │   └── locale/index.ts          # localeNames map for the language-switcher UI (locales live in project.inlang)
 │
 ├── messages/{en,zh}.json        # Translation source — flat dot-keyed (e.g. "landing.hero.headline")
@@ -150,6 +152,25 @@ API routes are thin server-route wrappers — they check auth, parse params, cal
 - `payment/service.ts` also calls `notify/` to push a bot message (Telegram/Feishu/WeCom, configured in the admin Notify tab) after a paid order commits. Channel senders live in `@/core/notify`.
 - `payment/service.ts` calls `guest-posts/` (`planGuestPostFulfillment`, `planGuestPostRefund`) so a paid guest post order publishes its article, and a refund takes it down, in the same atomic write. This is the third.
 - All other modules are fully independent.
+
+### Shared task lifecycle
+
+Route new work that has its own lifecycle through the [task system](docs/task-system.md).
+Use `/new-task` to register its type in `src/config/tasks.ts`, then integrate the
+workflow on the server. Use `beginTaskRequest` and `rejectTaskRequest` for attempted
+submissions that fail before acceptance. Create a `taskRun` only when accepted, and
+record lifecycle changes through the shared service. Keep rejected attempts out of
+execution statistics.
+
+For AI, use the existing AI task workflow. The shared run and `aiTask` have the same
+ID. Keep credit settlement, moderation, and private results in the AI workflow.
+For other tasks, keep business records in their owning modules and call the shared
+service from server orchestration. Only tasks with a product requirement need a type
+registration. Ordinary CRUD uses the module pattern.
+
+Use allowlisted summaries and stable codes in task diagnostics. Keep request bodies,
+prompts, media, credentials, signed URLs, and raw provider responses out of shared
+task records and events. Protect task reads by owner or admin permission.
 
 ## Key Patterns
 
@@ -559,7 +580,7 @@ The split is not cosmetic — it's **what survives a rebrand**. Primitives survi
 6. **Add nav entry:** Update the nav array in the layout `src/routes/settings/route.tsx` (or `admin/route.tsx`)
 7. **Need a static page?** Add an MDX file at `src/content/pages/<slug>.{en,zh}.mdx` plus a thin route file `src/routes/(pages)/<slug>.tsx` using `staticPageRouteOptions('<slug>')` from `(pages)/-static-page.tsx`
 
-Or use skills: `/new-module`, `/new-page`, `/new-static-page`
+Or use skills: `/new-module`, `/new-page`, `/new-static-page`. For work with a tracked lifecycle, start with `/new-task` and compose it with the module and page skills as needed.
 
 ## Security & Integrity Rules for New Features
 
@@ -631,6 +652,7 @@ it when the task matches:
 | `quick-start`       | Build a complete SaaS project from a brief/reference URL                                                                            |
 | `clone-website`     | Clone/rebuild an existing website pixel-perfect                                                                                     |
 | `new-module`        | New backend service + API following the module pattern                                                                              |
+| `new-task`          | Register and integrate a tracked task using the shared lifecycle                                                                    |
 | `new-page`          | New dashboard page with API wiring + nav entry                                                                                      |
 | `new-static-page`   | Static MDX page (legal, about, etc.)                                                                                                |
 | `generate-image`    | AI-generate a decorative image for a page/block                                                                                     |
@@ -668,7 +690,7 @@ All functionality is self-contained — no external packages needed.
 | `@/core/i18n/navigation`  | `Link`, `useRouter`, `usePathname` (locale-aware)                                             |
 | `@/core/i18n/dynamic`     | `tDynamic` (runtime-built message keys)                                                       |
 
-## Database Schema (21 tables)
+## Database Schema
 
 **`schema.ts` is gitignored** — it's the user's working copy generated from a template.
 
@@ -687,6 +709,7 @@ Each template exports **strong types** for all tables (`User`, `NewUser`, `Order
 **RBAC:** role, permission, rolePermission, userRole
 **Content:** post, taxonomy, config
 **AI:** aiTask, chat, chatMessage
+**Shared tasks:** taskRun, taskEvent, taskRequest
 **Support:** ticket, ticketMessage
 
 ## Environment Variables

@@ -25,6 +25,11 @@ import {
   reviewOutput,
   snapshotContent,
 } from '@/modules/moderation/service';
+import {
+  beginTaskRequest,
+  rejectTaskRequest,
+  transitionTask,
+} from '@/modules/tasks/service';
 import { getUuid } from '@/lib/hash';
 
 import { moderationForPlan } from './moderation-settings';
@@ -46,6 +51,7 @@ export type TerminalGeneration =
   | { status: 'success'; content: ModerationContent }
   | { status: 'failed' };
 
+export class SubmissionUnknownError extends Error {}
 export type GenerationOutcome =
   | TerminalGeneration
   | { status: 'processing'; providerTaskId: string };
@@ -69,6 +75,11 @@ export async function submitModeratedTask(
     provider: string;
     model: string;
     prompt: string;
+    typeKey?: string;
+    options?: unknown;
+    source?: string;
+    businessId?: string;
+    requestId?: string;
     extraPrompts?: readonly string[];
     referenceImages?: readonly ModerationImage[];
     costCredits?: number;
@@ -78,17 +89,31 @@ export async function submitModeratedTask(
     }) => Promise<GenerationOutcome>;
   }
 ): Promise<SubmitResult> {
+  const request = beginTaskRequest({
+    typeKey: input.typeKey ?? 'ai',
+    userId: input.userId,
+    requestId: input.requestId,
+  });
+  async function reject(
+    code: Exclude<SubmitResult['code'], 'accepted'>
+  ): Promise<SubmitResult> {
+    await rejectTaskRequest(request, {
+      stage: code === 'invalid_input' ? 'validation' : 'input_review',
+      reason: code,
+    }).catch(() => {});
+    return { code };
+  }
   const content = snapshotContent({
     texts: [input.prompt, ...(input.extraPrompts ?? [])],
     images: input.referenceImages ?? [],
   });
-  if (!content) return { code: 'invalid_input' };
+  if (!content) return reject('invalid_input');
 
   let moderation = deps.moderation;
   let policy: TaskModerationPolicy | undefined;
   if (!moderation) {
     const configs = await getModerationRuntimeConfigs().catch(() => undefined);
-    if (!configs) return { code: 'moderation_unavailable' };
+    if (!configs) return reject('moderation_unavailable');
     if (configs.moderation_enabled !== 'true') {
       policy = 'off';
     } else {
@@ -99,16 +124,20 @@ export async function submitModeratedTask(
 
   let inputRequestIds: string[] | undefined;
   if (policy !== 'off') {
-    if (!moderation) return { code: 'moderation_unavailable' };
+    if (!moderation) return reject('moderation_unavailable');
     const review = await reviewInput(moderation, content, getUuid());
-    if (review.decision === 'block') return { code: 'input_blocked' };
-    if (review.pending) return { code: 'moderation_pending' };
-    if (review.unsupported) return { code: 'moderation_unsupported' };
-    if (review.decision !== 'allow') return { code: 'moderation_unavailable' };
+    if (review.decision === 'block') return reject('input_blocked');
+    if (review.pending) return reject('moderation_pending');
+    if (review.unsupported) return reject('moderation_unsupported');
+    if (review.decision !== 'allow') return reject('moderation_unavailable');
     inputRequestIds = review.requestIds;
   }
 
   const task = await createTask({
+    request,
+    options: input.options,
+    source: input.source,
+    businessId: input.businessId,
     userId: input.userId,
     mediaType: input.mediaType,
     provider: input.provider,
@@ -121,10 +150,22 @@ export async function submitModeratedTask(
   });
 
   let generation: GenerationOutcome;
+  const submittedAt = Date.now();
   try {
     generation = await input.generate({ taskId: task.id, content });
-  } catch {
-    generation = { status: 'failed' };
+  } catch (error) {
+    if (!(error instanceof SubmissionUnknownError)) {
+      await finishModeratedTask(task, { failure: 'generation_failed' });
+      return { code: 'accepted', taskId: task.id };
+    }
+    await transitionTask(task.id, {
+      status: 'waiting',
+      stage: 'submission',
+      kind: 'submission_unknown',
+      anomaly: 'submission_unknown',
+      detail: { durationMs: Date.now() - submittedAt },
+    });
+    return { code: 'accepted', taskId: task.id };
   }
 
   if (generation.status === 'processing') {
@@ -132,7 +173,11 @@ export async function submitModeratedTask(
     if (!providerTaskId.trim() || providerTaskId.length > 191) {
       await finishModeratedTask(task, { failure: 'generation_failed' });
     } else {
-      await bindModeratedProviderTask(task.id, providerTaskId);
+      await bindModeratedProviderTask(
+        task.id,
+        providerTaskId,
+        Date.now() - submittedAt
+      );
     }
   } else {
     await reviewAndFinish(
@@ -154,6 +199,14 @@ export async function settleModeratedTask(
     provider: string;
     providerTaskId: string;
     generation: TerminalGeneration;
+    source?: 'callback' | 'poll';
+    diagnostics?: {
+      httpStatus?: number;
+      durationMs?: number;
+      attempt?: number;
+      providerCode?: string;
+      providerStatus?: string;
+    };
   }
 ) {
   const task = await findTask(input.taskId);
@@ -181,16 +234,37 @@ export async function settleModeratedTask(
     } else if (info.success && !policy) {
       moderation = deps.moderation;
     }
+    await trace(
+      task.id,
+      input.source ?? 'callback',
+      input.source === 'poll' ? 'poll' : 'callback_received',
+      input.diagnostics
+    );
     await reviewAndFinish(deps.storage, task, input.generation, moderation);
   }
 }
 
+async function trace(
+  id: string,
+  stage: string,
+  kind: string,
+  detail?: unknown
+) {
+  await transitionTask(id, { status: 'processing', stage, kind, detail }).catch(
+    () => {}
+  );
+}
 async function reviewAndFinish(
   storage: ModeratedResultStorage,
   task: AITask,
   generation: TerminalGeneration,
   moderation: ModerationProvider | 'off' | undefined
 ) {
+  await trace(
+    task.id,
+    'generation',
+    generation.status === 'failed' ? 'generation_failed' : 'result_received'
+  );
   if (generation.status === 'failed') {
     return finishModeratedTask(task, { failure: 'generation_failed' });
   }
@@ -202,6 +276,8 @@ async function reviewAndFinish(
   if (moderation !== 'off') {
     if (!moderation)
       return finishModeratedTask(task, { failure: 'moderation_unavailable' });
+    await trace(task.id, 'output_review', 'review_started');
+    const reviewStart = Date.now();
     const review = await reviewOutput(moderation, content, task.id);
     outputRequestIds = review.requestIds;
     if (review.decision !== 'allow') {
@@ -215,8 +291,16 @@ async function reviewAndFinish(
         outputRequestIds,
       });
     }
+    await trace(task.id, 'output_review', 'review_passed', {
+      durationMs: Date.now() - reviewStart,
+    });
   }
 
+  const storeStart = Date.now();
+  if (content.images.length)
+    await trace(task.id, 'storage', 'storage_started', {
+      count: content.images.length,
+    });
   const images = [];
   try {
     for (const image of content.images) {
@@ -231,6 +315,11 @@ async function reviewAndFinish(
     });
   }
 
+  if (images.length)
+    await trace(task.id, 'storage', 'storage_saved', {
+      count: images.length,
+      durationMs: Date.now() - storeStart,
+    });
   await finishModeratedTask(task, {
     result: { texts: content.texts, images },
     outputRequestIds,

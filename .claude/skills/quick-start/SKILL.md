@@ -268,6 +268,7 @@ Based on the user's features, create dashboard pages:
 2. **Core product page(s)** — the main feature the user described:
    - `src/routes/settings/<feature>.tsx` — a route whose component fetches data from `/api/<feature>` via `useQuery(apiGet(...))`
    - Wire up to existing modules or create new ones with `/new-module` pattern
+   - For product features that need a tracked lifecycle, use [new-task](../new-task/SKILL.md) and the [task guide](../../../docs/task-system.md). Register the product's requested task types and use the existing AI workflow for generation. The template's task infrastructure is ready to integrate without installing example business tasks.
 
 3. **Update nav items** in the layout `src/routes/settings/route.tsx` — add entries to the nav array
 
@@ -316,6 +317,7 @@ Report:
 - Sections built (list each component)
 - Dashboard pages created
 - Modules kept/removed/wired
+- Task types registered for the requested features and their lifecycle verification, when applicable
 - Assets downloaded (count)
 - Build status
 - Git remote: the project repository.

@@ -3,9 +3,17 @@ import { and, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
 import type { ModerationImageType } from '@/core/moderation';
+import {
+  beginTaskRequest,
+  findTaskRun,
+  planTaskRun,
+  planTaskTransition,
+  rejectTaskRequest,
+} from '@/core/tasks';
 import { aiTask } from '@/config/db/schema';
 import type { ModerationPlan } from '@/config/moderation';
-import { planConsume, planRevoke, revoke } from '@/modules/credits/service';
+import { getTaskType } from '@/config/tasks';
+import { planConsume, planRevoke } from '@/modules/credits/service';
 import { getUuid } from '@/lib/hash';
 
 export enum AITaskStatus {
@@ -43,6 +51,10 @@ export async function createTask(params: {
   prompt: string;
   costCredits?: number;
   options?: any;
+  typeKey?: string;
+  request?: ReturnType<typeof beginTaskRequest>;
+  source?: string;
+  businessId?: string;
   moderated?: boolean;
   moderationPolicy?: TaskModerationPolicy;
   moderationInputRequestIds?: string[];
@@ -59,6 +71,21 @@ export async function createTask(params: {
     moderationInputRequestIds,
   } = params;
 
+  const request =
+    params.request ??
+    beginTaskRequest({ typeKey: params.typeKey ?? 'ai', userId });
+  if (
+    request.userId !== userId ||
+    getTaskType(request.typeKey)?.category !== 'ai'
+  )
+    throw new Error('Invalid AI task request');
+  async function insufficient(): Promise<never> {
+    await rejectTaskRequest(request, {
+      stage: 'credits',
+      reason: 'insufficient_credits',
+    }).catch(() => {});
+    throw new Error('Insufficient credits');
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     const taskData: typeof aiTask.$inferInsert = {
       id: getUuid(),
@@ -84,7 +111,8 @@ export async function createTask(params: {
             metadata: JSON.stringify({ taskId: taskData.id }),
           })
         : undefined;
-    if (plan === null) throw new Error('Insufficient credits');
+    if (plan === null) return insufficient();
+    if (plan) taskData.creditId = plan.consumedCredit.id;
     if (plan || moderated) {
       taskData.taskInfo = JSON.stringify({
         creditId: plan?.consumedCredit.id,
@@ -98,9 +126,51 @@ export async function createTask(params: {
       });
     }
 
+    const now = new Date();
+    const run = planTaskRun(
+      {
+        id: taskData.id,
+        requestId: request.id,
+        userId,
+        typeKey: request.typeKey,
+        provider,
+        model,
+        parameters: params.options,
+        source: params.source,
+        businessId: params.businessId,
+      },
+      moderated ? 'processing' : 'pending',
+      moderated ? 'submission' : 'pending',
+      [
+        { kind: 'received', stage: 'validation', at: request.startedAt },
+        ...(moderated
+          ? [
+              {
+                kind: 'input_review',
+                stage: 'input_review',
+                at: now,
+                detail: {
+                  review: moderationPolicy === 'off' ? 'disabled' : 'allow',
+                },
+              },
+            ]
+          : []),
+        ...(plan
+          ? [
+              {
+                kind: 'charged',
+                stage: 'credits',
+                at: now,
+                detail: { credits: costCredits },
+              },
+            ]
+          : []),
+      ]
+    );
     try {
       await atomic((q) => [
         q.insert(aiTask).values(taskData),
+        ...run.steps(q),
         ...(plan ? plan.steps(q) : []),
       ]);
     } catch (error) {
@@ -116,7 +186,7 @@ export async function createTask(params: {
       .limit(1);
     return task;
   }
-  throw new Error('Insufficient credits');
+  return insufficient();
 }
 
 /**
@@ -126,6 +196,8 @@ export async function updateTask(params: {
   taskId: string;
   status: AITaskStatus;
   taskResult?: any;
+  providerTaskId?: string;
+  detail?: unknown;
 }) {
   const { taskId, status, taskResult } = params;
 
@@ -140,39 +212,87 @@ export async function updateTask(params: {
     throw new Error('Use the moderation workflow to update this task');
   }
 
-  // Update task
-  const updateData: any = { status };
-  if (taskResult) {
-    updateData.taskResult = JSON.stringify(taskResult);
-  }
-
-  await db()
-    .update(aiTask)
-    .set(updateData)
-    .where(
-      and(eq(aiTask.id, taskId), ne(aiTask.scene, MODERATED_AI_TASK_SCENE))
-    );
-
-  // Revoke credits on failure
-  if (status === AITaskStatus.FAILED && task.taskInfo) {
-    try {
-      const info = JSON.parse(task.taskInfo as string);
-      if (info.creditId) {
-        await revoke(info.creditId);
-      }
-    } catch {
-      // Ignore parse errors
-    }
+  if (task.deletedAt) throw new Error('Task not found');
+  if (
+    task.status === status &&
+    status !== 'processing' &&
+    !(status === 'pending' && params.providerTaskId)
+  )
+    return;
+  if (['success', 'failed', 'canceled'].includes(task.status))
+    throw new Error('Task already finished');
+  const run = await findTaskRun(taskId);
+  const creditId =
+    task.creditId ??
+    (task.taskInfo ? JSON.parse(task.taskInfo).creditId : undefined);
+  const refund =
+    status === AITaskStatus.FAILED && creditId
+      ? await planRevoke(creditId, task)
+      : undefined;
+  const transition = run
+    ? planTaskTransition(run, {
+        status,
+        providerTaskId: params.providerTaskId,
+        detail: params.detail,
+        reversedCredits: refund ? task.costCredits : undefined,
+        errorCode: status === 'failed' ? 'generation_failed' : undefined,
+      })
+    : undefined;
+  const where = eq(aiTask.id, taskId);
+  try {
+    await atomic((q) => [
+      guard({
+        table: aiTask,
+        column: 'userId',
+        where,
+        require: and(
+          eq(aiTask.status, task.status),
+          ne(aiTask.scene, MODERATED_AI_TASK_SCENE),
+          isNull(aiTask.deletedAt)
+        )!,
+        message: 'AI task changed',
+      }),
+      q
+        .update(aiTask)
+        .set({
+          status,
+          ...(params.providerTaskId ? { taskId: params.providerTaskId } : {}),
+          ...(taskResult !== undefined
+            ? { taskResult: JSON.stringify(taskResult) }
+            : {}),
+        })
+        .where(where),
+      ...(refund?.steps(q) ?? []),
+      ...(transition?.(q) ?? []),
+    ]);
+  } catch (error) {
+    if (
+      error instanceof AtomicGuardError &&
+      (await findTask(taskId))?.status === status
+    )
+      return;
+    throw error;
   }
 }
 
 export async function bindModeratedProviderTask(
   taskId: string,
-  providerTaskId: string
+  providerTaskId: string,
+  durationMs?: number
 ) {
   if (!providerTaskId.trim() || providerTaskId.length > 191) {
     throw new Error('Invalid provider task ID');
   }
+  const run = await findTaskRun(taskId);
+  const transition = run
+    ? planTaskTransition(run, {
+        status: 'waiting',
+        stage: 'callback',
+        kind: 'provider_accepted',
+        detail: { durationMs },
+        providerTaskId,
+      })
+    : undefined;
   const where = eq(aiTask.id, taskId);
   await atomic((q) => [
     guard({
@@ -183,6 +303,7 @@ export async function bindModeratedProviderTask(
       message: 'Task can no longer be bound to a provider',
     }),
     q.update(aiTask).set({ taskId: providerTaskId }).where(where),
+    ...(transition?.(q) ?? []),
   ]);
 }
 
@@ -208,7 +329,29 @@ export async function finishModeratedTask(
   const success = 'result' in completion;
   const info = JSON.parse(task.taskInfo ?? '{}');
   const creditId = task.creditId ?? info.creditId;
-  const refund = !success && creditId ? await planRevoke(creditId) : undefined;
+  const refund =
+    !success && creditId ? await planRevoke(creditId, task) : undefined;
+  const run = await findTaskRun(task.id);
+  if (run && ['success', 'failed', 'canceled'].includes(run.status)) return;
+  const transition = run
+    ? planTaskTransition(run, {
+        status: success ? 'success' : 'failed',
+        stage: success ? 'delivery' : run.stage,
+        kind: success ? 'delivered' : 'failed',
+        reversedCredits: refund ? task.costCredits : undefined,
+        errorCode: success ? undefined : completion.failure,
+        detail: success
+          ? {
+              resultCount:
+                completion.result.texts.length +
+                completion.result.images.length,
+            }
+          : {
+              errorCode: completion.failure,
+              credits: refund ? task.costCredits : 0,
+            },
+      })
+    : undefined;
   const where = eq(aiTask.id, task.id);
 
   try {
@@ -221,6 +364,7 @@ export async function finishModeratedTask(
         message: 'Moderated task is no longer processing',
       }),
       ...(refund?.steps(q) ?? []),
+      ...(transition?.(q) ?? []),
       q
         .update(aiTask)
         .set({

@@ -308,6 +308,14 @@ const defaultPermissions = [
     title: 'Delete AI Tasks',
     description: 'Delete AI tasks',
   },
+  {
+    code: 'admin.tasks.content',
+    resource: 'tasks',
+    action: 'content',
+    title: 'View Private Task Content',
+    description:
+      'View private task prompts and results in a signed-in browser session',
+  },
 
   // Wildcard permission for super admin
   {
@@ -366,6 +374,7 @@ const defaultRoles = [
       'admin.apikeys.*',
       'admin.settings.read',
       'admin.ai-tasks.*',
+      'admin.tasks.read',
     ],
   },
   {

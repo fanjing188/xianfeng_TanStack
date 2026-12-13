@@ -16,6 +16,7 @@ From "$ARGUMENTS", figure out:
 - **Data source:** Which module service to call? Does it need a new API route?
 - **Interactivity:** Is this a read-only list, a CRUD form, or both?
 - **Components needed:** Tables, cards, forms, dialogs?
+- **Task-backed actions:** If the page starts or follows tracked work, use [new-task](../new-task/SKILL.md) and [the task guide](../../../docs/task-system.md) for the server workflow. Distinguish a request rejected before acceptance from a run that later fails. Query the feature's owner-scoped status API for accepted work and stop polling at a terminal status. Render only the safe status, progress, and authorized results returned by the API.
 
 ## Step 2: Create API Route (if needed)
 
@@ -129,6 +130,7 @@ The skill saves to `public/imgs/generated/` and returns a `/imgs/generated/<file
 ## Step 8: Verify
 
 Run `pnpm build` to verify the page compiles.
+For task-backed pages, verify submission rejection, the terminal result, and private result visibility at desktop and mobile sizes with the repository's Playwright setup.
 
 ## Rules
 

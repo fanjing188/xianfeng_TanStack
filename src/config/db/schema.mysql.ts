@@ -14,6 +14,7 @@ import {
   mysqlTable,
   text,
   timestamp,
+  uniqueIndex,
   varchar,
 } from 'drizzle-orm/mysql-core';
 
@@ -424,6 +425,83 @@ export const userRole = table(
 );
 
 // ─── AI ──────────────────────────────────────────────────────────────────────
+
+export const taskRun = table(
+  'task_run',
+  {
+    id: varchar191('id').primaryKey(),
+    requestId: varchar191('request_id').notNull().unique(),
+    userId: varchar191('user_id').references(() => user.id, {
+      onDelete: 'cascade',
+    }),
+    typeKey: varchar191('type_key').notNull(),
+    category: varchar191('category').notNull(),
+    status: varchar191('status').notNull(),
+    stage: varchar191('stage').notNull(),
+    progress: int('progress'),
+    provider: varchar191('provider'),
+    model: varchar191('model'),
+    providerTaskId: varchar191('provider_task_id'),
+    businessId: varchar191('business_id'),
+    source: varchar191('source'),
+    parameters: longtext('parameters'),
+    errorCode: varchar191('error_code'),
+    anomaly: varchar191('anomaly'),
+    createdAt: timestamp('created_at', { fsp: 3 }).notNull(),
+    startedAt: timestamp('started_at', { fsp: 3 }),
+    updatedAt: timestamp('updated_at', { fsp: 3 }).notNull(),
+    finishedAt: timestamp('finished_at', { fsp: 3 }),
+    deadlineAt: timestamp('deadline_at', { fsp: 3 }),
+    version: int('version').notNull(),
+    deletedAt: timestamp('deleted_at', { fsp: 3 }),
+  },
+  (t) => [
+    index('idx_task_run_created_at').on(t.createdAt),
+    index('idx_task_run_user_id_created_at').on(t.userId, t.createdAt),
+    index('idx_task_run_type_key_created_at').on(t.typeKey, t.createdAt),
+    index('idx_task_run_status_created_at').on(t.status, t.createdAt),
+    index('idx_task_run_stage_created_at').on(t.stage, t.createdAt),
+    index('idx_task_run_provider_task_id').on(t.providerTaskId),
+  ]
+);
+
+export const taskEvent = table(
+  'task_event',
+  {
+    id: varchar191('id').primaryKey(),
+    runId: varchar191('run_id')
+      .notNull()
+      .references(() => taskRun.id, { onDelete: 'cascade' }),
+    kind: varchar191('kind').notNull(),
+    stage: varchar191('stage').notNull(),
+    status: varchar191('status').notNull(),
+    detail: longtext('detail'),
+    createdAt: timestamp('created_at', { fsp: 3 }).notNull(),
+    version: int('version').notNull(),
+  },
+  (t) => [uniqueIndex('idx_task_event_run_id_version').on(t.runId, t.version)]
+);
+
+export const taskRequest = table(
+  'task_request',
+  {
+    id: varchar191('id').primaryKey(),
+    userId: varchar191('user_id').references(() => user.id, {
+      onDelete: 'cascade',
+    }),
+    typeKey: varchar191('type_key').notNull(),
+    stage: varchar191('stage').notNull(),
+    reason: varchar191('reason').notNull(),
+    durationMs: int('duration_ms').notNull(),
+    createdAt: timestamp('created_at', { fsp: 3 }).notNull(),
+    occurrences: int('occurrences').notNull().default(1),
+  },
+  (t) => [
+    index('idx_task_request_created_at').on(t.createdAt),
+    index('idx_task_request_type_key_created_at').on(t.typeKey, t.createdAt),
+    index('idx_task_request_user_id_created_at').on(t.userId, t.createdAt),
+  ]
+);
 
 export const aiTask = table(
   'ai_task',
