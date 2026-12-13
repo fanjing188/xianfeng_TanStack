@@ -738,8 +738,29 @@ export async function inspectSite(source, path, command) {
     }
   }
   if (command === 'info') return info;
+  const schema = localFile(target, 'src/config/db/schema.ts')?.toString();
+  const missingSchemaExports =
+    schema === undefined
+      ? []
+      : ['taskRun', 'taskEvent', 'taskRequest'].filter(
+          (name) =>
+            !new RegExp('^\\s*export\\s+const\\s+' + name + '\\s*=', 'm').test(
+              schema
+            )
+        );
   const checks = {
     node: process.version,
+    workingSchema:
+      schema === undefined
+        ? 'missing'
+        : missingSchemaExports.length
+          ? 'review'
+          : 'present',
+    missingSchemaExports,
+    ...(missingSchemaExports.length && {
+      schemaAdvice:
+        '工作副本缺少任务表导出，请按 UPGRADING.md 对照方言模板并保留站点定制。此检查未连接数据库。',
+    }),
     config: !!product,
     exampleRoutes: info.examples.every(
       (id) =>
@@ -760,7 +781,8 @@ export async function inspectSite(source, path, command) {
       !!checks.pnpm &&
       checks.dependencies &&
       checks.config &&
-      checks.exampleRoutes,
+      checks.exampleRoutes &&
+      !missingSchemaExports.length,
     checks,
   };
 }

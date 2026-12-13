@@ -369,3 +369,22 @@ test('chooses a new loopback port for preview and resumes without duplication', 
     online.preview
   );
 });
+
+test('doctor reports stale task schema without modifying local definitions', (t) => {
+  const f = fixture(t);
+  const target = join(f.root, 'stale');
+  f.success('create', '--name', 'stale', '--dir', target, '--no-start');
+  mkdirSync(join(target, 'src/config/db'), { recursive: true });
+  const path = join(target, 'src/config/db/schema.ts');
+  const original = 'export const taskRun = {}\nexport const customTable = {}\n';
+  writeFileSync(path, original);
+  const result = f.run('doctor', '--dir', target);
+  assert.equal(result.status, 1);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.ready, false);
+  assert.deepEqual(report.checks.missingSchemaExports, [
+    'taskEvent',
+    'taskRequest',
+  ]);
+  assert.equal(readFileSync(path, 'utf8'), original);
+});
