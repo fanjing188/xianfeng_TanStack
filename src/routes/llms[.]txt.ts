@@ -1,14 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { capabilities } from '@/product/capabilities';
+import { discoveryPages } from '@/product/navigation';
 
 import { envConfigs } from '@/config';
 import { baseLocale } from '@/paraglide/runtime.js';
 import { getLocalPosts, mergePosts } from '@/content/posts';
 
-const STATIC_PAGES: { path: string; title: string; description: string }[] = [
-  { path: '', title: 'Home', description: 'Landing page' },
-  { path: '/pricing', title: 'Pricing', description: 'Pricing plans' },
-  { path: '/blog', title: 'Blog', description: 'Blog posts and articles' },
-];
+const STATIC_PAGES = discoveryPages;
 
 export const Route = createFileRoute('/llms.txt')({
   server: {
@@ -16,22 +14,23 @@ export const Route = createFileRoute('/llms.txt')({
       GET: async () => {
         const { app_url, app_name, app_description } = envConfigs;
 
-        let posts = getLocalPosts(baseLocale);
-        try {
-          const { listPublishedArticles } =
-            await import('@/modules/posts/service');
-          const rows = await listPublishedArticles().catch(() => []);
-          const dbPosts = rows.map((row) => ({
-            slug: row.slug,
-            title: row.title || row.slug,
-            description: row.description || '',
-            createdAt: new Date(row.createdAt).toISOString(),
-            source: 'db' as const,
-          }));
-          posts = mergePosts(dbPosts, posts);
-        } catch {
-          // Database unreachable — local posts still listed.
-        }
+        let posts = capabilities.blog ? getLocalPosts(baseLocale) : [];
+        if (capabilities.blog)
+          try {
+            const { listPublishedArticles } =
+              await import('@/modules/posts/service');
+            const rows = await listPublishedArticles().catch(() => []);
+            const dbPosts = rows.map((row) => ({
+              slug: row.slug,
+              title: row.title || row.slug,
+              description: row.description || '',
+              createdAt: new Date(row.createdAt).toISOString(),
+              source: 'db' as const,
+            }));
+            posts = mergePosts(dbPosts, posts);
+          } catch {
+            // Database unreachable — local posts still listed.
+          }
 
         const lines: string[] = [
           `# ${app_name}`,

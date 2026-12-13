@@ -38,7 +38,17 @@
     "test:moderation": "node --import tsx --test tests/moderation-providers.test.ts",
     "test:atomic": "node --import tsx --test tests/atomic.test.ts",
     "test:atomic:d1": "ATOMIC_D1=1 node --import tsx --test tests/atomic.test.ts",
-    "test:atomic:pg": "TSX_TSCONFIG_PATH=tests/tsconfig.pg.json node --import tsx --test tests/atomic.test.ts"
+    "test:atomic:pg": "TSX_TSCONFIG_PATH=tests/tsconfig.pg.json node --import tsx --test tests/atomic.test.ts",
+    "site:create": "node scripts/site.mjs create",
+    "site:doctor": "node scripts/site.mjs doctor",
+    "site:info": "node scripts/site.mjs info",
+    "template:status": "node scripts/template.mjs status",
+    "template:diff": "node scripts/template.mjs diff",
+    "verify:fast": "node scripts/verify.mjs fast",
+    "verify:product": "node scripts/verify.mjs product",
+    "verify:ui": "node scripts/verify.mjs ui",
+    "verify:full": "node scripts/verify.mjs full",
+    "test:product": "node --import tsx --test tests/site*.test.ts tests/template.test.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx,mjs,cjs}": "prettier --write",
@@ -101,6 +111,7 @@
     "@inlang/paraglide-js": "^2.18.2",
     "@mdx-js/rollup": "^3.1.1",
     "@modelcontextprotocol/client": "^2.3.1",
+    "@playwright/test": "1.58.0",
     "@tailwindcss/vite": "^4.3.0",
     "@tanstack/react-query-devtools": "^5.101.0",
     "@types/markdown-it": "^14.1.2",

@@ -1,8 +1,14 @@
+import { capabilities } from '@/product/capabilities';
+
 import { envConfigs } from '@/config';
 
 import { createDb } from './create-db';
 import { getDbScope } from './request-scope';
-import { isCloudflareWorker, TCP_PROVIDERS } from './runtime';
+import {
+  hasDatabaseConfigured as hasDatabaseConnection,
+  isCloudflareWorker,
+  TCP_PROVIDERS,
+} from './runtime';
 
 let dbInstance: any = null;
 
@@ -17,7 +23,15 @@ function buildDb() {
   });
 }
 
+export function hasDatabaseConfigured(): boolean {
+  return capabilities.database && hasDatabaseConnection();
+}
+
 export function db() {
+  if (!capabilities.database) {
+    throw new Error('Database capability is disabled');
+  }
+
   if (dbInstance) return dbInstance;
 
   // Workers + TCP driver (postgres/mysql): one client per request, never
@@ -41,11 +55,7 @@ export function db() {
 
 export type { DbConfig } from './types';
 export { createDb, closeDb } from './create-db';
-export {
-  getHyperdriveConnectionString,
-  hasDatabaseConfigured,
-  isCloudflareWorker,
-} from './runtime';
+export { getHyperdriveConnectionString, isCloudflareWorker } from './runtime';
 
 /**
  * Rows changed by an UPDATE/DELETE, across drivers: libsql `rowsAffected`,

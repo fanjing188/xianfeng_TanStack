@@ -1,3 +1,4 @@
+import { capabilities } from '@/product/capabilities';
 import { eq, inArray } from 'drizzle-orm';
 
 import { db, hasDatabaseConfigured, isCloudflareWorker } from '@/core/db';
@@ -39,6 +40,7 @@ let warnedNoDatabase = false;
  * Get all configs from database.
  */
 export async function getDbConfigs(): Promise<ConfigMap> {
+  if (!capabilities.database) return {};
   const now = Date.now();
   if (cachedConfigs && now - cacheTime < CACHE_TTL) {
     return cachedConfigs;

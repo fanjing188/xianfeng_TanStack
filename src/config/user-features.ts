@@ -1,3 +1,5 @@
+import { capabilities } from '@/product/capabilities';
+
 /**
  * Optional user-center pages an admin switches at Settings → Users → User
  * Features. Shared by the server (API routes refuse a feature that is off)
@@ -20,6 +22,14 @@ export function isUserFeatureOn(
   configs: Record<string, string | undefined> | undefined,
   feature: UserFeature
 ): boolean {
+  const available = {
+    credits_enabled: capabilities.credits,
+    billing_enabled: capabilities.billing,
+    payments_enabled: capabilities.billing,
+    apikeys_enabled: capabilities.auth,
+    tickets_enabled: capabilities.tickets,
+  };
+  if (!available[feature]) return false;
   const value = configs?.[feature];
   return value ? value === 'true' : USER_FEATURES[feature];
 }

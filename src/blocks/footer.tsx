@@ -1,5 +1,6 @@
 import type { SVGProps } from 'react';
 import { getRouteApi } from '@tanstack/react-router';
+import { capabilities } from '@/product/capabilities';
 
 import { openCookieSettings } from '@/lib/cookie-consent';
 import { m } from '@/paraglide/messages.js';
@@ -31,27 +32,41 @@ export function Footer() {
   const cookieConsentEnabled =
     !!rootRoute.useLoaderData()?.cookieConsentEnabled;
   const columns: FooterColumn[] = [
-    {
-      title: m['landing.footer.feature'](),
-      links: [
-        {
-          label: m['landing.footer.settings'](),
-          href: '/settings',
-          external: true,
-        },
-      ],
-    },
-    {
-      title: m['landing.footer.resources'](),
-      links: [
-        { label: m['landing.footer.blog'](), href: '/blog' },
-        {
-          label: m['landing.footer.github'](),
-          href: 'https://github.com',
-          external: true,
-        },
-      ],
-    },
+    ...(capabilities.database && capabilities.auth
+      ? [
+          {
+            title: m['landing.footer.feature'](),
+            links: [
+              {
+                label: m['landing.footer.settings'](),
+                href: '/settings',
+                external: true,
+              },
+            ],
+          },
+        ]
+      : []),
+    ...(capabilities.legacy || capabilities.blog
+      ? [
+          {
+            title: m['landing.footer.resources'](),
+            links: [
+              ...(capabilities.blog
+                ? [{ label: m['landing.footer.blog'](), href: '/blog' }]
+                : []),
+              ...(capabilities.legacy
+                ? [
+                    {
+                      label: m['landing.footer.github'](),
+                      href: 'https://github.com',
+                      external: true,
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ]
+      : []),
     {
       title: m['landing.footer.legal'](),
       links: [
@@ -76,9 +91,9 @@ export function Footer() {
 
   return (
     <SiteFooter
-      tagline={m['landing.footer.tagline']()}
+      tagline={capabilities.legacy ? m['landing.footer.tagline']() : undefined}
       columns={columns}
-      socials={socials}
+      socials={capabilities.legacy ? socials : []}
     />
   );
 }

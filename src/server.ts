@@ -16,7 +16,10 @@ import {
   sanitizeUtm,
 } from './lib/cookie';
 import { ADMIN_RETURN_PARAM } from './lib/redirect';
+import { respErr } from './lib/resp';
 import { paraglideMiddleware } from './paraglide/server.js';
+import { sitePathAccess } from './product/access';
+import { capabilities } from './product/capabilities';
 import {
   adminPageHeaders,
   getAdminPageAccess,
@@ -113,14 +116,20 @@ export default {
     await ensureCloudflareEnv();
     // Wrap the whole request so anything before/after the handler shares
     // the same db client too.
-    return runWithDbScope(() => handleRequest(req));
+    return capabilities.database
+      ? runWithDbScope(() => handleRequest(req))
+      : handleRequest(req);
   },
 };
 
 async function handleRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const panelPath = getAdminPanelPath();
-  if (isRetiredAdminPath(url.pathname, panelPath)) {
+  const access = sitePathAccess(url.pathname, capabilities, panelPath);
+  if (access === 'api') {
+    return respErr('Not Found', { status: 404 });
+  }
+  if (access === 'page' || isRetiredAdminPath(url.pathname, panelPath)) {
     return new Response('Not Found', {
       status: 404,
       headers: adminPageHeaders,
@@ -171,6 +180,8 @@ async function handleRequest(req: Request): Promise<Response> {
       headers,
     });
   }
+  if (!capabilities.database || !capabilities.auth) return response;
+
   // First-touch attribution: remember UTM params for 30 days so sign-up can
   // stamp them onto the user row. Never overwrite an existing cookie.
   const params = url.searchParams;

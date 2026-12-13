@@ -5,26 +5,31 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 
 import { gatePlan } from './gate-plan.mjs';
+import { copyWorkingTree } from './working-copy.mjs';
 
+const working = process.argv.includes('--working');
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 const all = process.argv.includes('--all');
 const staged = process.argv.includes('--staged');
-if (!all && !staged) throw new Error('Specify --staged or --all');
+if (!all && !staged && !working) throw new Error('Specify --staged or --all');
 const files = git('diff', '--cached', '--no-renames', '--name-only', '-z')
   .split('\0')
   .filter(Boolean);
 const snapshot = mkdtempSync(join(tmpdir(), 'template-check-'));
 try {
-  execFileSync('git', [
-    'checkout-index',
-    '--all',
-    '--prefix=' + snapshot + sep,
-  ]);
+  if (working) copyWorkingTree(snapshot);
+  else
+    execFileSync('git', [
+      'checkout-index',
+      '--all',
+      '--prefix=' + snapshot + sep,
+    ]);
   symlinkSync(
     resolve('node_modules'),
     join(snapshot, 'node_modules'),
@@ -48,16 +53,25 @@ try {
       : '';
     return { file, source };
   });
-  const suites = gatePlan(changes, all);
+  const suites = working ? process.argv.slice(3) : gatePlan(changes, all);
+  if (suites.some((s) => !gatePlan([], true).includes(s)))
+    throw new Error('Unknown suite');
   const commands = [
     'check:guides',
     'check:tasks',
     'check:contracts',
     'test:gates',
+    'test:product',
     ...suites.map((name) => 'test:' + name),
   ];
-  console.log('Index checks:', commands.join(' '));
+  console.log(
+    working ? 'Working tree checks:' : 'Index checks:',
+    commands.join(' ')
+  );
   const env = { ...process.env, DATABASE_PROVIDER: 'sqlite', NODE_ENV: 'test' };
+  // Git hooks export the parent repository and index even when a child uses a different cwd.
+  for (const key of Object.keys(env))
+    if (key.startsWith('GIT_')) delete env[key];
   delete env.ATOMIC_PG_URL;
   delete env.ATOMIC_D1;
   delete env.DATABASE_URL;
@@ -67,6 +81,19 @@ try {
   ).scripts;
   for (const command of commands) {
     if (!scripts[command]) throw new Error('Missing script: ' + command);
+    if (command === 'test:product') {
+      execFileSync('pnpm', ['run', command], {
+        cwd: snapshot,
+        env,
+        stdio: 'inherit',
+      });
+      // Core suites exercise the full template, including APIs disabled by a derived site.
+      writeFileSync(
+        join(snapshot, 'src/product/site.json'),
+        JSON.stringify({ preset: 'legacy', examples: [], overrides: {} })
+      );
+      continue;
+    }
     if (command === 'test:admin') {
       execFileSync(
         process.execPath,

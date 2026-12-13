@@ -5,12 +5,15 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import {
   createRootRoute,
   HeadContent,
+  notFound,
   Outlet,
   Scripts,
   useLocation,
   type ErrorComponentProps,
 } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
+import { sitePathAccess } from '@/product/access';
+import { capabilities } from '@/product/capabilities';
 import { ThemeProvider } from 'next-themes';
 
 import { documentAdminPanelPath } from '@/core/i18n/admin-panel';
@@ -123,7 +126,12 @@ const getAnalyticsConfigs = createServerFn().handler(async () => {
 });
 
 export const Route = createRootRoute({
-  loader: () => getAnalyticsConfigs(),
+  beforeLoad: ({ location }) => {
+    if (sitePathAccess(location.pathname, capabilities) !== 'allowed') {
+      throw notFound();
+    }
+  },
+  loader: () => (capabilities.database ? getAnalyticsConfigs() : undefined),
   head: () => {
     // head() runs on the SSR server AND again on the client during hydration.
     // On the client, app_url falls back to the localhost dev default when
@@ -145,7 +153,7 @@ export const Route = createRootRoute({
       links: [
         { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
         { rel: 'apple-touch-icon', href: '/favicon.svg' },
-        ...locales.map((loc) => ({
+        ...(capabilities.legacy ? locales : []).map((loc) => ({
           rel: 'alternate',
           hrefLang: loc,
           href: localizeUrl(`${appUrl}/`, { locale: loc }).href,
@@ -161,7 +169,9 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   const analytics = Route.useLoaderData();
-  const consentEnabled = !!analytics?.cookieConsentEnabled;
+  const gaId = analytics?.gaId ?? envConfigs.public_tool_analytics_id;
+  const consentEnabled =
+    !!analytics?.cookieConsentEnabled || (!capabilities.database && !!gaId);
   const consent = useCookieConsent(analytics?.cookieConsent ?? null);
   const location = useLocation();
   const search = new URLSearchParams(location.searchStr);
@@ -190,12 +200,12 @@ function RootComponent() {
           position="top-center"
           richColors={!analytics?.appearanceEnabled}
         />
-        {!isPrivatePage && <GoogleOneTap />}
-        {!isPrivatePage && analytics?.gaId ? (
-          <GoogleAnalytics
-            measurementId={analytics.gaId}
-            consentMode={consentEnabled}
-          />
+        {!isPrivatePage &&
+          capabilities.database &&
+          capabilities.auth &&
+          capabilities.serverApi && <GoogleOneTap />}
+        {!isPrivatePage && gaId ? (
+          <GoogleAnalytics measurementId={gaId} consentMode={consentEnabled} />
         ) : null}
         {!isPrivatePage &&
         (analytics?.plausibleDomain || analytics?.plausibleSrc) ? (

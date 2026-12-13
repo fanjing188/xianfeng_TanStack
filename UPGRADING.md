@@ -46,6 +46,10 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-14 通用工具站
+
+保留现有站点的产品配置、专属路由和 schema 工作副本。首次引入本次升级时保留默认 legacy，原站点无需切换预设。已自定义首页、导航、公开配置、后台路径或 SEO 发现文件的站点逐项移植，检查 [工具站开发入口](docs/tool-development.md)。切换前核对启用中的支付回调、登录、存储和任务，不可直接在有在途业务的站点关闭依赖。未增加业务表或权限。本次新增 Playwright 开发依赖，按锁文件安装并执行站点验收。回退时一起恢复匹配版本的配置、路由、脚本和依赖，保留站点私有数据和本地环境。
+
 ## 2026-12-14 · MySQL invitation tables and local checks
 
 For MySQL sites compare the working schema with `schema.mysql.ts` for

@@ -57,6 +57,7 @@ export default defineConfig(({ command }) => ({
     __MODERATION_WORKER_BUILD__: JSON.stringify(isCloudflareBuild),
     __BUNDLED_WEBP_REVIEW__: JSON.stringify(command === 'build'),
   },
+  optimizeDeps: { exclude: ['moderation-review:webp.wasm?module'] },
   server: {
     port: 3000,
     // Cloud sandboxes (ShipAny Code / e2b) proxy the dev server through a

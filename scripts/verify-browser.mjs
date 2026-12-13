@@ -1,0 +1,433 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import {
+  closeSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium, expect } from '@playwright/test';
+
+import { appEnv, choosePort } from './site-local-dev.mjs';
+import { copyWorkingTree } from './working-copy.mjs';
+
+const readSite = () =>
+  JSON.parse(readFileSync('src/product/site.json', 'utf8'));
+async function runProfile(browser, profile, output) {
+  const cwd = mkdtempSync(join(tmpdir(), 'tool-verify-'));
+  const port = await choosePort(0);
+  const origin = 'http://127.0.0.1:' + port;
+  const log = openSync(join(output, profile.name + '.log'), 'w');
+  let child;
+  try {
+    copyWorkingTree(cwd);
+    mkdirSync(join(cwd, 'node_modules'));
+    for (const entry of readdirSync('node_modules')) {
+      if (entry.startsWith('.') && entry !== '.bin') continue;
+      symlinkSync(
+        resolve('node_modules', entry),
+        join(cwd, 'node_modules', entry),
+        'junction'
+      );
+    }
+    copyFileSync(
+      join(cwd, 'src/config/db/schema.sqlite.ts'),
+      join(cwd, 'src/config/db/schema.ts')
+    );
+    if (profile.fixture) {
+      for (const id of profile.examples)
+        cpSync(join(cwd, 'examples', id, 'src'), join(cwd, 'src'), {
+          recursive: true,
+          force: false,
+          errorOnExist: true,
+        });
+      writeFileSync(
+        join(cwd, 'src/product/site.json'),
+        JSON.stringify({
+          preset: profile.preset,
+          examples: profile.examples,
+          overrides: {},
+        })
+      );
+    }
+    const env = {
+      ...appEnv(),
+      NODE_ENV: 'production',
+      VITE_APP_URL: origin,
+      VITE_APP_NAME: 'Tool Lab',
+      VITE_APP_DESCRIPTION: 'Small tools for everyday tasks',
+      HOST: '127.0.0.1',
+      PORT: String(port),
+    };
+    const run = (args) =>
+      execFileSync(process.execPath, args, {
+        env,
+        cwd,
+        stdio: ['ignore', log, log],
+      });
+    mkdirSync(join(cwd, 'data'), { recursive: true });
+    const dbPath = join(cwd, 'data/local.db');
+    if (profile.database) {
+      Object.assign(env, {
+        DATABASE_PROVIDER: 'sqlite',
+        DATABASE_URL: 'file:' + dbPath,
+        AUTH_URL: origin,
+        AUTH_SECRET: randomBytes(32).toString('hex'),
+        CONFIG_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
+      });
+      run([
+        'node_modules/drizzle-kit/bin.cjs',
+        'push',
+        '--dialect=sqlite',
+        '--schema=./src/config/db/schema.sqlite.ts',
+        '--url=' + env.DATABASE_URL,
+        '--force',
+      ]);
+    }
+    console.log('Building isolated browser profile', profile.name);
+    run(['node_modules/vite/bin/vite.js', 'build']);
+    run(['node_modules/typescript/bin/tsc', '--noEmit']);
+    child = spawn(process.execPath, ['.output/server/index.mjs'], {
+      cwd,
+      env,
+      stdio: ['ignore', log, log],
+    });
+    for (let n = 0; n < 100; n++) {
+      if (child.exitCode !== null) throw new Error('Server stopped early');
+      if (
+        await fetch(origin + '/robots.txt', {
+          signal: AbortSignal.timeout(1000),
+        })
+          .then((r) => r.ok)
+          .catch(() => false)
+      )
+        break;
+      await delay(100);
+    }
+    for (const path of ['/sitemap.xml', '/llms.txt', '/llms-full.txt']) {
+      const response = await fetch(origin + path);
+      assert.equal(response.status, 200, path);
+      const body = await response.text();
+      for (const tool of profile.registered ?? []) {
+        const urls =
+          path === '/sitemap.xml'
+            ? [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
+                (match) => match[1]
+              )
+            : [...body.matchAll(/\]\((https?:\/\/[^)]+)\)/g)].map(
+                (match) => match[1]
+              );
+        assert.equal(
+          urls.includes(origin + tool.path),
+          tool.public && tool.indexable,
+          path + ' ' + tool.path
+        );
+      }
+      for (const id of profile.examples)
+        assert(
+          !body.includes('/tools/' + id + ')') &&
+            !body.includes('/tools/' + id + '</loc>'),
+          path + ' includes demo'
+        );
+      if (!profile.database)
+        assert(!body.includes('/pricing') && !body.includes('/blog'));
+    }
+    if (!profile.database)
+      for (const path of [
+        '/sign-in',
+        '/zh/settings',
+        '/admin',
+        '/api/auth/get-session',
+        '/api/payment/checkout',
+        '/api/user/current',
+        '/api/config/public',
+      ]) {
+        assert.equal(
+          (await fetch(origin + path, { redirect: 'manual' })).status,
+          404,
+          path
+        );
+      }
+    for (const width of [1440, 375]) {
+      const context = await browser.newContext({
+        viewport: { width, height: width === 375 ? 812 : 960 },
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      const errors = [],
+        requests = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await context.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        requests.push([route.request().method(), url.pathname]);
+        if (url.origin !== origin) return route.abort();
+        return route.continue();
+      });
+      const visit = async (path, label) => {
+        const response = await page.goto(origin + path, {
+          waitUntil: 'networkidle',
+        });
+        assert.equal(response?.status(), 200, path);
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1
+          ),
+          'overflow ' + path
+        );
+        await page.screenshot({
+          path: join(output, profile.name + '-' + width + '-' + label + '.png'),
+        });
+      };
+      try {
+        await visit(width === 375 ? '/zh' : '/', 'home');
+        for (const tool of profile.registered ?? []) {
+          if (!tool.public || profile.examples.includes(tool.id)) continue;
+          const path = (width === 375 ? '/zh' : '') + tool.path;
+          await visit(path, tool.id);
+          await expect(page.locator('h1').first()).toBeVisible();
+          await expect(page.locator('link[rel=canonical]')).toHaveAttribute(
+            'href',
+            origin + path
+          );
+          await expect(page.locator('link[hreflang=zh]')).toHaveAttribute(
+            'href',
+            origin + '/zh' + tool.path
+          );
+          if (!tool.indexable)
+            await expect(page.locator('meta[name=robots]')).toHaveAttribute(
+              'content',
+              'noindex'
+            );
+        }
+        for (const id of profile.examples) {
+          const path = (width === 375 ? '/zh' : '') + '/tools/' + id;
+          await visit(path, id);
+          await expect(page.getByTestId('tool-' + id)).toBeVisible();
+          await expect(page.locator('link[rel=canonical]')).toHaveAttribute(
+            'href',
+            origin + path
+          );
+          await expect(page.locator('meta[name=robots]')).toHaveAttribute(
+            'content',
+            'noindex'
+          );
+          await expect(page.locator('link[hreflang=zh]')).toHaveAttribute(
+            'href',
+            origin + '/zh/tools/' + id
+          );
+          const input = page.getByTestId('tool-input'),
+            submit = page.getByTestId('tool-submit'),
+            result = page.getByTestId('tool-result');
+          if (id === 'unit') {
+            await input.fill('2500');
+            await expect(result).toContainText('2.5');
+            await input.fill('bad');
+            await expect(page.getByTestId('tool-error')).toBeVisible();
+          }
+          if (id === 'text') {
+            await input.fill('Hello world');
+            await submit.click();
+            await expect(result).toContainText('11');
+          }
+          if (id === 'compress') {
+            const data = await page.evaluate(() => {
+              const canvas = document.createElement('canvas');
+              canvas.width = 400;
+              canvas.height = 240;
+              const ctx = canvas.getContext('2d');
+              ctx.fillStyle = 'blue';
+              ctx.fillRect(0, 0, 400, 240);
+              return canvas.toDataURL().split(',')[1];
+            });
+            const before = requests.length;
+            await input.setInputFiles({
+              name: 'image.png',
+              mimeType: 'image/png',
+              buffer: Buffer.from(data, 'base64'),
+            });
+            await submit.click();
+            const [download] = await Promise.all([
+              page.waitForEvent('download'),
+              page.getByTestId('tool-download').click(),
+            ]);
+            assert.equal(await download.failure(), null);
+            assert.deepEqual(
+              requests.slice(before),
+              [],
+              'unexpected requests during compression'
+            );
+          }
+          if (id === 'ai') await verifyAi(page, context, origin, dbPath);
+          assert(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth + 1
+            ),
+            'result overflow ' + id
+          );
+        }
+        if (!profile.database)
+          assert.deepEqual(
+            requests.filter(
+              ([, path]) =>
+                path.startsWith('/api/') && !path.startsWith('/api/tools/')
+            ),
+            []
+          );
+        assert.deepEqual(errors, []);
+      } catch (error) {
+        await page
+          .screenshot({ path: join(output, profile.name + '-failure.png') })
+          .catch(() => {});
+        throw error;
+      } finally {
+        await context.close();
+      }
+    }
+    if (!profile.database)
+      assert(!existsSync(dbPath), 'Unexpected SQLite fallback');
+    console.log('Verified', profile.name, '1440px and 375px');
+  } finally {
+    if (child && child.exitCode === null) {
+      const stopped = once(child, 'exit');
+      child.kill();
+      await stopped;
+    }
+    closeSync(log);
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+export async function verifyBrowser(mode) {
+  const site = readSite();
+  const profiles = [
+    {
+      name: 'current',
+      examples: site.examples,
+      registered: JSON.parse(
+        execFileSync(
+          process.execPath,
+          [
+            '--import',
+            'tsx',
+            '--input-type=module',
+            '-e',
+            "import {tools} from './src/product/tools.ts'; console.log(JSON.stringify(tools.map(({id,path,public:visible,indexable})=>({id,path,public:visible,indexable}))))",
+          ],
+          { encoding: 'utf8', env: appEnv() }
+        )
+      ),
+      database:
+        site.overrides?.database ?? ['legacy', 'saas'].includes(site.preset),
+    },
+  ];
+  if (site.preset === 'legacy' && mode !== 'product')
+    profiles.push(
+      {
+        name: 'light',
+        fixture: true,
+        preset: 'light',
+        examples: ['compress', 'unit'],
+        database: false,
+      },
+      {
+        name: 'server',
+        fixture: true,
+        preset: 'server',
+        examples: ['text'],
+        database: false,
+      },
+      {
+        name: 'mixed',
+        fixture: true,
+        preset: 'saas',
+        examples: ['unit', 'text', 'ai', 'compress'],
+        database: true,
+      }
+    );
+  const output = resolve('.verify', mode);
+  mkdirSync(output, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    const selected = profiles.filter(
+      (p) =>
+        mode !== 'ui' ||
+        !process.env.VERIFY_PROFILE ||
+        p.name === process.env.VERIFY_PROFILE
+    );
+    assert(selected.length, 'Unknown browser profile');
+    for (const profile of selected) await runProfile(browser, profile, output);
+  } finally {
+    await browser.close();
+  }
+}
+
+async function verifyAi(page, context, origin, dbPath) {
+  const { createClient } = await import('@libsql/client');
+  const db = createClient({ url: 'file:' + dbPath });
+  try {
+    await expect(page.getByTestId('tool-sign-in')).toBeVisible();
+    const email = randomBytes(10).toString('hex') + '@example.com';
+    const response = await context.request.post(
+      origin + '/api/auth/sign-up/email',
+      {
+        headers: { origin },
+        data: {
+          email,
+          name: 'Tool tester',
+          password: randomBytes(16).toString('hex'),
+        },
+      }
+    );
+    assert(response.ok(), 'Local signup failed: ' + response.status());
+    const { user } = await response.json();
+    const token = randomBytes(16).toString('hex');
+    await db.execute({
+      sql: "INSERT INTO credit (id,user_id,transaction_no,transaction_type,credits,remaining_credits,status) VALUES (?,?,?,'grant',2,2,'active')",
+      args: [token, user.id, token],
+    });
+    const balance = async () =>
+      Number(
+        (
+          await db.execute({
+            sql: "SELECT SUM(remaining_credits) AS n FROM credit WHERE user_id=? AND transaction_type='grant' AND status='active'",
+            args: [user.id],
+          })
+        ).rows[0].n
+      );
+    const initial = await balance();
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByTestId('tool-input').fill('Test landscape');
+    await page.getByTestId('tool-submit').click();
+    const image = page.getByTestId('tool-result').locator('img');
+    await expect(image).toBeVisible();
+    await expect
+      .poll(() => image.evaluate((img) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    assert.equal(await balance(), initial - 1);
+    await delay(250);
+    const anonymous = await fetch(
+      new URL(await image.getAttribute('src'), origin)
+    );
+    assert.equal(anonymous.status, 401);
+    await delay(1100);
+    await page.getByTestId('tool-simulate-failure').check();
+    await page.getByTestId('tool-submit').click();
+    await expect(page.getByTestId('tool-error')).toContainText(/returned|返还/);
+    assert.equal(await balance(), initial - 1);
+  } finally {
+    db.close();
+  }
+}

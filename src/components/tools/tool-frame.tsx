@@ -1,0 +1,127 @@
+import type { ReactNode } from 'react';
+import { publicTools, toolCopy } from '@/product/tools';
+
+import { Link, useCurrentLocale } from '@/core/i18n/navigation';
+import { cn } from '@/lib/utils';
+
+export function ToolFrame({
+  id,
+  title,
+  description,
+  children,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  const locale = useCurrentLocale();
+  const related = publicTools.filter((t) => t.id !== id).slice(0, 3);
+  return (
+    <main
+      data-testid={`tool-${id}`}
+      className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6 sm:py-16"
+    >
+      {related.length > 0 && (
+        <Link
+          className="text-muted-foreground hover:text-foreground mb-6 inline-block text-sm"
+          href="/"
+        >
+          {locale === 'zh' ? '← 所有工具' : '← All tools'}
+        </Link>
+      )}
+      <header className="mb-7 space-y-2">
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+          {title}
+        </h1>
+        <p className="text-muted-foreground max-w-prose text-sm leading-relaxed sm:text-base">
+          {description}
+        </p>
+      </header>
+      <section className="bg-card text-card-foreground min-w-0 space-y-5 rounded-xl border p-4 sm:p-6">
+        {children}
+      </section>
+      {related.length > 0 && (
+        <nav
+          className="mt-8 flex flex-wrap gap-4 border-t pt-5 text-sm"
+          aria-label={locale === 'zh' ? '更多工具' : 'More tools'}
+        >
+          {related.map((tool) => (
+            <Link
+              className="underline-offset-4 hover:underline"
+              key={tool.id}
+              href={tool.path}
+            >
+              {toolCopy(tool, locale).title}
+            </Link>
+          ))}
+        </nav>
+      )}
+    </main>
+  );
+}
+
+export function ToolField({
+  htmlFor,
+  label,
+  children,
+}: {
+  htmlFor: string;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-w-0 space-y-2">
+      <label htmlFor={htmlFor} className="block text-sm font-medium">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+export function ToolNotice({
+  children,
+  error = false,
+}: {
+  children: ReactNode;
+  error?: boolean;
+}) {
+  return (
+    <div
+      role={error ? 'alert' : 'status'}
+      data-testid={error ? 'tool-error' : 'tool-status'}
+      className={cn(
+        'rounded-lg border px-3 py-2 text-sm',
+        error
+          ? 'border-destructive/30 text-destructive'
+          : 'bg-muted text-muted-foreground'
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function ToolStats({
+  items,
+}: {
+  items: readonly { label: string; value: string | number }[];
+}) {
+  return (
+    <dl
+      data-testid="tool-result"
+      aria-live="polite"
+      className="grid grid-cols-2 gap-3"
+    >
+      {items.map(({ label, value }) => (
+        <div key={label} className="min-w-0 rounded-lg border p-3">
+          <dt className="text-muted-foreground text-sm">{label}</dt>
+          <dd className="mt-1 text-xl font-semibold break-words tabular-nums">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

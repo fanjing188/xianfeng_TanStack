@@ -7,7 +7,9 @@ user-invocable: true
 
 # Quick Start — $ARGUMENTS
 
-You are building a complete SaaS project. Parse the user's input to determine which mode to run:
+Read [AGENTS.md](../../../AGENTS.md), [project progress](../../../docs/PROGRESS.md) and the [tool-site development guide](../../../docs/tool-development.md). Confirm the site repository, branch and worktree before editing. Use the product brief to identify the first end-to-end tool flow and the template capabilities it needs. For an existing site, run `pnpm site:info` and `pnpm site:doctor`. For a new site, start in the template checkout at the agreed commit. Use `pnpm site:create --name <slug> --dir <absolute-path> --preset <light|server|saas>` to create a separate local repository at the agreed path. Use `pnpm site:create --help` for options, including `--dry-run` to inspect the planned actions. Keep the derived site's own Git remote and record the exact template commit used as a `Template-sync: <template sha>` trailer in the derived site's initial commit when authorized.
+
+Parse the user's input to determine which mode to run:
 
 ## Input Parsing
 
@@ -45,17 +47,17 @@ Based on what the user provided, automatically select the right mode:
 
 ### 0.1 Ask the user what they need
 
-Before doing anything, ask the user these questions (skip any already answered in "$ARGUMENTS"):
+Confirm the product brief or documentation URL, the local project path, and any missing information below (skip values already provided):
 
 1. **App name and description** — "What's the product called? One sentence describing what it does."
 2. **Database** — "Do you need a database? If yes, which one?"
-   - **SQLite** (default) — zero setup, good for prototyping and small apps. Data stored in a local file.
+   - **SQLite** (for database-backed products) — local database file for development.
    - **PostgreSQL** — production-grade, recommended for most SaaS apps.
    - **MySQL** — if the user already has a MySQL instance or preference.
-   - **None** — skip database setup entirely (static site, no auth/payment features).
+   - **None** — skip database setup entirely (TanStack site with browser tools or stateless APIs).
 3. **Domain** — "Do you have a domain? Or just localhost for now?"
 
-If the user doesn't specify, default to **SQLite** and move on — don't block on this.
+Choose light for browser tools and server for stateless APIs. Both skip steps 0.2–0.4 when scaffolded. Use SQLite only for database-backed local development. Use the scaffold's existing environment and never rerun initialization over an existing database.
 
 ### 0.2 Configure environment
 
@@ -82,7 +84,7 @@ Default `DATABASE_URL` values:
 
 ### 0.3 Initialize database schema
 
-For a new site only, confirm the working schema has no customizations. Existing sites follow [UPGRADING.md](../../../UPGRADING.md) and skip database initialization.
+Only initialize a database for a new site with database-backed capabilities. The `light` preset skips database initialization. Confirm that the working schema for a new database has no customizations. Existing sites use `pnpm template:status`, `pnpm template:diff` and [UPGRADING.md](../../../UPGRADING.md) to review changes and preserve their working schema.
 
 Run `pnpm db:setup` — this copies the matching dialect template into `schema.ts` based on `DATABASE_PROVIDER`:
 
@@ -134,7 +136,7 @@ placeholder files (no code change needed):
 
 1. **Letter** = first character of the app name, uppercased (e.g. `Acme` → `A`). For a
    CJK-only name, use the first character as-is, or the initial of its English name if one exists.
-2. **Color** = the theme's primary color (read `--primary` from `src/app/globals.css`); fall
+2. **Color** = the theme's primary color (read `--primary` from `src/styles/globals.css`); fall
    back to `#0a0a0a` background + `#ffffff` letter. Ensure the letter contrasts the background.
 3. Write `public/logo.svg` and `public/favicon.svg` from this template (swap the letter,
    `fill`, and text color; favicon uses a larger `font-size` so the glyph reads at 16px):
@@ -314,6 +316,8 @@ Connect landing page elements to modules:
 ---
 
 ## Completion Report
+
+Run `pnpm verify:fast` during implementation, `pnpm verify:product` after configuring the tool and its navigation, and `pnpm verify:ui` for desktop and mobile flows. Run `pnpm verify:full` before handoff. Record actual results and remaining checks in [project progress](../../../docs/PROGRESS.md).
 
 Report:
 - App name and URL configured

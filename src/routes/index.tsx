@@ -1,4 +1,6 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
+import { capabilities } from '@/product/capabilities';
+import { publicTools } from '@/product/tools';
 
 import { envConfigs } from '@/config';
 import { m } from '@/paraglide/messages.js';
@@ -12,6 +14,7 @@ import { Header } from '@/blocks/header';
 import { Hero } from '@/blocks/hero';
 import { Pricing } from '@/blocks/pricing';
 import { SupportWidget } from '@/blocks/support-widget';
+import { ToolDirectory } from '@/blocks/tool-directory';
 import { getBlogPostsFn } from '@/content/posts/server';
 
 /**
@@ -21,6 +24,7 @@ import { getBlogPostsFn } from '@/content/posts/server';
  */
 function HomePage() {
   const { posts } = Route.useLoaderData();
+  if (!capabilities.legacy) return <ToolDirectory />;
 
   return (
     <div className="bg-background text-foreground flex min-h-screen flex-col">
@@ -42,6 +46,10 @@ function HomePage() {
 export const Route = createFileRoute('/')({
   loader: async () => {
     const locale = getLocale();
+    if (!capabilities.legacy) {
+      if (publicTools.length === 1) throw redirect({ to: publicTools[0].path });
+      return { locale, posts: [] };
+    }
     const posts = await getBlogPostsFn({ data: { locale, limit: 3 } });
     return { locale, posts };
   },
@@ -53,7 +61,9 @@ export const Route = createFileRoute('/')({
       meta: [
         {
           name: 'description',
-          content: m['landing.hero.subheadline']({}, { locale: locale as any }),
+          content: capabilities.legacy
+            ? m['landing.hero.subheadline']({}, { locale: locale as any })
+            : envConfigs.app_description,
         },
       ],
       links: [

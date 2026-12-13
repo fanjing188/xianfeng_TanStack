@@ -2,18 +2,22 @@
 
 这是面向 Agent 快速开发和持续迭代的 SaaS 模板。给 Agent 一个目标、验收条件和允许操作的范围，让它完整阅读 [AGENTS.md](../AGENTS.md)。仓库自带工作流程，支持直接阅读 Markdown，无需全局 Skill、特定编辑器或协同平台。
 
+## 工具站开发入口
+
+开发工具站时，先打开 [工具站 AI 开发入口](tool-development.md)，按产品能力找到现有实现、协作规则和验收路径。新站用 `pnpm site:create` 初始化，已有站点用 `pnpm site:info` 查看信息、用 `pnpm site:doctor` 检查本地准备情况。
+
 ## 按目标选入口
 
-| 目标                         | 先读                                                                                                                                                | 交付重点                                                |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| 从产品需求启动新站           | [quick-start](../.claude/skills/quick-start/SKILL.md)                                                                                               | 确定站点配置与首条用户流程，复用登录、支付和积分        |
-| 修复缺陷、迭代已有功能       | [项目进度](PROGRESS.md) 和最近的同类实现                                                                                                            | 先复现，沿页面、API、服务、数据库定位，补回归用例       |
-| 新增业务 API 或页面          | [new-module](../.claude/skills/new-module/SKILL.md)、[new-page](../.claude/skills/new-page/SKILL.md)                                                | 服务端鉴权与校验，双语页面，覆盖空态和失败态            |
-| 提交后台任务、接收回调或轮询 | [new-task](../.claude/skills/new-task/SKILL.md) 和 [接入规范](task-system.md)                                                                       | 先确定受理与终态，复用已有 AI 流程，其他类型按需注册    |
-| 后台排查任务                 | [Agent 接口](admin-agent.md) 和 [shipany-admin](../.claude/skills/shipany-admin/SKILL.md)                                                           | 先发现授权操作，分开查正式任务、日志和未受理记录        |
-| 调整外观、内容               | [design-theme](../.claude/skills/design-theme/SKILL.md)、[new-static-page](../.claude/skills/new-static-page/SKILL.md)                              | 复用组件，按站点替换区块，检查桌面和手机                |
-| 子站同步母模板               | [升级说明](../UPGRADING.md)                                                                                                                         | 确认同步基线，保留定制代码，单独核对 schema、权限和迁移 |
-| 上线前验收                   | [launch-audit](../.claude/skills/launch-audit/SKILL.md)、[容器构建](container-build.md)、[Cloudflare](../.claude/skills/deploy-cloudflare/SKILL.md) | 分开报告本地验证、构建、迁移和发布状态                  |
+| 目标                         | 先读                                                                                                                                                | 交付重点                                                     |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| 从产品需求启动新站           | [quick-start](../.claude/skills/quick-start/SKILL.md)                                                                                               | 确定站点配置与首条用户流程，复用登录、支付和积分             |
+| 修复缺陷、迭代已有功能       | [项目进度](PROGRESS.md) 和最近的同类实现                                                                                                            | 先复现，沿页面、API、服务、数据库定位，补回归用例            |
+| 新增业务 API 或页面          | [new-module](../.claude/skills/new-module/SKILL.md)、[new-page](../.claude/skills/new-page/SKILL.md)                                                | 服务端鉴权与校验，双语页面，覆盖空态和失败态                 |
+| 提交后台任务、接收回调或轮询 | [new-task](../.claude/skills/new-task/SKILL.md) 和 [接入规范](task-system.md)                                                                       | 先确定受理与终态，复用已有 AI 流程，其他类型按需注册         |
+| 后台排查任务                 | [Agent 接口](admin-agent.md) 和 [shipany-admin](../.claude/skills/shipany-admin/SKILL.md)                                                           | 先发现授权操作，分开查正式任务、日志和未受理记录             |
+| 调整外观、内容               | [design-theme](../.claude/skills/design-theme/SKILL.md)、[new-static-page](../.claude/skills/new-static-page/SKILL.md)                              | 复用组件，按站点替换区块，检查桌面和手机                     |
+| 子站同步母模板               | [升级说明](../UPGRADING.md)                                                                                                                         | `pnpm template:status` 找基线，`pnpm template:diff` 预览差异 |
+| 上线前验收                   | [launch-audit](../.claude/skills/launch-audit/SKILL.md)、[容器构建](container-build.md)、[Cloudflare](../.claude/skills/deploy-cloudflare/SKILL.md) | 分开报告本地验证、构建、迁移和发布状态                       |
 
 ## 按需查阅
 
@@ -34,7 +38,7 @@
 
 ## 最短验证路径
 
-先选与改动相关的检查。脚本以 [package.json](../package.json) 为准。
+先选与改动相关的检查。迭代时用 `pnpm verify:fast`，产品配置和入口用 `pnpm verify:product`，浏览器验收用 `pnpm verify:ui`，集成前用 `pnpm verify:full`。脚本以 [package.json](../package.json) 为准。以下专项用于按改动补足验证。
 
 - 规则、文档或 Skill 变更运行 `pnpm check:guides`。它检查入口、相对链接和命令，仍需复核示例和权限语义。
 - 任务运行 `pnpm check:tasks` 和 `pnpm test:tasks`。后台权限运行 `pnpm test:admin`，覆盖无权限、部分权限和允许访问三种情形。

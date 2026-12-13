@@ -6,6 +6,15 @@ const read = (file) => readFileSync(file, 'utf8');
 const scripts = JSON.parse(read('package.json')).scripts;
 const rules = read('AGENTS.md');
 const navigation = read('docs/README.md');
+const commands = '(?:check|test|site|verify|template):[\\w:-]+';
+const inlineCommand = new RegExp(
+  '`pnpm (?:run )?(' + commands + ')(?=`| )',
+  'g'
+);
+const shellCommand = new RegExp(
+  '^\\s*pnpm (?:run )?(' + commands + ')(?=\\s|$)',
+  'gm'
+);
 const files = ['AGENTS.md', 'CLAUDE.md', 'README.md', 'UPGRADING.md'];
 for (const dir of ['docs', '.claude/skills']) {
   for (const name of readdirSync(dir, { recursive: true })) {
@@ -41,8 +50,17 @@ for (const file of files) {
     assert(existsSync(resolve(dirname(file), path)), file + ' → ' + path);
     links++;
   }
-  for (const [, command] of prose.matchAll(/`pnpm ((?:check|test):[\w:-]+)`/g))
+  const code = [
+    ...source.matchAll(
+      /^```(?:bash|sh|shell|zsh)[^\n]*\n([\s\S]*?)^```[ \t]*$/gm
+    ),
+  ];
+  for (const [, command] of [
+    ...prose.matchAll(inlineCommand),
+    ...code.flatMap(([, block]) => [...block.matchAll(shellCommand)]),
+  ]) {
     assert(Object.hasOwn(scripts, command), file + ' → ' + command);
+  }
 }
 console.log(
   'Checked',

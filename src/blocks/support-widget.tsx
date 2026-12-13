@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { ClientOnly } from '@tanstack/react-router';
+import { capabilities } from '@/product/capabilities';
 import { LifeBuoy, X } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -30,6 +32,17 @@ import { Textarea } from '@/components/ui/textarea';
  * Requires login — unauthenticated users get a sign-in prompt instead.
  */
 export function SupportWidget() {
+  return capabilities.database &&
+    capabilities.auth &&
+    capabilities.tickets &&
+    capabilities.serverApi ? (
+    <ClientOnly>
+      <TicketWidget />
+    </ClientOnly>
+  ) : null;
+}
+
+function TicketWidget() {
   const { data: session, isPending } = useSession();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -133,22 +146,26 @@ export function SupportWidget() {
                     placeholder={m['common.support.content_placeholder']()}
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label>{m['common.support.attachments_label']()}</Label>
-                  <ImageUploader
-                    key={uploaderKey}
-                    allowMultiple
-                    maxImages={9}
-                    onChange={(items) => {
-                      setAttachments(
-                        items
-                          .filter((i) => i.status === 'uploaded' && i.url)
-                          .map((i) => i.url!)
-                      );
-                      setUploading(items.some((i) => i.status === 'uploading'));
-                    }}
-                  />
-                </div>
+                {capabilities.storage && (
+                  <div className="space-y-1.5">
+                    <Label>{m['common.support.attachments_label']()}</Label>
+                    <ImageUploader
+                      key={uploaderKey}
+                      allowMultiple
+                      maxImages={9}
+                      onChange={(items) => {
+                        setAttachments(
+                          items
+                            .filter((i) => i.status === 'uploaded' && i.url)
+                            .map((i) => i.url!)
+                        );
+                        setUploading(
+                          items.some((i) => i.status === 'uploading')
+                        );
+                      }}
+                    />
+                  </div>
+                )}
                 <p className="text-muted-foreground text-xs">
                   {m['common.support.track_hint_prefix']()}{' '}
                   <Link

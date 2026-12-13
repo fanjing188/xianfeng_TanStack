@@ -1,6 +1,5 @@
-'use client';
-
 import { useState } from 'react';
+import { capabilities } from '@/product/capabilities';
 import { ArrowRight, Menu, X } from 'lucide-react';
 
 import { useSession } from '@/core/auth/client';
@@ -23,10 +22,32 @@ export interface NavLink {
 /** Off-site URLs render as plain <a>; internal paths use the locale-aware Link. */
 const isExternalHref = (href: string) => /^https?:\/\//.test(href);
 
-export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
+function AccountAction({ onClick }: { onClick?: () => void }) {
   const { data: session } = useSession();
   const user = session?.user;
+
+  return user ? (
+    <SiteUserMenu
+      name={user.name || 'User'}
+      email={user.email}
+      image={user.image}
+    />
+  ) : (
+    <Link
+      href="/settings"
+      className={cn(buttonVariants(), 'gap-1.5')}
+      onClick={onClick}
+    >
+      {m['common.nav.get_started']()}
+      {!onClick && <ArrowRight className="size-4" />}
+    </Link>
+  );
+}
+
+export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const showAccount =
+    capabilities.database && capabilities.auth && capabilities.serverApi;
 
   return (
     <header className="bg-background/80 sticky top-0 z-50 w-full backdrop-blur-sm">
@@ -68,18 +89,7 @@ export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
         <div className="hidden items-center gap-3 md:flex">
           <LocaleSelector />
           <ThemeToggle />
-          {user ? (
-            <SiteUserMenu
-              name={user.name || 'User'}
-              email={user.email}
-              image={user.image}
-            />
-          ) : (
-            <Link href="/settings" className={cn(buttonVariants(), 'gap-1.5')}>
-              {m['common.nav.get_started']()}
-              <ArrowRight className="size-4" />
-            </Link>
-          )}
+          {showAccount && <AccountAction />}
         </div>
 
         {/* Mobile toggle */}
@@ -126,20 +136,8 @@ export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
             <LocaleSelector />
             <ThemeToggle />
             <div className="flex-1" />
-            {user ? (
-              <SiteUserMenu
-                name={user.name || 'User'}
-                email={user.email}
-                image={user.image}
-              />
-            ) : (
-              <Link
-                href="/settings"
-                className={cn(buttonVariants(), 'gap-1.5')}
-                onClick={() => setMobileOpen(false)}
-              >
-                {m['common.nav.get_started']()}
-              </Link>
+            {showAccount && (
+              <AccountAction onClick={() => setMobileOpen(false)} />
             )}
           </div>
         </div>
