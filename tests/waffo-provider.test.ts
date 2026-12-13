@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto';
+import {
+  createHash,
+  generateKeyPairSync,
+  sign,
+  verify,
+  type KeyObject,
+} from 'node:crypto';
 import { test } from 'node:test';
 
 import {
@@ -73,122 +79,164 @@ const validOrder = {
   },
 };
 
-test('Waffo verifies the original HTTP body, store, environment and retry window', async () => {
-  const accepted = await merchant.getPaymentEvent({
-    req: signedWebhook('order.completed', validOrder, { ageMs: 35 * 60_000 }),
+const keyVariants = [
+  ['PEM PKCS8/SPKI', 'pkcs8', 'spki', 'pem'],
+  ['PEM PKCS1', 'pkcs1', 'pkcs1', 'pem'],
+  ['bare DER with whitespace', 'pkcs8', 'spki', 'der'],
+] as const;
+
+function encodedKey(
+  key: KeyObject,
+  type: 'pkcs1' | 'pkcs8' | 'spki',
+  format: 'pem' | 'der'
+) {
+  if (format === 'pem')
+    return key.export({ type, format }).toString().replace(/\n/g, '\\n');
+  return (
+    ' ' +
+    key
+      .export({ type, format })
+      .toString('base64')
+      .match(/.{1,53}/g)!
+      .join(' \\n\n') +
+    ' '
+  );
+}
+
+for (const [name, privateType, publicType, format] of keyVariants) {
+  const merchant = new WaffoProvider({
+    merchantId: 'MER_test',
+    storeId: 'STO_test',
+    environment: 'test',
+    privateKey: encodedKey(privateKey, privateType, format),
+    webhookPublicKey: encodedKey(publicKey, publicType, format),
   });
-  assert.equal(accepted.eventType, PaymentEventType.CHECKOUT_SUCCESS);
-  assert.equal(accepted.paymentSession?.checkoutSessionId, 'ORD_local');
-  assert.equal(accepted.paymentSession?.paymentInfo?.amount, 1000);
-  assert.equal(accepted.paymentSession?.paymentInfo?.paymentAmount, 1080);
-  for (const options of [
-    { storeId: 'STO_other' },
-    { environment: 'prod' },
-    { ageMs: 46 * 60_000 },
-    { tamper: true },
-  ]) {
+  test(`Waffo verifies the original HTTP body, store, environment and retry window (${name})`, async () => {
+    const accepted = await merchant.getPaymentEvent({
+      req: signedWebhook('order.completed', validOrder, { ageMs: 35 * 60_000 }),
+    });
+    assert.equal(accepted.eventType, PaymentEventType.CHECKOUT_SUCCESS);
+    assert.equal(accepted.paymentSession?.checkoutSessionId, 'ORD_local');
+    assert.equal(accepted.paymentSession?.paymentInfo?.amount, 1000);
+    assert.equal(accepted.paymentSession?.paymentInfo?.paymentAmount, 1080);
+    for (const options of [
+      { storeId: 'STO_other' },
+      { environment: 'prod' },
+      { ageMs: 46 * 60_000 },
+      { tamper: true },
+    ]) {
+      await assert.rejects(
+        merchant.getPaymentEvent({
+          req: signedWebhook('order.completed', validOrder, options),
+        }),
+        { invalidWaffoWebhook: true }
+      );
+    }
+    const tampered = signedWebhook('order.completed', validOrder);
+    const header = tampered.headers.get('X-Waffo-Signature')!;
+    tampered.headers.set(
+      'X-Waffo-Signature',
+      header.replace(/v1=./, (s) => (s === 'v1=A' ? 'v1=B' : 'v1=A'))
+    );
+    await assert.rejects(merchant.getPaymentEvent({ req: tampered }), {
+      invalidWaffoWebhook: true,
+    });
     await assert.rejects(
       merchant.getPaymentEvent({
-        req: signedWebhook('order.completed', validOrder, options),
+        req: signedWebhook('order.completed', {
+          ...validOrder,
+          chargedAmount: '1.00',
+        }),
       }),
-      { invalidWaffoWebhook: true }
+      /charged amount/
     );
-  }
-  await assert.rejects(
-    merchant.getPaymentEvent({
-      req: signedWebhook('order.completed', {
-        ...validOrder,
-        chargedAmount: '1.00',
-      }),
-    }),
-    /charged amount/
-  );
-});
+  });
 
-test('Waffo checkout verifies catalog and signs the locked server-side price', async (t) => {
-  const calls = t.mock.method(
-    globalThis,
-    'fetch',
-    async (input: RequestInfo | URL, options?: RequestInit) => {
-      const path = new URL(String(input)).pathname;
-      const body = String(options?.body);
-      const headers = new Headers(options?.headers);
-      const canonical = `POST\n${path}\n${headers.get('X-Timestamp')}\n${createHash('sha256').update(body).digest('base64')}`;
-      assert.ok(
-        verify(
-          'sha256',
-          Buffer.from(canonical),
-          publicKey,
-          Buffer.from(headers.get('X-Signature')!, 'base64')
-        )
-      );
-      if (path === '/v1/graphql') {
+  test(`Waffo checkout verifies catalog and signs the locked server-side price (${name})`, async (t) => {
+    const calls = t.mock.method(
+      globalThis,
+      'fetch',
+      async (input: RequestInfo | URL, options?: RequestInit) => {
+        const path = new URL(String(input)).pathname;
+        const body = String(options?.body);
+        const headers = new Headers(options?.headers);
+        const canonical = `POST\n${path}\n${headers.get('X-Timestamp')}\n${createHash('sha256').update(body).digest('base64')}`;
+        assert.ok(
+          verify(
+            'sha256',
+            Buffer.from(canonical),
+            publicKey,
+            Buffer.from(headers.get('X-Signature')!, 'base64')
+          )
+        );
+        if (path === '/v1/graphql') {
+          return Response.json({
+            data: {
+              store: {
+                id: 'STO_test',
+                products: [
+                  {
+                    id: 'PROD_recurring',
+                    status: 'active',
+                    billingPeriod: 'monthly',
+                    version: { isTestVersion: true },
+                    prices: [
+                      {
+                        currency: 'USD',
+                        priceInfo: {
+                          amount: '10.00',
+                          taxCategory: 'saas',
+                          taxIncluded: true,
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          });
+        }
+        assert.equal(path, '/v1/actions/checkout/create-session');
+        assert.equal(headers.get('X-Idempotency-Key'), 'checkout-ORD_local');
+        const params = JSON.parse(body);
+        assert.deepEqual(params.priceSnapshot, {
+          amount: '10.00',
+          taxCategory: 'saas',
+          taxIncluded: true,
+        });
+        assert.equal(params.allowPromotionCodes, false);
+        assert.equal(params.withTrial, false);
         return Response.json({
           data: {
-            store: {
-              id: 'STO_test',
-              products: [
-                {
-                  id: 'PROD_recurring',
-                  status: 'active',
-                  billingPeriod: 'monthly',
-                  version: { isTestVersion: true },
-                  prices: [
-                    {
-                      currency: 'USD',
-                      priceInfo: {
-                        amount: '10.00',
-                        taxCategory: 'saas',
-                        taxIncluded: true,
-                      },
-                    },
-                  ],
-                },
-              ],
-            },
+            sessionId: 'cs_remote',
+            checkoutUrl: 'https://checkout.waffo.ai/shop/checkout/cs_remote',
           },
         });
       }
-      assert.equal(path, '/v1/actions/checkout/create-session');
-      assert.equal(headers.get('X-Idempotency-Key'), 'checkout-ORD_local');
-      const params = JSON.parse(body);
-      assert.deepEqual(params.priceSnapshot, {
-        amount: '10.00',
-        taxCategory: 'saas',
-        taxIncluded: true,
-      });
-      assert.equal(params.allowPromotionCodes, false);
-      assert.equal(params.withTrial, false);
-      return Response.json({
-        data: {
-          sessionId: 'cs_remote',
-          checkoutUrl: 'https://checkout.waffo.ai/shop/checkout/cs_remote',
-        },
-      });
-    }
-  );
-  const order = {
-    productId: 'PROD_recurring',
-    orderNo: 'ORD_local',
-    type: PaymentType.SUBSCRIPTION,
-    price: { currency: 'usd', amount: 1000 },
-    successUrl: 'https://shop.example/api/payment/callback',
-    plan: { name: 'Paid plan', interval: PaymentInterval.MONTH },
-  };
-  const result = await merchant.createPayment({ order });
-  assert.equal(result.checkoutInfo.sessionId, 'ORD_local');
-  assert.equal(
-    new URL(result.checkoutInfo.checkoutUrl).searchParams.get('test'),
-    'true'
-  );
-  await assert.rejects(
-    merchant.createPayment({
-      order: { ...order, price: { currency: 'usd', amount: 999 } },
-    }),
-    /pricing catalog/
-  );
-  assert.equal(calls.mock.callCount(), 3);
-});
+    );
+    const order = {
+      productId: 'PROD_recurring',
+      orderNo: 'ORD_local',
+      type: PaymentType.SUBSCRIPTION,
+      price: { currency: 'usd', amount: 1000 },
+      successUrl: 'https://shop.example/api/payment/callback',
+      plan: { name: 'Paid plan', interval: PaymentInterval.MONTH },
+    };
+    const result = await merchant.createPayment({ order });
+    assert.equal(result.checkoutInfo.sessionId, 'ORD_local');
+    assert.equal(
+      new URL(result.checkoutInfo.checkoutUrl).searchParams.get('test'),
+      'true'
+    );
+    await assert.rejects(
+      merchant.createPayment({
+        order: { ...order, price: { currency: 'usd', amount: 999 } },
+      }),
+      /pricing catalog/
+    );
+    assert.equal(calls.mock.callCount(), 3);
+  });
+}
 
 test('Waffo correlates recovered renewals to the successful charge for their exact period', async (t) => {
   const payment = {
@@ -279,4 +327,33 @@ test('Waffo finds an existing refund by its reference before submitting another 
     /amount must be reconciled/
   );
   assert.equal(fetchMock.mock.callCount(), 2);
+});
+
+test('Waffo checkout rejects redirects without forwarding its signature', async (t) => {
+  const fetch = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, init: RequestInit) => {
+      assert.equal(url, 'https://api.waffo.ai/v1/graphql');
+      assert.equal(init.redirect, 'manual');
+      return new Response(null, {
+        status: 302,
+        headers: { Location: 'https://other.example.com/' },
+      });
+    }
+  );
+  await assert.rejects(
+    merchant.createPayment({
+      order: {
+        productId: 'PROD_recurring',
+        orderNo: 'ORD_local',
+        type: PaymentType.SUBSCRIPTION,
+        price: { currency: 'usd', amount: 1000 },
+        successUrl: 'https://shop.example/api/payment/callback',
+        plan: { name: 'Paid plan', interval: PaymentInterval.MONTH },
+      },
+    }),
+    /Waffo API request failed \(302\)/
+  );
+  assert.equal(fetch.mock.callCount(), 1);
 });

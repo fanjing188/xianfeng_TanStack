@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import { test } from 'node:test';
+import { inflateSync } from 'node:zlib';
 
 import type { ModerationImage } from '../src/core/moderation';
 import { createModerationProvider } from '../src/core/moderation/providers';
@@ -208,7 +209,7 @@ test('Waffo signs prompt requests and includes the moderation request ID', async
       assert.equal(url, `https://api.waffo.ai${path}`);
       const headers = new Headers(init.headers);
       assert.equal(headers.get('X-Merchant-Id'), 'MER_123');
-      assert.equal(init.redirect, 'error');
+      assert.equal(init.redirect, 'manual');
       const body = String(init.body);
       const hash = createHash('sha256').update(body).digest('base64');
       assert.ok(
@@ -229,9 +230,8 @@ test('Waffo signs prompt requests and includes the moderation request ID', async
   const provider = createModerationProvider('waffo', {
     merchantId: 'MER_123',
     privateKey: privateKey
-      .export({ type: 'pkcs8', format: 'pem' })
-      .toString()
-      .replace(/\n/g, '\\n'),
+      .export({ type: 'pkcs8', format: 'der' })
+      .toString('base64'),
   });
   const unsupported = { decision: 'unavailable', unsupported: true };
   assert.deepEqual(
@@ -252,4 +252,110 @@ test('Waffo signs prompt requests and includes the moderation request ID', async
     [unsupported]
   );
   assert.equal(fetch.mock.callCount(), 4);
+});
+
+// One transparent VP8L pixel encoded by libwebp.
+const staticWebp = Buffer.from(
+  '524946461e000000574542505650384c110000002f0000001007d0ba46b4ba808188e87f0000',
+  'hex'
+);
+
+function inspectReviewPng(bytes: Buffer) {
+  assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.equal(bytes.readUInt32BE(16), 280);
+  assert.equal(bytes.readUInt32BE(20), 280);
+  assert.equal(bytes[25], 6); // RGBA
+  const chunks: Buffer[] = [];
+  let offset = 8;
+  while (offset < bytes.length) {
+    const length = bytes.readUInt32BE(offset);
+    const name = bytes.toString('ascii', offset + 4, offset + 8);
+    assert.ok(['IHDR', 'IDAT', 'IEND'].includes(name));
+    if (name === 'IDAT')
+      chunks.push(bytes.subarray(offset + 8, offset + 8 + length));
+    offset += length + 12;
+  }
+  assert.equal(offset, bytes.length);
+  const rows = inflateSync(Buffer.concat(chunks));
+  assert.equal(rows.length, 280 * (1 + 280 * 4));
+  assert.equal(rows[0], 1); // Sub filter
+  assert.deepEqual([...rows.subarray(1, 5)], [17, 117, 213, 128]);
+}
+
+test('SeeAPI receives lossless PNG when reviewing static WebP input and output', async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://api.seeapi.com/v1/inferences');
+    assert.equal(init.redirect, 'manual');
+    const { endpoint, input } = JSON.parse(String(init.body));
+    assert.equal(endpoint, 'image-moderation');
+    assert.equal(input.strict_special_care, true);
+    const [mime, encoded] = input.image_url.split(',');
+    assert.equal(mime, 'data:image/png;base64');
+    inspectReviewPng(Buffer.from(encoded, 'base64'));
+    calls++;
+    return Response.json({
+      id: 'task_static_webp',
+      status: 'succeeded',
+      result: { type: 'json', data: { flagged: calls === 2 } },
+    });
+  });
+  const provider = createModerationProvider('seeapi', { apiKey: 'test-key' });
+  const images = [{ mimeType: 'image/webp', bytes: staticWebp }] as const;
+  assert.deepEqual(
+    await provider.review(
+      { texts: [], images },
+      { ...context, phase: 'input' }
+    ),
+    [{ decision: 'allow', requestId: 'task_static_webp' }]
+  );
+  assert.deepEqual(await provider.review({ texts: [], images }, context), [
+    { decision: 'block', requestId: 'task_static_webp' },
+  ]);
+  assert.equal(calls, 2);
+});
+
+test('SeeAPI never submits malformed, animated, or oversized WebP', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    assert.fail('unsupported WebP must not be submitted')
+  );
+  const animated = Buffer.from(
+    '524946468800000057454250565038580a00000012000000000000000000414e494d06000000ffffffff0000414e4d462a000000000000000000000000000000640000005650384c110000002f0000001007d0ba46b4ba808188e87f0000414e4d462a000000000000000000000000000000640000005650384c110000002f0000001007d0ba46b4ba808188e87f0000',
+    'hex'
+  );
+  const large = Buffer.from(staticWebp);
+  // VP8L frame width encoded as width - 1 in the first 14 bits.
+  large.writeUInt16LE(0x3fff, 21);
+  const provider = createModerationProvider('seeapi', { apiKey: 'test-key' });
+  for (const bytes of [staticWebp.subarray(0, 13), animated, large]) {
+    assert.deepEqual(
+      await provider.review(
+        { texts: [], images: [{ mimeType: 'image/webp', bytes }] },
+        context
+      ),
+      [{ decision: 'unavailable', unsupported: true }]
+    );
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('SeeAPI rejects redirect responses without forwarding credentials', async (t) => {
+  const fetch = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, init: RequestInit) => {
+      assert.equal(url, 'https://api.seeapi.com/v1/inferences');
+      assert.equal(init.redirect, 'manual');
+      return new Response(null, {
+        status: 302,
+        headers: { Location: 'https://other.example.com/' },
+      });
+    }
+  );
+  const provider = createModerationProvider('seeapi', { apiKey: 'test-key' });
+  assert.deepEqual(
+    await provider.review({ texts: ['fixture'], images: [] }, context),
+    ['unavailable']
+  );
+  assert.equal(fetch.mock.callCount(), 1);
 });
