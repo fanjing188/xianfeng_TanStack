@@ -1138,3 +1138,128 @@ test('legacy MCP clients can initialize and list tools on the stateless HTTP end
     )
   );
 });
+
+test('AI task inspection respects scopes, filters, moderation and credit ownership', async () => {
+  const base = {
+    userId: 'owner',
+    mediaType: 'image',
+    model: 'demo',
+    provider: 'test-channel',
+    prompt: 'private prompt',
+    status: 'success',
+    scene: 'moderated_ai_task',
+    taskInfo: JSON.stringify({
+      moderation: { input: 'allow', output: 'allow' },
+    }),
+    taskResult: JSON.stringify({ texts: ['private result'], images: [] }),
+    costCredits: 4,
+  };
+  await db().insert(schema.credit).values({
+    id: 'task-consume',
+    userId: 'owner',
+    transactionNo: 'reversed-task',
+    transactionType: 'consume',
+    transactionScene: 'ai_task',
+    credits: -4,
+    status: 'deleted',
+  });
+  await db()
+    .insert(schema.aiTask)
+    .values([
+      { ...base, id: 'task-one', taskId: 'external-1' },
+      {
+        ...base,
+        id: 'task-two',
+        userId: 'viewer',
+        status: 'processing',
+        createdAt: new Date(0),
+        creditId: 'task-consume',
+        taskInfo: '{',
+      },
+      {
+        ...base,
+        id: 'task-three',
+        status: 'failed',
+        taskInfo: JSON.stringify({
+          creditId: 'task-consume',
+          moderation: { failure: 'output_blocked' },
+        }),
+      },
+      { ...base, id: 'task-gone', deletedAt: new Date() },
+    ]);
+  const actor = { userId: 'owner', permissions: ['*'] };
+  const get = async (id: string) =>
+    (
+      await (
+        await executeAdmin(findOperation('ai_tasks_get'), { id }, actor)
+      ).json()
+    ).data;
+  const [denied, allowed, owner, agent] = await Promise.all([
+    request('ai_tasks_list', {}, readToken),
+    request('ai_tasks_list', { provider: 'test-channel', pageSize: 1 }),
+    get('task-one'),
+    request('ai_tasks_get', { id: 'task-one' }),
+  ]);
+  assert.equal(denied.status, 403);
+  const list = (await allowed.json()).data;
+  assert.equal(list.total, 3);
+  assert.equal(list.items.length, 1);
+  assert.equal(list.credits, 12);
+  assert.equal(list.stale, 1);
+  assert.equal(list.success, 1);
+  assert.equal(list.failed, 1);
+  assert.equal(list.items[0].prompt, undefined);
+  assert.equal(owner.result.texts[0], 'private result');
+  assert.equal(owner.prompt, 'private prompt');
+  assert.doesNotMatch(
+    await agent.text(),
+    /private prompt|private result|taskInfo|taskResult/
+  );
+  assert.equal(
+    (await request('ai_tasks_get', { id: 'task-gone' })).status,
+    404
+  );
+  assert.equal(
+    (await request('ai_tasks_get', { id: 'task-one' }, readToken)).status,
+    403
+  );
+  assert.equal((await request('ai_tasks_list', { pageSize: 101 })).status, 400);
+  const blocked = await get('task-three');
+  assert.equal(blocked.result, undefined);
+  assert.equal(blocked.charge.status, 'deleted');
+  assert.equal(blocked.moderation.failure, 'output_blocked');
+  assert.equal((await get('task-two')).charge, undefined);
+  const scoped = { userId: 'viewer', permissions: ['admin.ai-tasks.read'] };
+  const filtered = await executeAdmin(
+    findOperation('ai_tasks_list'),
+    { search: 'external-1' },
+    scoped
+  );
+  const data = (await filtered.json()).data;
+  assert.equal(data.total, 1);
+  assert.equal(data.items[0].email, undefined);
+  const summary = await executeAdmin(
+    findOperation('ai_tasks_get'),
+    { id: 'task-one' },
+    scoped
+  );
+  assert.equal((await summary.json()).data.prompt, undefined);
+  const stale = await request('ai_tasks_list', { status: 'stale', until: 1 });
+  assert.equal((await stale.json()).data.items[0].id, 'task-two');
+});
+
+test('private task previews sign a short-lived R2 read without a public domain', async () => {
+  const { R2Provider } = await import('../src/core/storage/r2');
+  const storage = new R2Provider({
+    accountId: 'example',
+    accessKeyId: 'example',
+    secretAccessKey: 'test-only',
+    bucket: 'private',
+    publicDomain: 'https://public.example.test',
+  });
+  const url = new URL(await storage.signReadUrl('moderated-ai/task/image'));
+  assert.equal(url.hostname, 'example.r2.cloudflarestorage.com');
+  assert.equal(url.pathname, '/private/uploads/moderated-ai/task/image');
+  assert.equal(url.searchParams.get('X-Amz-Expires'), '300');
+  assert.ok(url.searchParams.get('X-Amz-Signature'));
+});

@@ -291,7 +291,7 @@ function parseStoredJson(value: string | null): unknown {
   }
 }
 
-async function toTaskView(
+export async function toTaskView(
   storage: Pick<ModeratedResultStorage, 'getReadUrl'>,
   task: AITask
 ): Promise<ModeratedTaskView> {

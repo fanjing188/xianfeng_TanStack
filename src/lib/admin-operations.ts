@@ -234,6 +234,41 @@ export const adminOperations: AdminOperation[] = [
       .strict()
   ),
   op(
+    'ai_tasks_list',
+    'List AI tasks and filtered usage totals. Dates are UTC milliseconds, until exclusive.',
+    'ai-tasks.read',
+    'GET',
+    'ai-tasks',
+    z
+      .object({
+        ...search,
+        provider: id.optional(),
+        model: id.optional(),
+        mediaType: id.optional(),
+        status: z
+          .enum([
+            'pending',
+            'processing',
+            'success',
+            'failed',
+            'canceled',
+            'stale',
+          ])
+          .optional(),
+        from: z.coerce.number().int().min(0).max(8640000000000000).optional(),
+        until: z.coerce.number().int().min(0).max(8640000000000000).optional(),
+      })
+      .strict()
+  ),
+  op(
+    'ai_tasks_get',
+    'Inspect one AI task and its settlement. Private content is restricted to owner sessions.',
+    'ai-tasks.read',
+    'GET',
+    'ai-tasks/{id}',
+    z.object({ id }).strict()
+  ),
+  op(
     'credits_list',
     'List credit transactions. The default status filter is active; status=all includes expired and deleted records.',
     'credits.read',

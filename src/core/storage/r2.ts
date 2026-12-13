@@ -51,6 +51,23 @@ export class R2Provider implements StorageProvider {
     );
   }
 
+  async signReadUrl(key: string) {
+    const { AwsClient } = await import('aws4fetch');
+    const url = new URL(
+      `${this.getEndpoint()}/${this.configs.bucket}/${this.getUploadPath()}/${key}`
+    );
+    if (url.protocol !== 'https:') throw new Error('HTTPS required');
+    url.searchParams.set('X-Amz-Expires', '300');
+    const client = new AwsClient({
+      accessKeyId: this.configs.accessKeyId,
+      secretAccessKey: this.configs.secretAccessKey,
+      region: this.configs.region || 'auto',
+      service: 's3',
+    });
+    return (await client.sign(url.toString(), { aws: { signQuery: true } }))
+      .url;
+  }
+
   getPublicUrl = (options: { key: string; bucket?: string }) => {
     const uploadBucket = options.bucket || this.configs.bucket;
     const uploadPath = this.getUploadPath();

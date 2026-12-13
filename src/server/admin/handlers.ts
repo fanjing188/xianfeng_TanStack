@@ -1,3 +1,4 @@
+import * as tasks from './handlers/ai-tasks';
 import * as analytics_funnel from './handlers/analytics-funnel';
 import * as analytics_overview from './handlers/analytics-overview';
 import * as analytics_report from './handlers/analytics-report';
@@ -44,6 +45,8 @@ export const handlers: Record<
   analytics_funnel: analytics_funnel.GET,
   analytics_overview: analytics_overview.GET,
   analytics_report: analytics_report.GET,
+  ai_tasks_list: tasks.list,
+  ai_tasks_get: tasks.detail,
   credits_list: credits.GET,
   categories_list: categories.GET,
   categories_create: categories.POST,

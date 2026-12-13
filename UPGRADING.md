@@ -46,6 +46,23 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-13 · Site-wide AI task inspection
+
+The admin panel now includes `/ai-tasks` under the configured panel path.
+Review existing grants of `admin.ai-tasks.read` and matching wildcards, including
+agent roles. These now enable the read-only operations `ai_tasks_list` and
+`ai_tasks_get`. The panel still requires `admin.*`. Only browser sessions with
+that permission receive prompts and approved result previews. User identity
+fields and credit transactions require the respective user and credit read
+permissions. No schema change or role reset is required.
+
+Only non-deleted rows in `ai_task` are listed. Sites with independent queues
+must persist tasks through the shared service to appear here. No historical
+inputs are reconstructed. Image previews use five-minute signed reads from
+the configured R2 bucket under the upload prefix and `moderated-ai/<task>/<image>`.
+Check that your private writer uses that location. Other storage layouts need
+a matching private read adapter. Never substitute a public URL.
+
 ## 2026-12-10 · Configurable admin panel entrance
 
 Set `ADMIN_PANEL_PATH` in `.env.development` for local development, in the

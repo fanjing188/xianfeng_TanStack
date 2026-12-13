@@ -11,6 +11,7 @@ import {
   FolderOpen,
   Home,
   LayoutDashboard,
+  ListChecks,
   Settings,
   Shield,
 } from 'lucide-react';
@@ -73,6 +74,12 @@ function AdminLayout() {
         { href: '/admin/roles', label: m['admin.nav.roles']() },
         { href: '/admin/permissions', label: m['admin.nav.permissions']() },
       ],
+    },
+    {
+      href: '/admin/ai-tasks',
+      label: m['admin.tasks.title'](),
+      icon: ListChecks,
+      group,
     },
     {
       href: '/admin/payments',
