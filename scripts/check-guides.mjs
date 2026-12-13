@@ -6,10 +6,6 @@ const read = (file) => readFileSync(file, 'utf8');
 const scripts = JSON.parse(read('package.json')).scripts;
 const rules = read('AGENTS.md');
 const navigation = read('docs/README.md');
-assert(
-  rules.trim().split('\n').length <= 60 && rules.length <= 3000,
-  'Move detailed rules into the relevant guide'
-);
 const files = ['AGENTS.md', 'CLAUDE.md', 'README.md', 'UPGRADING.md'];
 for (const dir of ['docs', '.claude/skills']) {
   for (const name of readdirSync(dir, { recursive: true })) {
@@ -17,13 +13,14 @@ for (const dir of ['docs', '.claude/skills']) {
   }
 }
 assert(read('CLAUDE.md').includes('@AGENTS.md'), 'Missing AGENTS.md import');
-for (const target of [
-  'docs/README.md',
-  'docs/PROGRESS.md',
-  'docs/task-system.md',
-  'UPGRADING.md',
+for (const section of [
+  '### Shared task lifecycle',
+  '### Atomic writes',
+  '## Security & Integrity Rules',
+  '## Critical Rules',
+  '## Database Schema',
 ])
-  assert(rules.includes('](' + target + ')'), 'Missing entry: ' + target);
+  assert(rules.includes(section), 'Missing core rules: ' + section);
 
 let links = 0;
 let skills = 0;

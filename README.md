@@ -1,6 +1,6 @@
 # xianfeng_TanStack
 
-面向 Agent 快速开发和持续迭代的 SaaS 模板。让 Agent 先读 [AGENTS.md](AGENTS.md)，再按[开发导航](docs/README.md)选择仓库内的流程。无需全局 Skill。已有项目请先看[升级说明](UPGRADING.md)。
+面向 Agent 快速开发和持续迭代的 SaaS 模板。让 Agent 完整阅读 [AGENTS.md](AGENTS.md)，再按[开发导航](docs/README.md)补充专题流程。无需全局 Skill。已有项目请先看[升级说明](UPGRADING.md)。
 
 A TanStack Start SaaS template for agent-driven development. Pre-wired business logic (payments, credits, subscriptions,
 auth, RBAC, i18n, CMS) with minimal UI — you build your product pages on top.

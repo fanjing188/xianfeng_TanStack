@@ -46,6 +46,18 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-14 · MySQL invitation tables and local checks
+
+For MySQL sites compare the working schema with `schema.mysql.ts` for
+`inviteCode` and `userInvite`. Preserve existing invitation data and custom
+tables. Port missing definitions, inspect generated SQL for foreign keys and
+unique constraints, and obtain migration approval before applying it.
+SQLite and PostgreSQL already include both tables.
+
+Keep `paraglide.config.ts` with `vite.config.ts`. Install dependencies with
+the repository's prepare step enabled for local hooks. See the
+[verification guide](docs/README.md) for staged checks and manual fallback.
+
 ## 2026-12-13 · Shared task center
 
 Read the [integration guide](docs/task-system.md) before enabling new writers.

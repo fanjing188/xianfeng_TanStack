@@ -1,1 +1,4 @@
-npx lint-staged
+set -eu
+pnpm exec lint-staged
+python3 .claude/skills/security-scan/scripts/scan_staged.py
+pnpm check:staged
