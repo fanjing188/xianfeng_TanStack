@@ -21,7 +21,8 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 
-import { appEnv, choosePort } from './site-local-dev.mjs';
+import { createSiteDesign } from './site-design.mjs';
+import { appEnv, choosePort, localPreview } from './site-local-dev.mjs';
 import { copyWorkingTree } from './working-copy.mjs';
 
 const readSite = () =>
@@ -34,20 +35,38 @@ async function runProfile(browser, profile, output) {
   let child;
   try {
     copyWorkingTree(cwd);
-    mkdirSync(join(cwd, 'node_modules'));
-    for (const entry of readdirSync('node_modules')) {
-      if (entry.startsWith('.') && entry !== '.bin') continue;
-      symlinkSync(
-        resolve('node_modules', entry),
-        join(cwd, 'node_modules', entry),
-        'junction'
+    const preview =
+      profile.name === 'light' ||
+      (profile.name === 'current' && readSite().preset !== 'legacy');
+    if (preview) {
+      execFileSync(
+        'pnpm',
+        ['install', '--offline', '--frozen-lockfile', '--ignore-scripts'],
+        { cwd, env: appEnv(), stdio: ['ignore', log, log] }
       );
+    } else {
+      mkdirSync(join(cwd, 'node_modules'));
+      for (const entry of readdirSync('node_modules')) {
+        if (entry.startsWith('.') && entry !== '.bin') continue;
+        symlinkSync(
+          resolve('node_modules', entry),
+          join(cwd, 'node_modules', entry),
+          'junction'
+        );
+      }
     }
     copyFileSync(
       join(cwd, 'src/config/db/schema.sqlite.ts'),
       join(cwd, 'src/config/db/schema.ts')
     );
+    let palette;
     if (profile.fixture) {
+      const design = createSiteDesign(profile.name, profile.examples);
+      for (const [file, content] of Object.entries(design))
+        writeFileSync(join(cwd, file), content);
+      palette = [
+        ...design['src/product/design.css'].matchAll(/--primary:\s*([^;]+);/g),
+      ].map((match) => match[1]);
       for (const id of profile.examples)
         cpSync(join(cwd, 'examples', id, 'src'), join(cwd, 'src'), {
           recursive: true,
@@ -121,6 +140,10 @@ async function runProfile(browser, profile, output) {
       const response = await fetch(origin + path);
       assert.equal(response.status, 200, path);
       const body = await response.text();
+      assert(
+        !body.includes('/dev/design'),
+        path + ' lists development preview'
+      );
       for (const tool of profile.registered ?? []) {
         const urls =
           path === '/sitemap.xml'
@@ -161,8 +184,18 @@ async function runProfile(browser, profile, output) {
           path
         );
       }
-    for (const width of [1440, 375]) {
+    for (const path of ['/dev/design', '/zh/dev/design']) {
+      assert.equal(
+        (await fetch(origin + path, { redirect: 'manual' })).status,
+        404,
+        path
+      );
+    }
+    for (const width of [1440, 768, 375]) {
+      const dark = width === 768;
       const context = await browser.newContext({
+        colorScheme: dark ? 'dark' : 'light',
+        reducedMotion: width === 375 ? 'reduce' : 'no-preference',
         viewport: { width, height: width === 375 ? 812 : 960 },
       });
       const page = await context.newPage();
@@ -181,6 +214,49 @@ async function runProfile(browser, profile, output) {
           waitUntil: 'networkidle',
         });
         assert.equal(response?.status(), 200, path);
+        if (profile.fixture || readSite().preset !== 'legacy') {
+          const invalid = await page.evaluate(() => {
+            const style = getComputedStyle(document.documentElement);
+            return [
+              'primary',
+              'primary-foreground',
+              'background',
+              'foreground',
+              'ring',
+              'radius',
+            ].filter(
+              (name) =>
+                !CSS.supports(
+                  name === 'radius' ? 'border-radius' : 'color',
+                  style.getPropertyValue('--' + name).trim()
+                )
+            );
+          });
+          assert.deepEqual(
+            invalid,
+            [],
+            'Invalid design values at ' + path + ' ' + invalid.join(', ')
+          );
+        }
+        if (palette) {
+          assert(
+            await page.evaluate(
+              ({ color, dark }) => {
+                const root = document.documentElement;
+                const probe = document.createElement('div');
+                document.body.append(probe);
+                probe.style.color = color;
+                const expected = getComputedStyle(probe).color;
+                probe.style.color = 'var(--primary)';
+                const matches = getComputedStyle(probe).color === expected;
+                probe.remove();
+                return matches && root.classList.contains('dark') === dark;
+              },
+              { color: palette[Number(dark)], dark }
+            ),
+            'Product palette mismatch ' + path + ' ' + width
+          );
+        }
         assert(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth + 1
@@ -296,9 +372,47 @@ async function runProfile(browser, profile, output) {
         await context.close();
       }
     }
+    if (profile.fixture) {
+      const page = await browser.newPage();
+      try {
+        await page.route('**/*', (route) =>
+          new URL(route.request().url()).origin === origin
+            ? route.continue()
+            : route.abort()
+        );
+        const response = await page.goto(origin + '/privacy-policy');
+        assert.equal(response?.status(), 200);
+        await expect(page.locator('link[data-product-design]')).toHaveCount(0);
+      } finally {
+        await page.close();
+      }
+    }
     if (!profile.database)
       assert(!existsSync(dbPath), 'Unexpected SQLite fallback');
-    console.log('Verified', profile.name, '1440px and 375px');
+    if (preview) {
+      const stopped = once(child, 'exit');
+      child.kill();
+      await stopped;
+      child = spawn(
+        process.execPath,
+        [
+          'node_modules/vite/bin/vite.js',
+          'dev',
+          '--host',
+          '127.0.0.1',
+          '--port',
+          String(port),
+          '--strictPort',
+        ],
+        {
+          cwd,
+          env: { ...env, NODE_ENV: 'development' },
+          stdio: ['ignore', log, log],
+        }
+      );
+      await verifyDesignPreview(browser, origin, output, child);
+    }
+    console.log('Verified', profile.name, '1440px, 768px and 375px');
   } finally {
     if (child && child.exitCode === null) {
       const stopped = once(child, 'exit');
@@ -429,5 +543,71 @@ async function verifyAi(page, context, origin, dbPath) {
     assert.equal(await balance(), initial - 1);
   } finally {
     db.close();
+  }
+}
+
+async function verifyDesignPreview(browser, origin, output, child) {
+  const url = origin + '/dev/design';
+  for (let i = 0; i < 150; i++) {
+    if (child.exitCode !== null) throw new Error('Preview stopped early');
+    if (await localPreview({ pid: child.pid, url: origin })) break;
+    await delay(200);
+  }
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).origin === origin
+      ? route.continue()
+      : route.abort()
+  );
+  try {
+    const response = await page.goto(url, {
+      waitUntil: 'domcontentloaded',
+      timeout: 60000,
+    });
+    assert.equal(response?.status(), 200, 'Design preview');
+    await expect(page.getByTestId('design-preview')).toBeVisible({
+      timeout: 45000,
+    });
+    await expect(page.locator('meta[name=robots]')).toHaveAttribute(
+      'content',
+      /noindex/
+    );
+    for (const [width, layout] of [
+      [1440, 'split'],
+      [768, 'single'],
+      [375, 'upload'],
+    ]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.locator('[data-preview-layout="' + layout + '"]').click();
+      await expect(
+        page.locator('[data-layout="' + layout + '"]')
+      ).toBeVisible();
+      for (const [state, selector] of [
+        ['processing', '[role=status]'],
+        ['success', '[role=status]'],
+        ['error', '[role=alert]'],
+        ['empty', '[data-testid=tool-status]'],
+      ]) {
+        await page.locator('[data-preview-state="' + state + '"]').click();
+        await expect(
+          page.locator('[data-slot=tool-results] ' + selector)
+        ).toBeVisible();
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1
+          ),
+          'Preview overflow ' + layout
+        );
+      }
+      await page.screenshot({
+        path: join(output, 'preview-' + width + '.png'),
+        fullPage: true,
+      });
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
   }
 }

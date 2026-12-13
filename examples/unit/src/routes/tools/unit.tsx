@@ -4,10 +4,14 @@ import { toolHead } from '@/product/head';
 
 import { useCurrentLocale } from '@/core/i18n/navigation';
 import {
+  EmptyState,
+  ErrorState,
+  ParameterPanel,
+  ResultPanel,
   ToolField,
   ToolFrame,
-  ToolNotice,
-} from '@/components/tools/tool-frame';
+  ToolWorkspace,
+} from '@/components/tools';
 import { Input } from '@/components/ui/input';
 
 const groups = [
@@ -63,88 +67,97 @@ export function ToolPage() {
           : 'Convert between common units of length and mass.'
       }
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <ToolField htmlFor="tool-unit-group" label={zh ? '类别' : 'Category'}>
-          <select
-            id="tool-unit-group"
-            className={selectClass}
-            data-testid="tool-category"
-            value={groupIndex}
-            onChange={(event) => {
-              setGroupIndex(Number(event.target.value));
-              setFromIndex(0);
-              setToIndex(1);
-            }}
-          >
-            {groups.map(({ label }, index) => (
-              <option key={label[0]} value={index}>
-                {label[language]}
-              </option>
-            ))}
-          </select>
-        </ToolField>
-        <ToolField htmlFor="tool-unit-input" label={zh ? '数值' : 'Value'}>
-          <Input
-            id="tool-unit-input"
-            data-testid="tool-input"
-            inputMode="decimal"
-            maxLength={32}
-            className="h-9"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-          />
-        </ToolField>
-        <ToolField htmlFor="tool-unit-from" label={zh ? '原单位' : 'From'}>
-          <select
-            id="tool-unit-from"
-            className={selectClass}
-            data-testid="tool-from"
-            value={fromIndex}
-            onChange={(event) => setFromIndex(Number(event.target.value))}
-          >
-            {units.map(({ symbol, label }, index) => (
-              <option key={symbol} value={index}>
-                {label[language]} ({symbol})
-              </option>
-            ))}
-          </select>
-        </ToolField>
-        <ToolField htmlFor="tool-unit-to" label={zh ? '目标单位' : 'To'}>
-          <select
-            id="tool-unit-to"
-            className={selectClass}
-            data-testid="tool-to"
-            value={toIndex}
-            onChange={(event) => setToIndex(Number(event.target.value))}
-          >
-            {units.map(({ symbol, label }, index) => (
-              <option key={symbol} value={index}>
-                {label[language]} ({symbol})
-              </option>
-            ))}
-          </select>
-        </ToolField>
-      </div>
-      {Number.isFinite(result) ? (
-        <output
-          data-testid="tool-result"
-          htmlFor="tool-unit-input tool-unit-from tool-unit-to"
-          aria-live="polite"
-          className="bg-muted block rounded-lg border px-4 py-3 text-2xl font-semibold break-words tabular-nums"
-        >
-          {formatted.format(result)} {target.symbol}
-        </output>
-      ) : (
-        <ToolNotice error={Boolean(input.trim())}>
-          {input.trim()
-            ? zh
-              ? '请输入有效的数字。'
-              : 'Enter a valid number.'
-            : zh
-              ? '输入数值以查看结果。'
-              : 'Enter a value to see the result.'}
-        </ToolNotice>
-      )}
+      <ToolWorkspace layout="single">
+        <ParameterPanel>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ToolField
+              htmlFor="tool-unit-group"
+              label={zh ? '类别' : 'Category'}
+            >
+              <select
+                id="tool-unit-group"
+                className={selectClass}
+                data-testid="tool-category"
+                value={groupIndex}
+                onChange={(event) => {
+                  setGroupIndex(Number(event.target.value));
+                  setFromIndex(0);
+                  setToIndex(1);
+                }}
+              >
+                {groups.map(({ label }, index) => (
+                  <option key={label[0]} value={index}>
+                    {label[language]}
+                  </option>
+                ))}
+              </select>
+            </ToolField>
+            <ToolField htmlFor="tool-unit-input" label={zh ? '数值' : 'Value'}>
+              <Input
+                id="tool-unit-input"
+                data-testid="tool-input"
+                inputMode="decimal"
+                maxLength={32}
+                className="h-9"
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+              />
+            </ToolField>
+            <ToolField htmlFor="tool-unit-from" label={zh ? '原单位' : 'From'}>
+              <select
+                id="tool-unit-from"
+                className={selectClass}
+                data-testid="tool-from"
+                value={fromIndex}
+                onChange={(event) => setFromIndex(Number(event.target.value))}
+              >
+                {units.map(({ symbol, label }, index) => (
+                  <option key={symbol} value={index}>
+                    {label[language]} ({symbol})
+                  </option>
+                ))}
+              </select>
+            </ToolField>
+            <ToolField htmlFor="tool-unit-to" label={zh ? '目标单位' : 'To'}>
+              <select
+                id="tool-unit-to"
+                className={selectClass}
+                data-testid="tool-to"
+                value={toIndex}
+                onChange={(event) => setToIndex(Number(event.target.value))}
+              >
+                {units.map(({ symbol, label }, index) => (
+                  <option key={symbol} value={index}>
+                    {label[language]} ({symbol})
+                  </option>
+                ))}
+              </select>
+            </ToolField>
+          </div>
+        </ParameterPanel>
+        <ResultPanel title={zh ? '换算结果' : 'Conversion result'}>
+          {Number.isFinite(result) ? (
+            <output
+              data-testid="tool-result"
+              htmlFor="tool-unit-input tool-unit-from tool-unit-to"
+              aria-live="polite"
+              className="bg-muted/40 block rounded-lg border px-4 py-3 text-2xl font-semibold break-words tabular-nums"
+            >
+              {formatted.format(result)} {target.symbol}
+            </output>
+          ) : input.trim() ? (
+            <ErrorState>
+              {zh ? '请输入有效的数字。' : 'Enter a valid number.'}
+            </ErrorState>
+          ) : (
+            <EmptyState
+              title={
+                zh ? '输入数值以查看结果' : 'Enter a value to see the result'
+              }
+            />
+          )}
+        </ResultPanel>
+      </ToolWorkspace>
     </ToolFrame>
   );
 }

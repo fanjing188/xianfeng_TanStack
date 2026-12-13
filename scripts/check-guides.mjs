@@ -6,7 +6,7 @@ const read = (file) => readFileSync(file, 'utf8');
 const scripts = JSON.parse(read('package.json')).scripts;
 const rules = read('AGENTS.md');
 const navigation = read('docs/README.md');
-const commands = '(?:check|test|site|verify|template):[\\w:-]+';
+const commands = '(?:check|test|site|verify|template|design):[\\w:-]+';
 const inlineCommand = new RegExp(
   '`pnpm (?:run )?(' + commands + ')(?=`| )',
   'g'

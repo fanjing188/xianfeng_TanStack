@@ -28,7 +28,12 @@ function fixture(t: TestContext) {
   mkdirSync(join(source, 'scripts'), { recursive: true });
   mkdirSync(bin);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const file of ['site.mjs', 'site-create.mjs', 'site-local-dev.mjs']) {
+  for (const file of [
+    'site.mjs',
+    'site-create.mjs',
+    'site-design.mjs',
+    'site-local-dev.mjs',
+  ]) {
     copyFileSync(join('scripts', file), join(source, 'scripts', file));
   }
   writeFileSync(
@@ -41,6 +46,8 @@ function fixture(t: TestContext) {
   );
   mkdirSync(join(source, 'src/product'), { recursive: true });
   writeFileSync(join(source, 'src/product/site.json'), '{"preset":"legacy"}\n');
+  writeFileSync(join(source, 'DESIGN.md'), '# Template design');
+  writeFileSync(join(source, 'src/product/design.css'), ':root {}');
   for (const id of ['ai', 'compress', 'text', 'unit']) {
     const path = join(source, 'examples', id, 'src/routes/tools', id + '.tsx');
     mkdirSync(dirname(path), { recursive: true });
@@ -206,7 +213,10 @@ test('creates independent site with Git baseline and private SaaS files', (t) =>
     brief,
     '--no-start',
   ];
-  const report = f.success(...args);
+  const created = f.run(...args);
+  assert.equal(created.status, 0, created.stderr || created.error?.message);
+  assert.doesNotMatch(created.stdout + created.stderr, /private test brief/);
+  const report = JSON.parse(created.stdout);
   assert.equal(report.preview, null);
   assert.equal(report.templateCommit, f.head);
   assert.equal(f.git(target, 'rev-parse', 'HEAD^'), f.head);
@@ -224,6 +234,14 @@ test('creates independent site with Git baseline and private SaaS files', (t) =>
     /^disabled:/
   );
   assert.equal(f.git(target, 'status', '--porcelain'), '');
+  assert.doesNotMatch(f.git(target, 'show', 'HEAD'), /private test brief/);
+  const design = f.git(target, 'show', 'HEAD:DESIGN.md');
+  const designCss = f.git(target, 'show', 'HEAD:src/product/design.css');
+  assert.match(design, /^# my-tools 设计规范$/m);
+  assert.match(design, /图片压缩、文本统计、AI 图片生成、单位换算/);
+  assert.match(designCss, /--primary: #4338ca;/);
+  assertDesignContract(design, designCss);
+
   assert.equal(
     readFileSync(join(target, '.git/PRODUCT-BRIEF.md'), 'utf8'),
     'private test brief'
@@ -258,6 +276,83 @@ test('creates independent site with Git baseline and private SaaS files', (t) =>
   assert.equal(f.run(...args).status, 1);
 });
 
+function assertDesignContract(design: string, css: string) {
+  for (const heading of ['品牌', '布局', '交互', '约束']) {
+    assert.match(design, new RegExp(String.raw`^## ${heading}\n\n[^\s#]`, 'm'));
+  }
+  assert.match(css, /^@layer base \{/);
+  for (const selector of [':root', '.dark']) {
+    const block = css
+      .split(`${selector}:not([data-theme]) {`)[1]
+      ?.split('}')[0];
+    assert.ok(block, selector);
+    assert.deepEqual(
+      [...block.matchAll(/--([a-z-]+):\s*[^;]+;/g)]
+        .map((match) => match[1])
+        .sort(),
+      [
+        'background',
+        'foreground',
+        'primary',
+        'primary-foreground',
+        'radius',
+        'ring',
+      ]
+    );
+  }
+}
+
+test('text and unit sites commit distinguishable designs without changing the template', (t) => {
+  const f = fixture(t);
+  const primaries = [];
+  for (const example of ['text', 'unit']) {
+    const target = join(f.root, example);
+    const name = `${example}-helper`;
+    f.success(
+      'create',
+      '--name',
+      name,
+      '--dir',
+      target,
+      '--example',
+      example,
+      '--no-start'
+    );
+    const design = f.git(target, 'show', 'HEAD:DESIGN.md');
+    const css = f.git(target, 'show', 'HEAD:src/product/design.css');
+    assert.match(design, new RegExp(`^# ${name} 设计规范`, 'm'));
+    assertDesignContract(design, css);
+    primaries.push(css.match(/--primary: ([^;]*);/)?.[1]);
+  }
+  assert.deepEqual(primaries, ['#92400e', '#115e59']);
+  assert.equal(f.git(f.source, 'status', '--porcelain'), '');
+});
+
+test('template design tokens preserve the original palette in both modes', (t) => {
+  const site = JSON.parse(readFileSync('src/product/site.json', 'utf8'));
+  if (site.preset !== 'legacy' || !existsSync('src/product/design.css'))
+    return t.skip('Product sites own their palette');
+  const globals = readFileSync('src/styles/globals.css', 'utf8');
+  const css = readFileSync('src/product/design.css', 'utf8');
+  assertDesignContract(readFileSync('DESIGN.md', 'utf8'), css);
+  const base = globals.slice(globals.indexOf('@layer base'));
+  const legacyLight = base.split(':root {')[1].split('}')[0];
+  for (const selector of [':root', '.dark']) {
+    const tokenBlock = css
+      .split(`${selector}:not([data-theme]) {`)[1]
+      .split('}')[0];
+    const legacyBlock = base.split(`${selector} {`)[1].split('}')[0];
+    for (const [, token, value] of tokenBlock.matchAll(
+      /--([a-z-]+):\s*([^;]+);/g
+    )) {
+      const effective = [legacyBlock, legacyLight]
+        .map((block) => block.split(`--${token}: `)[1]?.split(';')[0])
+        .find((tokenValue) => tokenValue !== undefined);
+      assert.equal(effective, value);
+    }
+  }
+});
+
 test('failure resumes after completed checkout and preserves local edits', (t) => {
   const f = fixture(t);
   const target = join(f.root, 'resumable');
@@ -278,6 +373,12 @@ test('failure resumes after completed checkout and preserves local edits', (t) =
   const env = join(target, '.env.development');
   const local = readFileSync(env, 'utf8') + 'VITE_APP_DESCRIPTION=local\n';
   writeFileSync(env, local);
+  const design = join(target, 'DESIGN.md');
+  const css = join(target, 'src/product/design.css');
+  const customDesign = readFileSync(design, 'utf8') + '\n编辑保留。\n';
+  const customCss = readFileSync(css, 'utf8').replace('#92400e', '#652d0d');
+  writeFileSync(design, customDesign);
+  writeFileSync(css, customCss);
   assert.doesNotMatch(
     local,
     /^(DATABASE_URL|AUTH_SECRET|CONFIG_ENCRYPTION_KEY)=/m
@@ -303,7 +404,28 @@ test('failure resumes after completed checkout and preserves local edits', (t) =
     'dependencies',
   ]);
   assert.equal(readFileSync(env, 'utf8'), local);
+  assert.equal(readFileSync(design, 'utf8'), customDesign);
+  assert.equal(readFileSync(css, 'utf8'), customCss);
   assert.equal(f.git(target, 'rev-parse', 'HEAD'), head);
+});
+
+test('incomplete product step refuses to overwrite a customized design', (t) => {
+  const f = fixture(t);
+  const target = join(f.root, 'interrupted');
+  f.success('create', '--name', 'interrupted', '--dir', target, '--no-start');
+  f.git(target, 'reset', '--soft', 'HEAD^');
+  const checkpoint = join(target, '.git/site-create.json');
+  const state = JSON.parse(readFileSync(checkpoint, 'utf8'));
+  state.completed = ['checkout'];
+  writeFileSync(checkpoint, JSON.stringify(state));
+  const design = join(target, 'DESIGN.md');
+  const custom = '# 自定义设计\n';
+  writeFileSync(design, custom);
+  const result = f.run('create', '--dir', target, '--resume', '--no-start');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /子站文件已被修改.*DESIGN.md/);
+  assert.equal(readFileSync(design, 'utf8'), custom);
+  assert.equal(f.git(target, 'rev-parse', 'HEAD'), f.head);
 });
 
 test('refuses existing, nested, and symlink destinations', (t) => {

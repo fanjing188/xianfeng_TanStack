@@ -10,10 +10,15 @@ import { useSession } from '@/core/auth/client';
 import { Link, useCurrentLocale } from '@/core/i18n/navigation';
 import { ApiError, apiGet, apiPost } from '@/lib/api-client';
 import {
+  EmptyState,
+  ErrorState,
+  ParameterPanel,
+  ProcessingState,
+  ResultPanel,
   ToolField,
   ToolFrame,
-  ToolNotice,
-} from '@/components/tools/tool-frame';
+  ToolWorkspace,
+} from '@/components/tools';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -91,121 +96,170 @@ export function ToolPage() {
           : 'Try task submission and credit settlement. Success returns a sample image for one credit. Simulated failure returns the credit.'
       }
     >
-      {sessionLoading ? (
-        <ToolNotice>
-          {zh ? '正在检查登录状态…' : 'Checking your session…'}
-        </ToolNotice>
-      ) : !userId ? (
-        <Link
-          href="/sign-in?callbackUrl=%2Ftools%2Fai"
-          data-testid="tool-sign-in"
-          className={buttonVariants()}
-        >
-          {zh ? '登录后体验' : 'Sign in to try'}
-        </Link>
+      {sessionLoading || !userId ? (
+        <ToolWorkspace>
+          <ParameterPanel>
+            {sessionLoading ? (
+              <ProcessingState
+                title={zh ? '正在检查登录状态…' : 'Checking your session…'}
+              />
+            ) : (
+              <EmptyState
+                title={
+                  zh ? '登录后提交生成任务' : 'Sign in to submit an image task'
+                }
+                action={
+                  <Link
+                    href="/sign-in?callbackUrl=%2Ftools%2Fai"
+                    data-testid="tool-sign-in"
+                    className={buttonVariants({ className: 'min-h-10' })}
+                  >
+                    {zh ? '登录后体验' : 'Sign in to try'}
+                  </Link>
+                }
+              />
+            )}
+          </ParameterPanel>
+        </ToolWorkspace>
       ) : (
-        <>
-          <form
-            className="space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void form.handleSubmit();
-            }}
-          >
-            <form.Field name="prompt">
-              {(field) => (
-                <ToolField
-                  htmlFor="tool-ai-prompt"
-                  label={zh ? '提示词' : 'Prompt'}
-                >
-                  <Textarea
-                    id="tool-ai-prompt"
-                    data-testid="tool-input"
-                    value={field.state.value}
-                    onChange={(event) => field.handleChange(event.target.value)}
-                    onBlur={field.handleBlur}
-                    maxLength={500}
-                    disabled={busy}
-                    aria-invalid={field.state.meta.errors.length > 0}
-                    required
-                  />
-                  {field.state.meta.errors.length > 0 && (
-                    <ToolNotice error>
-                      {notices.invalid_input[zh ? 1 : 0]}
-                    </ToolNotice>
-                  )}
-                </ToolField>
+        <ToolWorkspace
+          layout="split"
+          result={
+            <ResultPanel title={zh ? '生成结果' : 'Image result'} busy={busy}>
+              {busy && (
+                <ProcessingState
+                  title={zh ? '正在处理任务…' : 'Processing the task…'}
+                />
               )}
-            </form.Field>
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  data-testid="tool-simulate-failure"
-                  checked={outcome === 'failure'}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setOutcome(event.target.checked ? 'failure' : 'success')
+              {!busy && !error && !failure && !image && (
+                <EmptyState
+                  title={
+                    zh
+                      ? '提交后查看生成结果'
+                      : 'Submit a task to see the result'
                   }
                 />
-                {zh ? '模拟生成失败' : 'Simulate a failure'}
-              </label>
-              <Button type="submit" data-testid="tool-submit" disabled={busy}>
-                {busy
-                  ? zh
-                    ? '处理中…'
-                    : 'Working…'
-                  : zh
-                    ? '提交生成任务'
-                    : 'Submit image task'}
-              </Button>
-            </div>
-          </form>
-          {busy && (
-            <ToolNotice>
-              {zh ? '正在处理任务…' : 'Processing the task…'}
-            </ToolNotice>
-          )}
-          {error && (
-            <ToolNotice error>
-              {notice?.[zh ? 1 : 0] ??
-                (zh
-                  ? '无法读取任务结果，请稍后重试。'
-                  : 'Unable to retrieve the task result. Try again shortly.')}
-            </ToolNotice>
-          )}
-          {taskId && (
-            <p
-              className="text-muted-foreground text-sm break-all"
-              data-testid="tool-task-id"
+              )}
+              {error && (
+                <ErrorState
+                  retry={
+                    result.isError && !submit.isError && taskId
+                      ? {
+                          label: zh ? '重试读取' : 'Retry lookup',
+                          onClick: () => {
+                            void result.refetch();
+                          },
+                        }
+                      : undefined
+                  }
+                >
+                  {notice?.[zh ? 1 : 0] ??
+                    (zh
+                      ? '无法读取任务结果，请稍后重试。'
+                      : 'Unable to retrieve the task result. Try again shortly.')}
+                </ErrorState>
+              )}
+              {taskId && (
+                <p
+                  className="text-muted-foreground text-sm break-all"
+                  data-testid="tool-task-id"
+                >
+                  {zh ? '任务编号' : 'Task ID'} {taskId}
+                </p>
+              )}
+              {failure && (
+                <ErrorState>
+                  {zh
+                    ? '模拟生成失败，已返还 1 积分。'
+                    : 'The simulated task failed. One credit was returned.'}
+                </ErrorState>
+              )}
+              {image && (
+                <figure data-testid="tool-result" className="space-y-2">
+                  <img
+                    src={image.url}
+                    alt={zh ? '模拟生成的山景' : 'Simulated mountain landscape'}
+                    width={384}
+                    height={240}
+                    className="h-auto w-full max-w-sm rounded-lg border"
+                  />
+                  <figcaption className="text-muted-foreground text-sm">
+                    {zh
+                      ? '已完成，消耗 1 积分。'
+                      : 'Completed. One credit was used.'}
+                  </figcaption>
+                </figure>
+              )}
+            </ResultPanel>
+          }
+        >
+          <ParameterPanel>
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void form.handleSubmit();
+              }}
             >
-              {zh ? '任务编号' : 'Task ID'} {taskId}
-            </p>
-          )}
-          {failure && (
-            <ToolNotice error>
-              {zh
-                ? '模拟生成失败，已返还 1 积分。'
-                : 'The simulated task failed. One credit was returned.'}
-            </ToolNotice>
-          )}
-          {image && (
-            <figure data-testid="tool-result" className="space-y-2">
-              <img
-                src={image.url}
-                alt={zh ? '模拟生成的山景' : 'Simulated mountain landscape'}
-                width={384}
-                height={240}
-                className="h-auto w-full max-w-sm rounded-lg border"
-              />
-              <figcaption className="text-muted-foreground text-sm">
-                {zh
-                  ? '已完成，消耗 1 积分。'
-                  : 'Completed. One credit was used.'}
-              </figcaption>
-            </figure>
-          )}
-        </>
+              <form.Field name="prompt">
+                {(field) => (
+                  <ToolField
+                    htmlFor="tool-ai-prompt"
+                    label={zh ? '提示词' : 'Prompt'}
+                  >
+                    <Textarea
+                      id="tool-ai-prompt"
+                      data-testid="tool-input"
+                      value={field.state.value}
+                      onChange={(event) =>
+                        field.handleChange(event.target.value)
+                      }
+                      onBlur={field.handleBlur}
+                      maxLength={500}
+                      disabled={busy}
+                      aria-invalid={field.state.meta.errors.length > 0}
+                      required
+                    />
+                    {field.state.meta.errors.length > 0 && (
+                      <ErrorState>
+                        {notices.invalid_input[zh ? 1 : 0]}
+                      </ErrorState>
+                    )}
+                  </ToolField>
+                )}
+              </form.Field>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex min-h-10 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="accent-primary size-4"
+                    data-testid="tool-simulate-failure"
+                    checked={outcome === 'failure'}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setOutcome(event.target.checked ? 'failure' : 'success')
+                    }
+                  />
+                  {zh ? '模拟生成失败' : 'Simulate a failure'}
+                </label>
+                <Button
+                  type="submit"
+                  data-testid="tool-submit"
+                  className="min-h-10"
+                  disabled={busy}
+                >
+                  {busy
+                    ? zh
+                      ? '处理中…'
+                      : 'Working…'
+                    : zh
+                      ? '提交生成任务'
+                      : 'Submit image task'}
+                </Button>
+              </div>
+            </form>
+          </ParameterPanel>
+        </ToolWorkspace>
       )}
     </ToolFrame>
   );

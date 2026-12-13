@@ -27,6 +27,7 @@ import {
 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { createSiteDesign } from './site-design.mjs';
 import {
   appEnv,
   choosePort,
@@ -371,6 +372,11 @@ function populate(target, state) {
       })
     )
   );
+  const design = createSiteDesign(state.name, state.examples);
+  for (const [file, content] of Object.entries(design)) {
+    if (files.has(file)) throw new Error(`示例文件与设计文件相互覆盖: ${file}`);
+    files.set(file, Buffer.from(content));
+  }
   if (state.brief !== undefined && localFile(target, briefFile) === null) {
     saveFile(target, briefFile, state.brief, 0o600);
   }

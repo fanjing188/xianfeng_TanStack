@@ -6,6 +6,8 @@
 
 开发工具站时，先打开 [工具站 AI 开发入口](tool-development.md)，按产品能力找到现有实现、协作规则和验收路径。新站用 `pnpm site:create` 初始化，已有站点用 `pnpm site:info` 查看信息、用 `pnpm site:doctor` 检查本地准备情况。
 
+新站创建后，先按 [工具站设计系统 P0](design-system.md) 从产品需求、参考图或品牌要求定一版。首页和工具工作区沿用站点的 `DESIGN.md` 与 `src/product/design.css`，其他页面继续使用原有组件。
+
 ## 按目标选入口
 
 | 目标                         | 先读                                                                                                                                                | 交付重点                                                     |
@@ -15,7 +17,7 @@
 | 新增业务 API 或页面          | [new-module](../.claude/skills/new-module/SKILL.md)、[new-page](../.claude/skills/new-page/SKILL.md)                                                | 服务端鉴权与校验，双语页面，覆盖空态和失败态                 |
 | 提交后台任务、接收回调或轮询 | [new-task](../.claude/skills/new-task/SKILL.md) 和 [接入规范](task-system.md)                                                                       | 先确定受理与终态，复用已有 AI 流程，其他类型按需注册         |
 | 后台排查任务                 | [Agent 接口](admin-agent.md) 和 [shipany-admin](../.claude/skills/shipany-admin/SKILL.md)                                                           | 先发现授权操作，分开查正式任务、日志和未受理记录             |
-| 调整外观、内容               | [design-theme](../.claude/skills/design-theme/SKILL.md)、[new-static-page](../.claude/skills/new-static-page/SKILL.md)                              | 复用组件，按站点替换区块，检查桌面和手机                     |
+| 工具站设计、页面内容         | [design-theme](../.claude/skills/design-theme/SKILL.md)、[new-static-page](../.claude/skills/new-static-page/SKILL.md)                              | 先读 [P0 设计规范](design-system.md)，检查桌面和手机         |
 | 子站同步母模板               | [升级说明](../UPGRADING.md)                                                                                                                         | `pnpm template:status` 找基线，`pnpm template:diff` 预览差异 |
 | 上线前验收                   | [launch-audit](../.claude/skills/launch-audit/SKILL.md)、[容器构建](container-build.md)、[Cloudflare](../.claude/skills/deploy-cloudflare/SKILL.md) | 分开报告本地验证、构建、迁移和发布状态                       |
 
@@ -40,6 +42,7 @@
 
 先选与改动相关的检查。迭代时用 `pnpm verify:fast`，产品配置和入口用 `pnpm verify:product`，浏览器验收用 `pnpm verify:ui`，集成前用 `pnpm verify:full`。脚本以 [package.json](../package.json) 为准。以下专项用于按改动补足验证。
 
+- 工具站视觉改动用 `pnpm design:check` 核对设计文件，`pnpm design:preview` 在本地 `/dev/design` 查看组件，`pnpm design:verify` 运行专项验收。具体使用见 [设计系统](design-system.md)。
 - 规则、文档或 Skill 变更运行 `pnpm check:guides`。它检查入口、相对链接和命令，仍需复核示例和权限语义。
 - 任务运行 `pnpm check:tasks` 和 `pnpm test:tasks`。后台权限运行 `pnpm test:admin`，覆盖无权限、部分权限和允许访问三种情形。
 - AI 渠道运行 `pnpm test:ai`，审核运行 `pnpm test:moderation`。默认使用模拟适配器，真实付费调用需授权。

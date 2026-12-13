@@ -2,6 +2,23 @@
 
 This is a **headless SaaS engine** — pre-wired business logic (payments, credits, subscriptions, auth, RBAC) with minimal UI. Users build their product pages on top of it.
 
+## Tool-site design
+
+For a new tool site, `site:create` writes a starter `DESIGN.md` and
+`src/product/design.css` offline. The agent uses the product brief and user
+references to make the first product design and updates both files before
+implementing the homepage and tool workspace. Keep the original brief private
+at `.git/PRODUCT-BRIEF.md`. Treat `DESIGN.md` and the scoped CSS as the site's
+design contract. For follow-up work, read them first and preserve site
+customizations when upgrading the template. Assign a single owner for the
+shared design files and components before parallel page work, then freeze the
+shared decisions for the implementation pass.
+
+This design layer covers the new site's homepage and tool workspace. Login,
+payment, dashboard, admin and other pages use existing components and
+appearance settings. Follow the [P0 design guide](docs/design-system.md) for
+layout, component states, preview and verification.
+
 ## Tech Stack
 
 - **Framework:** TanStack Start (RC, Vite 8 + nitro, React 19, TypeScript strict). File-based routing under `src/routes/`. No React Server Components, no `"use client"` directives — all components are regular React; loaders and server functions handle server-side work.
@@ -25,6 +42,7 @@ This is a **headless SaaS engine** — pre-wired business logic (payments, credi
 - `pnpm db:migrate` — Run pending migrations
 - `pnpm db:studio` — Drizzle Studio GUI
 - `pnpm check:tasks` / `pnpm test:tasks` — check task integration and run task lifecycle tests
+- `pnpm design:check` / `pnpm design:preview` / `pnpm design:verify` — check, preview locally at `/dev/design` and verify tool-site design
 
 ### First-time setup
 
@@ -526,7 +544,7 @@ anything else:
 The site's look comes from code by default: the `:root`/`.dark` palette and
 fonts in `src/styles/globals.css`, `DEFAULT_APPEARANCE` (sidebar variant and
 collapse) and `DEFAULT_COLOR_MODE` (light/dark) in `src/config/appearance.ts`.
-Restyle a project there.
+Use these settings for shared site appearance. For scoped tool-site design, use `src/product/design.css` and consult the site's `DESIGN.md`.
 
 An admin can turn on **Settings → General → Appearance**
 (`appearance_enabled`, off by default). Then the presets in
@@ -559,14 +577,14 @@ read with `useAppearance()` from `@/hooks/use-appearance`.
 
 This repo ships with a default landing page (`blocks/header`, `hero`, `features`, `pricing`, `footer`) so a fresh clone has something to render. **That content is demo material — it's expected to be rewritten for any real project.**
 
-When starting a new project:
+For a new tool site, use the existing tool homepage and workspace layouts with the site design contract above. The following demo landing page guidance applies to projects starting from the legacy marketing homepage.
 
 1. **Keep** `src/components/*` and `src/components/ui/*` — they're the durable primitives (`PricingTable`, `SiteHeader`, `SiteFooter`, `AppSidebar`, shadcn UI). These are the chassis.
 2. **Rewrite** `src/blocks/*` — delete the demo blocks, write new ones that wire the user's real content and i18n into the primitives. Or compose fresh sections directly.
 3. **Rewrite** `src/routes/index.tsx` — it's ~17 lines of pure composition. Recompose from the new blocks.
 4. **Rewrite** the `landing.*` keys in `messages/en.json` and `messages/zh.json` — the translations that feed the blocks.
 
-The `/quick-start` and `/clone-website` skills automate this workflow.
+See [quick-start](.claude/skills/quick-start/SKILL.md) to start a new tool site and [design-theme](.claude/skills/design-theme/SKILL.md) for its first design.
 
 The split is not cosmetic — it's **what survives a rebrand**. Primitives survive; block content doesn't.
 
@@ -649,7 +667,7 @@ it when the task matches:
 
 | Skill               | When to use                                                                                                                         |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `quick-start`       | Build a complete SaaS project from a brief/reference URL                                                                            |
+| `quick-start`       | Create an independent tool site from a brief, reference image or brand requirements                                                 |
 | `clone-website`     | Clone/rebuild an existing website pixel-perfect                                                                                     |
 | `new-module`        | New backend service + API following the module pattern                                                                              |
 | `new-task`          | Register and integrate a tracked task using the shared lifecycle                                                                    |

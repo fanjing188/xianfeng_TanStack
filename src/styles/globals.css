@@ -387,3 +387,45 @@
     color: oklch(0.7 0.16 70);
   }
 }
+
+@layer base {
+  :root {
+    --tool-gap: clamp(1rem, 2vw, 1.5rem);
+    --tool-padding: clamp(1rem, 2.5vw, 1.75rem);
+    --tool-max-width: 72rem;
+    --tool-section: clamp(2rem, 5vw, 4rem);
+    --tool-title: clamp(1.875rem, 4vw, 2.5rem);
+    --tool-control: 2.75rem;
+    --tool-shadow: 0 4px 16px
+      color-mix(in oklab, var(--foreground) 6%, transparent);
+    --tool-duration: 160ms;
+    --success: oklch(0.45 0.11 160);
+    --warning: oklch(0.49 0.12 63);
+  }
+  .dark {
+    --success: oklch(0.82 0.14 160);
+    --warning: oklch(0.84 0.14 80);
+  }
+  [data-slot='tool-workspace']
+    :is(
+      input:not(
+        [type='checkbox'],
+        [type='range'],
+        [type='hidden'],
+        [type='file']
+      ),
+      select,
+      [data-slot='button']
+    ) {
+    min-height: var(--tool-control);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --tool-duration: 0ms;
+    }
+    [data-slot='tool-workspace'] * {
+      transition-duration: 0s !important;
+      animation: none !important;
+    }
+  }
+}

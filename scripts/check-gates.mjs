@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 
-import { gatePlan } from './gate-plan.mjs';
+import { gateCommands, gatePlan } from './gate-plan.mjs';
 import { copyWorkingTree } from './working-copy.mjs';
 
 const working = process.argv.includes('--working');
@@ -56,14 +56,7 @@ try {
   const suites = working ? process.argv.slice(3) : gatePlan(changes, all);
   if (suites.some((s) => !gatePlan([], true).includes(s)))
     throw new Error('Unknown suite');
-  const commands = [
-    'check:guides',
-    'check:tasks',
-    'check:contracts',
-    'test:gates',
-    'test:product',
-    ...suites.map((name) => 'test:' + name),
-  ];
+  const commands = gateCommands(suites);
   console.log(
     working ? 'Working tree checks:' : 'Index checks:',
     commands.join(' ')

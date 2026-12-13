@@ -56,6 +56,8 @@ import '@fontsource/libre-baskerville/700.css';
 import '@fontsource/libre-baskerville/400-italic.css';
 import '@/styles/globals.css';
 
+import designUrl from '@/product/design.css?url';
+
 // Analytics IDs live in the DB config (1h-cached service). Fetched via a
 // server function so drizzle/db code never reaches the client bundle.
 const getAnalyticsConfigs = createServerFn().handler(async () => {
@@ -228,14 +230,19 @@ function RootComponent() {
           <CookieConsent initial={analytics?.cookieConsent ?? null} />
         ) : null}
       </ThemeProvider>
-      {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
+      {import.meta.env.DEV && location.pathname !== '/dev/design' && (
+        <ReactQueryDevtools initialIsOpen={false} />
+      )}
     </QueryClientProvider>
   );
 }
 
 function RootDocument({ children }: { children: ReactNode }) {
   const { appearance, appearanceEnabled } = useAppearance();
-  useLocation({ select: (location) => location.pathname });
+  const path = useLocation({ select: (location) => location.pathname });
+  const productDesign =
+    (import.meta.env.DEV && path === '/dev/design') ||
+    (!capabilities.legacy && (path === '/' || path.startsWith('/tools/')));
   return (
     <html
       lang={getLocale()}
@@ -246,6 +253,9 @@ function RootDocument({ children }: { children: ReactNode }) {
     >
       <head>
         <HeadContent />
+        {productDesign && (
+          <link data-product-design="" rel="stylesheet" href={designUrl} />
+        )}
       </head>
       <body className="font-sans antialiased">
         {children}

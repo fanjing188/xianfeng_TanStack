@@ -20,7 +20,7 @@ export function ToolFrame({
   return (
     <main
       data-testid={`tool-${id}`}
-      className="mx-auto w-full max-w-3xl px-4 py-10 sm:px-6 sm:py-16"
+      className="mx-auto w-full max-w-[var(--tool-max-width,72rem)] px-4 py-[var(--tool-section)] sm:px-6"
     >
       {related.length > 0 && (
         <Link
@@ -30,15 +30,15 @@ export function ToolFrame({
           {locale === 'zh' ? '← 所有工具' : '← All tools'}
         </Link>
       )}
-      <header className="mb-7 space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
+      <header className="mb-[var(--tool-gap,1.5rem)] space-y-2">
+        <h1 className="text-[length:var(--tool-title)] leading-tight font-semibold tracking-tight break-words">
           {title}
         </h1>
         <p className="text-muted-foreground max-w-prose text-sm leading-relaxed sm:text-base">
           {description}
         </p>
       </header>
-      <section className="bg-card text-card-foreground min-w-0 space-y-5 rounded-xl border p-4 sm:p-6">
+      <section className="min-w-0 space-y-[var(--tool-gap,1rem)]">
         {children}
       </section>
       {related.length > 0 && (
@@ -115,7 +115,7 @@ export function ToolStats({
       className="grid grid-cols-2 gap-3"
     >
       {items.map(({ label, value }) => (
-        <div key={label} className="min-w-0 rounded-lg border p-3">
+        <div key={label} className="bg-muted/40 min-w-0 rounded-lg border p-3">
           <dt className="text-muted-foreground text-sm">{label}</dt>
           <dd className="mt-1 text-xl font-semibold break-words tabular-nums">
             {value}

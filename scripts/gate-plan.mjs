@@ -33,3 +33,15 @@ export function gatePlan(changes, all = false) {
   }
   return all ? [...new Set(rules.flatMap(([, tests]) => tests))] : [...suites];
 }
+
+export function gateCommands(suites) {
+  return [
+    'check:guides',
+    'check:tasks',
+    'check:contracts',
+    'design:check',
+    'test:gates',
+    'test:product',
+    ...new Set(suites.map((name) => 'test:' + name)),
+  ];
+}
