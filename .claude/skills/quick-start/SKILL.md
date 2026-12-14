@@ -19,7 +19,7 @@ user-invocable: true
    进入子站，保留 upstream 基线，产品自己的远程使用 origin。传入的简报保存在子站私有的 `.git/PRODUCT-BRIEF.md`，文档链接由 Agent 按授权读取。按[配置引导](../../../docs/configuration-guide.md)列服务表，按[SEO 规划](../../../docs/seo-planning.md)安排公开页面。
 
 3. 读生成的设计文件，按[设计系统](../../../docs/design-system.md)定稿，接入正式工具、双语页面与真实用户流程。缺少凭证时可先隔离模拟。
-4. 复用服务表引导站长补齐配置并授权联调。涉及生成时查[AI 专项](../../../docs/ai-product.md)，记录真实审核及费用证据。
+4. 复用服务表，按[自主配置](../../../docs/agent-configuration.md)和[服务商手册](../../../docs/provider-setup.md)查找资源，通过已授权接口或浏览器自行配置、验证及排错。需要本人操作时定位页面，记录进度并在接管后续办。涉及生成时查[AI 专项](../../../docs/ai-product.md)，记录真实审核及费用证据。
 5. 按[验证导航](../../../docs/README.md#最短验证路径)补查，交付[统一报告](../launch-audit/SKILL.md)，标明预览地址、站长事项与上线判断。
 
 ## 既有营销站与可选模块

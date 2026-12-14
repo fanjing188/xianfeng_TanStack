@@ -7,6 +7,8 @@ auth, RBAC, i18n, CMS) with minimal UI — you build your product pages on top.
 
 ## Quick Start
 
+需要配置服务时，可直接交代“为当前项目检查并完成必要配置，使用已授权的管理接口和浏览器，只在需要我验证身份、决定方案或补充授权时联系我”。Agent 按[自主配置流程](docs/agent-configuration.md)执行，浏览器操作取决于当前环境可用的工具和权限。
+
 - **创建新站**。提供名称与已有需求，按[五阶段流程](docs/tool-development.md)选择最小预设。在母模板运行 `pnpm site:create --help` 查看参数。示例预览命令为 `pnpm site:create --name tiny-tools --example unit --dry-run`。light 与 server 默认免数据库、免登录。
 - **修改已有站点**。在子站使用 `pnpm site:doctor` 查看工程准备情况。按[任务导航](docs/README.md)直达相关功能。需要接入服务时按[配置引导](docs/configuration-guide.md)补齐并联调。
 - **同步母模板**。在子站运行 `pnpm template:status`，按[升级说明](UPGRADING.md)核对差异及配置。
