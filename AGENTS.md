@@ -10,13 +10,10 @@
 - 升级先读 [UPGRADING.md](UPGRADING.md)，确认基线、冲突、权限和迁移。保留子站产品、品牌与设计定制。源码同步和生产发布分开。
 - 仓库内操作手册在 `.claude/skills/`，可以直接阅读 Markdown。只加载与当前任务相关的手册。
 
-## 从需求到配置
+## 按需执行
 
-1. 按[产品能力](docs/product-capabilities.md)从输入、输出、处理位置、费用、身份和保留期限推导必要服务。优先复用现有能力，列出需开发的缺口。
-2. 使用 `pnpm site:create` 创建独立站点。light 在浏览器计算，server 允许工具 API，二者默认免数据库和登录。需要持久化或商业能力选择 saas。已有站沿用原配置。
-3. 按[SEO 规划](docs/seo-planning.md)确定公开入口与收录。参考图和品牌要求优先，Agent 主动定一版，按[设计系统](docs/design-system.md)维护 `DESIGN.md` 和 `src/product/design.css`。首页和工具工作区优先，其他页面沿用已有组件。
-4. 配置任务按[自主配置](docs/agent-configuration.md)执行。主动查已有资源与官方资料，通过授权接口或浏览器收集参数、配置、验证并排错。使用[服务表](docs/configuration-guide.md)跟踪结果。已授权的同一范围不重复询问。
-5. 按[上线检查](.claude/skills/launch-audit/SKILL.md)交付一份报告。区分本地开发、真实联调、具备上线条件和实际发布。未执行事项不能写成通过。
+- 新站按[能力矩阵](docs/product-capabilities.md)选择最小预设。light、server 默认免数据库和登录。已有站保留原配置。设计以品牌和参考图优先，公开页面按[SEO 规划](docs/seo-planning.md)安排。
+- 涉及外部服务时按[自主配置](docs/agent-configuration.md)查找、配置和验证，同一范围的有效授权不重复询问。上线前按[统一检查](.claude/skills/launch-audit/SKILL.md)报告实际结果。
 
 ## 授权边界
 

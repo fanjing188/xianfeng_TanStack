@@ -7,20 +7,9 @@ user-invocable: true
 
 # Quick Start — $ARGUMENTS
 
-新站执行[五阶段流程](../../../docs/tool-development.md)。已有站从[任务导航](../../../docs/README.md)直接进入对应步骤。升级按 [UPGRADING.md](../../../UPGRADING.md) 核对基线。
+新站只需名称与已有产品文档。按[建站流程](../../../docs/tool-development.md#从已有需求到交付)执行，先用[创建示例](../../../docs/tool-development.md#创建示例)预览目标，再创建独立站点。涉及服务时由 Agent [自主配置](../../../docs/agent-configuration.md)，无需站长代查。
 
-1. 读取已有简报和[能力矩阵](../../../docs/product-capabilities.md)。确定名称、首条用户流程与最小预设，合并询问必要的商业及授权决策。
-2. 从母模板已提交 HEAD 预览创建计划。确认目标是独立且不存在的目录后去掉 `--dry-run` 创建。默认路径为 `~/Desktop/Projects/Commercial/<slug>/`。选择示例时检查预设兼容性。只在获准初始化全新 SQLite 和角色时使用 `--init-db`。
-
-   ```bash
-   pnpm site:create --name my-tool --preset light --dry-run
-   ```
-
-   进入子站，保留 upstream 基线，产品自己的远程使用 origin。传入的简报保存在子站私有的 `.git/PRODUCT-BRIEF.md`，文档链接由 Agent 按授权读取。按[配置引导](../../../docs/configuration-guide.md)列服务表，按[SEO 规划](../../../docs/seo-planning.md)安排公开页面。
-
-3. 读生成的设计文件，按[设计系统](../../../docs/design-system.md)定稿，接入正式工具、双语页面与真实用户流程。缺少凭证时可先隔离模拟。
-4. 复用服务表，按[自主配置](../../../docs/agent-configuration.md)和[服务商手册](../../../docs/provider-setup.md)查找资源，通过已授权接口或浏览器自行配置、验证及排错。需要本人操作时定位页面，记录进度并在接管后续办。涉及生成时查[AI 专项](../../../docs/ai-product.md)，记录真实审核及费用证据。
-5. 按[验证导航](../../../docs/README.md#最短验证路径)补查，交付[统一报告](../launch-audit/SKILL.md)，标明预览地址、站长事项与上线判断。
+已有站从[任务导航](../../../docs/README.md)直达对应功能。升级按 [UPGRADING.md](../../../UPGRADING.md) 核对基线。
 
 ## 既有营销站与可选模块
 
