@@ -9,6 +9,8 @@ user-invocable: true
 
 Create a static MDX content page based on the user's description.
 
+先核对[页面用途与收录](../../../docs/seo-planning.md)。公司、联系信息、退款条件、数据处理和时效须有产品事实依据。缺失时向用户标明待确认项，禁止把占位内容发布到页面。
+
 ## Step 1: Determine Page Details
 
 From "$ARGUMENTS", figure out:
@@ -75,20 +77,20 @@ Write professional, complete content in Markdown. Guidelines:
 - **Write both locales** — `.en.mdx` and `.zh.mdx`
 - **Be thorough** — cover all standard sections for that page type
 - **Use standard Markdown** — `#` for headings, `-` for lists, `*text*` for emphasis
-- **Keep it generic enough** to work for any SaaS but specific enough to be useful
+- Use only confirmed information relevant to this product
 - **Include "Last updated" date** and a "Contact" section
 
 ### Content guidelines by type:
 
 **Refund Policy:** cancellation process, refund timeframe, eligible/ineligible items, how to request
 **Cookie Policy:** what cookies are used, types (essential, analytics, marketing), how to manage, third-party cookies
-**About:** company mission, what the product does, team info placeholder
+**About:** company mission, what the product does, verified team information if available
 **FAQ:** common questions about the service, billing, accounts, data
 **Contact:** email, support hours, response time expectations
 
 ## Step 4: Verify
 
-Run `pnpm build` to verify.
+Verify the build and apply the relevant [copy and SEO checks](../launch-audit/SKILL.md) to each locale. Reuse existing results for the same snapshot.
 
 ## Step 5: Report
 

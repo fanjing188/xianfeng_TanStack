@@ -1,6 +1,6 @@
 # xianfeng_Tanstack
 
-面向 Agent 快速开发和持续迭代的 SaaS 模板。让 Agent 完整阅读 [AGENTS.md](AGENTS.md)，再按[开发导航](docs/README.md)补充专题流程。无需全局 Skill。已有项目请先看[升级说明](UPGRADING.md)。
+从已有产品需求创建浏览器工具、服务端工具或 AI 与付费产品。直接复制[建站任务提示词](docs/tool-development.md#从一条需求开始)。让 Agent 完整阅读 [AGENTS.md](AGENTS.md)，再按[开发导航](docs/README.md)补充专题流程。无需全局 Skill。已有项目请先看[升级说明](UPGRADING.md)。
 
 A TanStack Start SaaS template for agent-driven development. Pre-wired business logic (payments, credits, subscriptions,
 auth, RBAC, i18n, CMS) with minimal UI — you build your product pages on top.
@@ -120,20 +120,20 @@ Provider credentials live in admin Settings (encrypted at rest when
 
 ## Repository skills
 
-| Skill                      | What it does                                                         |
-| -------------------------- | -------------------------------------------------------------------- |
-| `/quick-start`             | Build a complete SaaS from a brief or reference URL                  |
-| `/clone-website`           | Rebuild an existing website on this template                         |
-| `/new-task`                | Integrate tracked work into the shared lifecycle                     |
-| `/xianfeng-tanstack-admin` | Inspect site operations through the [admin API](docs/admin-agent.md) |
-| `/new-module`              | Create a backend module (service + API)                              |
-| `/new-page`                | Create a dashboard page with API wiring + nav entry                  |
-| `/new-static-page`         | Create an MDX content page (legal, about, FAQ)                       |
-| `/design-theme`            | Restyle the palette and fonts                                        |
-| `/generate-image`          | AI-generate a decorative image for a page                            |
-| `/security-scan`           | Check the diff for secrets and vulnerabilities before a commit       |
-| `/launch-audit`            | Responsive, theme, SEO, performance and security sweep               |
-| `/deploy-cloudflare`       | Deploy to Cloudflare Workers (D1 or Postgres + Hyperdrive)           |
+| Skill                      | What it does                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------- |
+| `/quick-start`             | Build a complete SaaS from a brief or reference URL                                |
+| `/clone-website`           | Rebuild an existing website on this template                                       |
+| `/new-task`                | Integrate tracked work into the shared lifecycle                                   |
+| `/xianfeng-tanstack-admin` | Inspect site operations through the [admin API](docs/admin-agent.md)               |
+| `/new-module`              | Create a backend module (service + API)                                            |
+| `/new-page`                | Create a dashboard page with API wiring + nav entry                                |
+| `/new-static-page`         | Create an MDX content page (legal, about, FAQ)                                     |
+| `/design-theme`            | Restyle the palette and fonts                                                      |
+| `/generate-image`          | AI-generate a decorative image for a page                                          |
+| `/security-scan`           | Check the diff for secrets and vulnerabilities before a commit                     |
+| `/launch-audit`            | Product, UI, on-page SEO, copy, business, performance, security and release checks |
+| `/deploy-cloudflare`       | Deploy to Cloudflare Workers (D1 or Postgres + Hyperdrive)                         |
 
 Agent guidance lives in [AGENTS.md](./AGENTS.md); upgrade steps for existing
 projects in [UPGRADING.md](./UPGRADING.md).

@@ -2,22 +2,9 @@
 
 This is a **headless SaaS engine** — pre-wired business logic (payments, credits, subscriptions, auth, RBAC) with minimal UI. Users build their product pages on top of it.
 
-## Tool-site design
+## Tool-site workflow
 
-For a new tool site, `site:create` writes a starter `DESIGN.md` and
-`src/product/design.css` offline. The agent uses the product brief and user
-references to make the first product design and updates both files before
-implementing the homepage and tool workspace. Keep the original brief private
-at `.git/PRODUCT-BRIEF.md`. Treat `DESIGN.md` and the scoped CSS as the site's
-design contract. For follow-up work, read them first and preserve site
-customizations when upgrading the template. Assign a single owner for the
-shared design files and components before parallel page work, then freeze the
-shared decisions for the implementation pass.
-
-This design layer covers the new site's homepage and tool workspace. Login,
-payment, dashboard, admin and other pages use existing components and
-appearance settings. Follow the [P0 design guide](docs/design-system.md) for
-layout, component states, preview and verification.
+Start with the [existing brief](docs/tool-development.md) for a new site. Keep private inputs out of Git. Follow the [design guide](docs/design-system.md) for the homepage and workspace. Preserve site-specific files during upgrades. For an existing project, use the [task index](docs/README.md) to select only relevant steps. Check public pages against the [launch checklist](.claude/skills/launch-audit/SKILL.md) before release.
 
 ## Tech Stack
 
@@ -665,18 +652,18 @@ the same files (SKILL.md open standard, agentskills.io). If your agent runtime
 doesn't auto-discover skills, read `.claude/skills/<name>/SKILL.md` and follow
 it when the task matches:
 
-| Skill               | When to use                                                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `quick-start`       | Create an independent tool site from a brief, reference image or brand requirements                                                 |
-| `clone-website`     | Clone/rebuild an existing website pixel-perfect                                                                                     |
-| `new-module`        | New backend service + API following the module pattern                                                                              |
-| `new-task`          | Register and integrate a tracked task using the shared lifecycle                                                                    |
-| `new-page`          | New dashboard page with API wiring + nav entry                                                                                      |
-| `new-static-page`   | Static MDX page (legal, about, etc.)                                                                                                |
-| `generate-image`    | AI-generate a decorative image for a page/block                                                                                     |
-| `security-scan`     | **Before every git commit** — secrets, vulns, ignore gaps                                                                           |
-| `launch-audit`      | Whole-project sweep on one axis — responsive, light/dark theme, SEO, performance (Lighthouse), or security; run `all` before deploy |
-| `deploy-cloudflare` | Deploy to Cloudflare Workers (D1 or Postgres+Hyperdrive + secrets + schema, idempotent)                                             |
+| Skill               | When to use                                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `quick-start`       | Create an independent tool site from a brief, reference image or brand requirements                            |
+| `clone-website`     | Clone/rebuild an existing website pixel-perfect                                                                |
+| `new-module`        | New backend service + API following the module pattern                                                         |
+| `new-task`          | Register and integrate a tracked task using the shared lifecycle                                               |
+| `new-page`          | New dashboard page with API wiring + nav entry                                                                 |
+| `new-static-page`   | Static MDX page (legal, about, etc.)                                                                           |
+| `generate-image`    | AI-generate a decorative image for a page/block                                                                |
+| `security-scan`     | **Before every git commit** — secrets, vulns, ignore gaps                                                      |
+| `launch-audit`      | Check product flows, usability, on-page SEO, copy, business rules, performance, security and release readiness |
+| `deploy-cloudflare` | Deploy to Cloudflare Workers (D1 or Postgres+Hyperdrive + secrets + schema, idempotent)                        |
 
 **Database backends on Cloudflare Workers** (chosen by `wrangler.jsonc` `vars.DATABASE_PROVIDER`):
 

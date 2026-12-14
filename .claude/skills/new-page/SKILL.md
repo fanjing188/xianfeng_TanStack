@@ -9,6 +9,10 @@ user-invocable: true
 
 Create a new dashboard page based on the user's description.
 
+## 先区分页面用途
+
+公开工具页按[页面规划](../../../docs/seo-planning.md)和[新增工具](../../../docs/tool-development.md#新增工具)登记、实现并检查各语言版本的 SEO 与文案。静态内容走 [new-static-page](../new-static-page/SKILL.md)。这两类页面到此分流。以下步骤只适用于登录后的应用页面，检查权限和禁止收录，跳过关键词规划。
+
 ## Step 1: Determine Page Requirements
 
 From "$ARGUMENTS", figure out:

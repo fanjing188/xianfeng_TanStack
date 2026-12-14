@@ -11,11 +11,7 @@ user-invocable: true
 
 ## 1. 从简报创建站点
 
-解析产品名称、简报或文档地址、期望的本机路径、首个用户流程、参考图和品牌要求。只有会改变产品或部署范围的缺失信息需要先确认。按最少必要能力选预设。
-
-- `light` 适合浏览器内处理，无需登录或数据库。
-- `server` 适合需要本站 API 的工具，默认无需登录或数据库。
-- `saas` 适合需要登录、任务、支付或积分的产品。只在得到新站本地建库授权时使用 `--init-db` 初始化全新 SQLite 和 RBAC。真实供应商调用、生产迁移和发布另行确认。
+直接复用已有产品资料。按[四步流程](../../../docs/tool-development.md)选预设，并按[页面规划](../../../docs/seo-planning.md)确定首条流程涉及的公开入口。只在获得明确授权后使用 `--init-db`。
 
 在母模板中执行，目标为独立目录。先用 `--dry-run` 查看计划，必要时用 `--no-start` 跳过启动。选项见 `pnpm site:create --help`。
 
@@ -25,13 +21,9 @@ pnpm site:create --name my-tool --dir /absolute/path/my-tool --preset light --dr
 
 创建过程保存私有简报到子站 `.git/PRODUCT-BRIEF.md`，在本地生成初始 `DESIGN.md` 与 `src/product/design.css`，保留 upstream 和模板同步基线。传入产品文档链接由 Agent 按授权读取。需要配置远程仓库时，使用派生站自己的 origin。
 
-## 2. AI 定一版设计
+## 2. 定一版设计
 
-创建后进入子站，读两份生成的设计文件。根据产品任务主动定一版，优先使用用户明确要求的品牌规范、参考图和素材。参考页面可提取信息顺序、操作节奏及行列关系，再按实际产品需求落地。若没有参考，直接从目标用户和最重要的输出推导设计。详细步骤见 [design-theme](../design-theme/SKILL.md) 与 [设计系统](../../../docs/design-system.md)。
-
-- 在 `DESIGN.md` 记录站点视觉方向、首页与工作区布局、字体、主色、响应式和关键状态。
-- 在 `src/product/design.css` 写入对应令牌。原始简报和私有参考资料留在受控位置。
-- 首页与工具工作区采用上述设计。其余页面沿用现有组件。多人并行时先确认共享文件负责人，再冻结规范及共用组件，由各页面负责人实现并验收自己的流程。
+进入子站，按[设计系统](../../../docs/design-system.md)从产品任务、参考图与品牌要求更新初始设计。
 
 ## 3. 接入工具与配置
 
@@ -41,9 +33,7 @@ pnpm site:create --name my-tool --dir /absolute/path/my-tool --preset light --dr
 
 ## 4. 验收与交付
 
-- 用 `pnpm design:check` 检查设计文件，用 `pnpm design:preview` 查看本地 `/dev/design`，用 `pnpm design:verify` 运行设计专项验收。
-- 用 `pnpm verify:fast` 检查迭代改动，用 `pnpm verify:product` 验收配置及入口，用 `pnpm verify:ui` 检查桌面和手机页面，集成前运行 `pnpm verify:full`。截图、日志和浏览器结果以实际运行证据为准。
-- 交付站点名称与位置、实际预览地址、首个流程及验证步骤、设计决策和剩余事项。按 [项目进度](../../../docs/PROGRESS.md) 记录已验证和未验证项目。保留私有产品资料和远端凭据在原受控系统。
+按[分层验收](../../../docs/tool-development.md#分层验收)选择检查，复用结果填写[统一报告](../launch-audit/SKILL.md)。交付站点位置和实际可用的预览地址。
 
 ## 既有营销站与可选模块
 

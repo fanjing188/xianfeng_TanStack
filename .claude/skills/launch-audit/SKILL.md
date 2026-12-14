@@ -1,185 +1,68 @@
 ---
 name: launch-audit
-description: "Whole-project audit-and-fix passes for a xianfeng_Tanstack (TanStack Start) project across five launch-readiness dimensions: responsive/mobile, light/dark theme, SEO, performance (Lighthouse), and security. Use when the user wants to sweep the WHOLE project (not one component) on one of these axes, or run a final check before deploying. Triggers on: '整体处理一下响应式 / 手机端 / 移动端适配', '整体处理 light/dark 主题 / 暗黑模式样式', '整体修一下 seo / 每个页面 seo 友好', '整体修性能 / Lighthouse 评分 / Core Web Vitals', '整体排查安全问题 / 上线前安全 / 找漏洞', plus EN equivalents: 'make the whole site mobile-friendly', 'fix dark mode everywhere', 'audit SEO across all pages', 'improve Lighthouse scores', 'security sweep before deploy', 'pre-launch check'."
-argument-hint: "[responsive|theme|seo|perf|security|all] — which dimension to audit & fix (omit to infer from the request or run all)"
+description: 上线前检查产品流程、响应式与主题、On-page SEO、页面语言、商业规则、性能与安全、发布准备。支持局部验收或全站审查。
+argument-hint: "[product|responsive|theme|seo|copy|business|perf|security|readiness|all]"
 user-invocable: true
 ---
 
-# Launch Audit — $ARGUMENTS
+# 上线前检查与交付
 
-A **whole-project**, audit-then-fix pass for a xianfeng_Tanstack **TanStack Start** project. Each
-dimension is a self-contained checklist tuned to this codebase (blocks/components split,
-oklch theme tokens in `src/styles/globals.css`, Paraglide i18n, route `head()` metadata,
-`sitemap[.]xml.ts`/`robots[.]txt.ts`, `createFileRoute` server handlers for APIs). Run one
-dimension or all five.
+只要求审查时保持只读，列出证据与修复建议。要求修复时按授权范围修改并复测。按请求选单项或组合，整站上线前用 all。名称是检查范围，没有对应的自动验收命令。小改动只查受影响页面、共享入口和语言版本。
 
-## When to use (timing)
+先列出本次版本、环境、页面与角色。结合路由、导航、工具登记表和站点地图核对覆盖面，区分公开可收录、公开不收录和需授权页面。按[分层验收](../../../docs/tool-development.md#分层验收)复用现有构建、测试、截图和日志，同一版本只补缺口。用仓库 Playwright 在一次流程中采集界面、文案、网络和渲染后页面证据。自动检查未覆盖的项目逐项核实。
 
-- **Per-dimension, on demand** — the user asks to sweep the whole project on one axis
-  ("整体处理一下响应式", "确保暗黑模式正常", "每个页面 seo 友好", "Lighthouse 评分要高",
-  "排查一遍安全问题"). Infer the dimension from the phrasing.
-- **Pre-launch gate** — before a production deploy, run `all` five in order. This is the
-  natural final step after the build works and content is in place.
-- **Not for a single component** — if the user is editing one block/page, just fix it
-  inline. This skill is for the *cross-cutting sweep* ("整体/全站/每个页面").
+## 1. 产品流程 product
 
-If `$ARGUMENTS` doesn't name a dimension, infer it from the user's message; if it's a
-generic "check everything before launch", run **all** in the order below (cheap → expensive,
-security last as the deploy gate).
+从用户入口开始，使用代表性输入跑到实际结果，验证复制、下载或后续操作。覆盖首次空态、无效输入、限制、处理中、失败和重试，检查刷新及重复提交。文件本地处理须核对网络记录。对照产品文档逐项验证承诺，样例、模拟渠道和真实调用分开记录。
 
-## How each pass works
+## 2. 可用性 responsive / theme
 
-For every dimension: **(1) inventory** the surface, **(2) audit** against the checklist,
-**(3) fix** the real issues, **(4) verify** with the listed command/tool, **(5) report**.
-Always finish with `pnpm build` passing. Prefer editing `src/blocks/*` and `src/components/*`;
-never hand-edit `src/components/ui/*` (use `npx shadcn add`).
+在 375、768、1440 像素下查看首页、工具工作区和变更页面。检查长文本、溢出、导航、弹窗、软键盘遮挡、横向表格、触控和键盘焦点。浅色与深色分别核对文字、边框、图标、图表、禁用和错误状态的可读性。检查主题切换和刷新，保留异常截图及重现步骤。
 
----
+## 3. On-page SEO / seo
 
-## 1. responsive — mobile & breakpoints
+按[页面规划](../../../docs/seo-planning.md)逐页逐语言核对。对比初始 HTTP 状态、重定向、服务端 HTML 和浏览器最终 DOM，记录具体 URL 及不一致值。
 
-**Surface:** every block in `src/blocks/*`, marketing chrome (`site-header`,
-`site-footer`), `app-sidebar`/`app-layout`, dashboard routes, dialogs/sheets.
+- 搜索意图与首屏任务一致。Title 与 description 准确、有区分度，主标题 H1 清楚，后续标题层次合理。主词与相关词自然出现，不设固定字数、密度或模块数量。避免换词重复页。
+- URL 简明稳定，canonical 指向预期正式地址，响应可访问，无测试域、参数污染或错误跨语言合并。核对 html lang、各语言 hreflang 自指与互指、语言切换和适用的 x-default。
+- 正文有独立价值。图片 alt 描述信息，装饰图留空。核对描述性锚文本、目录入口、相关内链、孤页、死链、跳转链与外链去向。
+- 对照 robots.txt、响应头 X-Robots-Tag、meta robots、sitemap 和发现文件。预期收录页不能误设 noindex，预览、私有、测试与失效地址不能进入公开清单。私有数据另查访问权限。
+- 核对 Open Graph、Twitter 卡片及分享图的地址、语言、品牌和可访问性。存在 JSON-LD 时核对类型、语法与页面可见事实，不虚构评分、FAQ、价格或库存。仅本地验证时，正式抓取与索引状态写 UNKNOWN。
 
-**Audit:**
-- Test at **390px** (mobile), **768px** (tablet), **1440px** (desktop). Use the
-  `webapp-testing` / `agent-browser` skill to screenshot, or Chrome DevTools.
-- Horizontal overflow (`overflow-x`): long unbroken strings, fixed `w-[...]` px widths,
-  wide tables/grids not switching to a stacked layout, images without `max-w-full`.
-- Tap targets ≥ 40px; nav collapses to a mobile menu (`site-header`); no hover-only actions.
-- Grids degrade (`grid-cols-1 md:grid-cols-3`); text uses responsive steps
-  (`text-3xl md:text-5xl`); section padding scales (`py-12 md:py-24`).
-- `AppSidebar` collapses behind `SidebarTrigger` on small screens.
+## 4. 页面语言 copy
 
-**Fix:** add missing responsive Tailwind variants; fluid widths (`w-full max-w-*`); make
-tables `overflow-x-auto` or stack.
+以目标用户身份读一遍页头、正文、按钮、占位符、示例、空态、加载、错误、结果、弹窗、页脚、分享摘要、邮件与通知。每处说明能做什么、限制或下一步。逐语言检查自然表达、术语一致、漏译、混排、翻译键与模板署名。检查技术细节是否确实帮助该受众，管理员界面可保留必要专业用语。
 
-**Verify:** screenshots at 390/768/1440 with no overflow; `pnpm build`.
+| 不应直接展示的内部表达 | 面向用户的处理 |
+| --- | --- |
+| 纯前端架构，light 预设 | 核实无上传后写“图片只在本机处理” |
+| SEO 长尾词落地页、首屏 CTA | 删除策划说明，直接写“选择图片” |
+| AI 已按提示词生成此区块、TODO | 删除制作过程和占位符，展示实际操作或结果 |
+| provider timeout、堆栈、调试 JSON | “处理超时，请稍后重试”，必要时给可公开的查询编号 |
+| 转化漏斗、扣点策略、套餐待接入 | 明示实际价格、消耗与失败处理，隐藏未开放入口 |
 
----
+例如中文首页仍显示英文默认副标题，应换成准确的中文产品说明。检查“永久免费”“绝不上传”“保证成功”等承诺是否有依据。记录页面、语言、触发状态、原文、建议和事实依据，示例不可直接套用。
 
-## 2. theme — light / dark visual correctness
+## 5. 商业规则 business
 
-**Surface:** `src/styles/globals.css` (oklch CSS variables under `:root` and `.dark`), every
-block/component, the `ThemeProvider` in `src/routes/__root.tsx`.
+按已启用能力检查匿名、登录、无权限和资源归属。核对展示套餐能否购买、货币、积分、订阅、取消、退款、重复回调和失败补偿。核对 AI 模型、耗时、限额及扣费说明。沙盒、模拟与真实支付分列。无付费能力记 N/A。真实扣费、外部调用及数据变更须有授权。
 
-**Audit:**
-- **Hardcoded colors are the #1 dark-mode bug.** Grep for `bg-white`, `text-black`,
-  `bg-black`, `text-white`, `bg-gray-*`, `border-gray-*`, raw `#hex`, `bg-[...]` in
-  `src/blocks` + `src/components`. Replace with semantic tokens: `bg-background`,
-  `text-foreground`, `bg-card`, `bg-muted`, `text-muted-foreground`, `border-border`,
-  `bg-primary`/`text-primary-foreground`, `ring-ring`.
-- Both `:root` and `.dark` define every token used; contrast is legible in dark.
-- Images with baked-in white backgrounds; SVG `fill="#000"` that should be `currentColor`;
-  gradients/overlays that vanish in dark; shadows (prefer borders in dark); focus rings.
-- Theme toggle works and persists; `suppressHydrationWarning` on `<html>` in `RootDocument`
-  prevents a flash of the wrong theme.
+## 6. 性能与安全 perf / security
 
-**Fix:** swap hardcoded utilities for tokens; add/adjust `.dark` token values in
-`src/styles/globals.css`; make decorative SVGs use `currentColor`.
+复用生产构建结果。按场景记录 Lighthouse 的版本、页面、设备、网络与测量条件，分别报告实验室结果和已有真实用户数据。关注首屏资源、布局偏移、大文件处理、交互阻塞及重复请求。缺少数据时不推测分数。
 
-**Verify:** load each route in light AND dark (toggle), screenshot both; `pnpm build`.
+按[安全规则](../../../docs/security.md)核对服务端鉴权、输入和文件限制、回调校验、敏感配置、日志脱敏、客户端输出和缓存隔离。检查调试入口和生产错误页。报告用脱敏证据，避免记录真实用户输入、令牌和私有结果。
 
----
+## 7. 发布准备 readiness
 
-## 3. seo — per-page SEO friendliness
+核对产品域名、图标、全站品牌、联系方式、政策、导航、统计与实际启用功能。子站只展示产品品牌。核对生产配置项是否齐备、迁移和回退是否准备好，避免输出值。确认样例、测试账户入口及模拟支付已移除。构建成功、具备发布条件、已生产发布分别记录。未授权不推送、不迁移、不部署。
 
-**Surface:** `src/routes/__root.tsx` `head()` (root meta + hreflang `links`), each route's
-`head()` returning `{ meta, links }`, `src/routes/sitemap[.]xml.ts`,
-`src/routes/robots[.]txt.ts`, MDX/static pages, Paraglide messages.
+## 一份交付报告
 
-**Audit (per route):**
-- Each route's `head()` sets a unique `{ title }` + `{ name: 'description' }`. No duplicate
-  or empty titles. Title ~50–60 chars, description ~120–160.
-- Canonical + `og:*` / `twitter:*` meta present (added via `head().meta`). OG image resolves
-  (`/logo.svg` by default — a raster is better for rich social cards).
-- **i18n:** hreflang `alternate` links per locale (already emitted in `__root.tsx` — confirm
-  every public route is covered); locale-correct `<html lang>` (set in `RootDocument` via
-  `getLocale()`).
-- One `<h1>` per route, sane heading hierarchy; descriptive `alt` on meaningful images.
-- `sitemap[.]xml.ts` includes all public routes + blog/MDX with hreflang;
-  `robots[.]txt.ts` blocks `/admin`, `/settings`, `/api` and points to the sitemap.
-- Structured data (JSON-LD) for org/product/article where relevant (inject via
-  `head().scripts` or a script tag).
-- No stray `noindex` on public routes; no broken internal links.
+写明版本、工作区、实际预览地址、环境和范围。使用 PASS、ERROR、WARNING、UNKNOWN 或 N/A。未测写原因，不适用写依据。涉及用户数据泄露、错误扣费、核心流程不可用或意外禁止收录等严重问题时阻止发布建议通过。关键验证缺失时明确保留结论。
 
-For a deep crawl-style report, the **seo-audit** skill complements this.
+| 页面 / 语言 / 状态 | 检查项 | 结果 | 证据或复现步骤 | 影响与下一步 |
+| --- | --- | --- | --- | --- |
+| 示例 · 中文工具页 / 超时 | copy | WARNING | 提示显示技术错误码 | 补充用户可执行的重试说明 |
 
-**Fix:** add/repair each route's `head()`, hreflang links, sitemap entries, headings, alt
-text, JSON-LD.
-
-**Verify:** `pnpm build`; fetch `/sitemap.xml` + `/robots.txt`; view-source a couple routes
-for `<title>`/`<meta>`/`<link rel="alternate">`.
-
----
-
-## 4. perf — performance & Lighthouse / Core Web Vitals
-
-**Surface:** images, fonts, the landing route and heaviest routes, Vite bundle size, data
-loaders.
-
-**Audit:**
-- **Images:** plain `<img>` here (no `next/image`) — set explicit `width`/`height` to avoid
-  CLS, `loading="lazy"` below the fold, `fetchpriority="high"` only on the LCP image, and
-  modern formats. `max-w-full h-auto` so they scale.
-- **Fonts:** loaded via `@fontsource` imports in `src/styles/globals.css` — keep the subset
-  small (the file already warns a full import is ~100KB render-blocking); `font-display: swap`.
-- **Rendering:** marketing routes should prerender/SSR cleanly; keep heavy client-only
-  widgets out of the initial payload (lazy-load); route `loader`s shouldn't block first paint
-  with slow calls.
-- **JS weight:** check `pnpm build`'s largest chunks; tree-shake; don't pull a big lib into
-  the landing route; defer analytics.
-- **CWV targets:** LCP < 2.5s, CLS < 0.1, INP < 200ms.
-
-Drive measurement with the **web-perf** skill (Chrome DevTools MCP) or Lighthouse in the
-browser; fix what the trace flags (render-blocking, long tasks, oversized images, caching).
-
-**Fix:** add image dimensions + lazy/priority, trim the font subset, lazy-load heavy
-components, trim bundles, keep marketing routes static.
-
-**Verify:** re-run Lighthouse/web-perf; CWV green; `pnpm build` (watch chunk sizes).
-
----
-
-## 5. security — pre-deploy vulnerability sweep
-
-For tracked work, follow the [task acceptance checks](../../../docs/task-system.md). Verify separate rejection counts, owner isolation, restricted logs and private content, duplicate callbacks and safe diagnostic copies.
-
-**Surface:** the whole project — API routes (`src/routes/api/*`, `createFileRoute` server
-handlers), module services, auth & RBAC, env handling, user input, file uploads.
-
-**Audit:** run the project's **security-scan** skill (secrets, injection/XSS, auth/logic
-flaws, `.gitignore`/`.dockerignore` gaps) AND review beyond the diff for launch:
-- Every `server.handlers` route checks auth (`getAuth().api.getSession`) and the right
-  permission (`hasPermission`) before acting; no admin action reachable without `admin.*`.
-- Server-trusts-client checks on money/credits/state (payment, credits, subscriptions) —
-  amounts/ownership validated server-side, webhooks signature-verified.
-- No secrets in the client bundle (only `VITE_`-prefixed vars are public) or committed env;
-  provider keys come from admin config/env, not hardcoded. `CONFIG_ENCRYPTION_KEY` set for prod.
-- Input validation on all writes; parameterized DB queries (Drizzle — no string-built SQL);
-  no `dangerouslySetInnerHTML` with user data.
-- Open-redirect guards on auth `callbackUrl` (must be same-site `/…`); upload type/size
-  limits; rate limiting on sensitive endpoints.
-- `robots[.]txt.ts` + route guards don't expose `/admin`/`/api`; errors don't leak
-  stack traces/secrets.
-
-For a deeper pass, the **security-review** skill reviews the branch.
-
-**Fix:** add the missing auth/permission/validation guards; remove leaked secrets (and
-**rotate** any that were ever committed); tighten redirects/uploads.
-
-**Verify:** `security-scan` clean (no HIGH); `pnpm build`. HIGH findings block deploy.
-
----
-
-## Output
-
-For each dimension run, end with a short report:
-
-```
-| 维度 | 检查范围 | 发现的问题 | 已修复 | 仍需关注 |
-```
-
-Then state `pnpm build` passes. For an `all` run, do them in order (responsive → theme →
-seo → perf → security) and give one combined report; treat unresolved **security HIGH** as a
-launch blocker.
+末尾汇总本地验证、构建、发布准备和实际发布状态。只把必要结论写入[项目进度](../../../docs/PROGRESS.md)，上线后按需[复盘](../../../docs/site-operations.md)。
