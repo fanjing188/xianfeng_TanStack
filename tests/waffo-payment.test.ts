@@ -18,7 +18,9 @@ import {
   type PaymentSession,
 } from '../src/core/payment/types';
 
-const directory = await mkdtemp(join(tmpdir(), 'shipany-waffo-payment-'));
+const directory = await mkdtemp(
+  join(tmpdir(), 'xianfeng-tanstack-waffo-payment-')
+);
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
   privateKeyEncoding: { format: 'pem', type: 'pkcs8' },

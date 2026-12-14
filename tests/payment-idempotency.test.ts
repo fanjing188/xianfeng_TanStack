@@ -7,7 +7,9 @@ import { after, test } from 'node:test';
 import { eq } from 'drizzle-orm';
 
 // Isolated SQLite database; no application modules load before the env is set.
-const directory = await mkdtemp(join(tmpdir(), 'shipany-payment-test-'));
+const directory = await mkdtemp(
+  join(tmpdir(), 'xianfeng-tanstack-payment-test-')
+);
 Object.assign(process.env, {
   DATABASE_PROVIDER: 'sqlite',
   DB_SINGLETON_ENABLED: 'true',

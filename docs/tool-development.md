@@ -15,7 +15,7 @@
 | 文件上传、转换、下载或历史         | [安全规则](security.md)、[数据库](database.md)                                                                                                | 文件类型、大小、所有权、私有链接、失败重试和历史数据兼容                                 |
 | AI 生成、内容审核、队列和回调      | [任务系统](task-system.md)、[new-task](../.claude/skills/new-task/SKILL.md)、[图片渠道入口](../src/server/ai-tasks/image-providers.server.ts) | 产品按需选择渠道与模型，复用现有任务、审核、积分和私有结果流程，覆盖拒绝、失败和重复回调 |
 | 付费、积分、订阅和退款             | [服务端](backend.md)、[原子写入](database.md)、[安全规则](security.md)                                                                        | 套餐价格由服务端目录决定，结算幂等，失败可恢复，明确真实调用授权                         |
-| 客服、后台排查、用户事件和管理权限 | [后台 Agent 操作](admin-agent.md)、[用户行为事件](events.md)、[shipany-admin](../.claude/skills/shipany-admin/SKILL.md)                       | 只开放已授权的操作，保护提示词、用户输入及私有结果                                       |
+| 客服、后台排查、用户事件和管理权限 | [后台 Agent 操作](admin-agent.md)、[用户行为事件](events.md)、[xianfeng-tanstack-admin](../.claude/skills/xianfeng-tanstack-admin/SKILL.md)   | 只开放已授权的操作，保护提示词、用户输入及私有结果                                       |
 | 派生站同步模板                     | [升级说明](../UPGRADING.md)                                                                                                                   | 先确认同步基线，审查同路径改动、方言 schema、配置及权限                                  |
 
 产品的工具、导航和功能组合优先放在 [src/product](../src/product/)。页面负责交互和展示，API 负责鉴权、解析和调用服务，模块负责业务，核心层负责可共享的基础设施。按实际产品需求声明能力，每项启用的能力都应有入口、服务端校验和可复现的验收步骤。接入 AI 时，API 凭证走现有服务端配置，渠道和模型由使用该能力的产品或功能选择。
@@ -44,7 +44,7 @@
 ## 从一条需求开始
 
 ```text
-请从 xianfeng_TanStack 已确认的本地提交创建独立工具站。
+请从 xianfeng_Tanstack 已确认的本地提交创建独立工具站。
 名称（英文 slug）：
 产品文档地址或本地路径：
 本机默认存放地址：~/Desktop/Projects/Commercial/<slug>/

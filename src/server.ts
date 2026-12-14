@@ -59,7 +59,7 @@ function ensureDefaultUserAgent() {
   if (fetchPatched) return;
   fetchPatched = true;
   const nativeFetch = globalThis.fetch;
-  const userAgent = `${envConfigs.app_name || 'ShipAny'} (+${envConfigs.app_url})`;
+  const userAgent = `${envConfigs.app_name || 'xianfeng_Tanstack'} (+${envConfigs.app_url})`;
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined)
@@ -86,25 +86,6 @@ function appHost(): string {
     return new URL(envConfigs.app_url).host;
   } catch {
     return '';
-  }
-}
-
-// Identifies the stack, like WordPress's generator tag (see also the
-// generator <meta> in __root.tsx). Not a link; adds no SEO value.
-// Response.redirect() and fetched responses have immutable headers: copy
-// those, which also lets the cookie writes below succeed.
-function withPoweredBy(response: Response): Response {
-  try {
-    if (!response.headers.has('X-Powered-By')) {
-      response.headers.set('X-Powered-By', 'ShipAny');
-    }
-    return response;
-  } catch {
-    const copy = new Response(response.body, response);
-    if (!copy.headers.has('X-Powered-By')) {
-      copy.headers.set('X-Powered-By', 'ShipAny');
-    }
-    return copy;
   }
 }
 
@@ -156,15 +137,13 @@ async function handleRequest(req: Request): Promise<Response> {
     }
   }
 
-  let response = withPoweredBy(
-    await paraglideMiddleware(req, () => handler.fetch(req), {
-      // Use the existing Chinese admin locale rule without changing the
-      // request URL that TanStack and the session guard receive.
-      effectiveRequestUrl: isPanel
-        ? replacePathPrefix(url, panelPath, INTERNAL_ADMIN_PATH)
-        : undefined,
-    })
-  );
+  const result = await paraglideMiddleware(req, () => handler.fetch(req), {
+    effectiveRequestUrl: isPanel
+      ? replacePathPrefix(url, panelPath, INTERNAL_ADMIN_PATH)
+      : undefined,
+  });
+  // Redirects can have immutable headers. Attribution may need to append cookies.
+  let response = capabilities.auth ? new Response(result.body, result) : result;
   if (
     isPanel ||
     (adminReturnPath.test(url.pathname) &&

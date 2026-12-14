@@ -1,6 +1,6 @@
 ---
 name: new-task
-description: "Register and integrate a tracked synchronous or asynchronous task in the ShipAny task center. Use for work with acceptance, status, progress, provider callbacks, polling, or settlement."
+description: "Register and integrate a tracked synchronous or asynchronous task in the xianfeng_Tanstack task center. Use for work with acceptance, status, progress, provider callbacks, polling, or settlement."
 argument-hint: "<task name and what it does>"
 user-invocable: true
 ---

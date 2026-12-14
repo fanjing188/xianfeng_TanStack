@@ -82,11 +82,14 @@ async function runProfile(browser, profile, output) {
         })
       );
     }
+    const site = readSite();
+    const demo = !profile.fixture && !site.name && site.preset === 'legacy';
+    const brand = demo ? 'xianfeng_Tanstack' : site.name || 'Tool Lab';
     const env = {
       ...appEnv(),
       NODE_ENV: 'production',
       VITE_APP_URL: origin,
-      VITE_APP_NAME: 'Tool Lab',
+      VITE_APP_NAME: brand,
       VITE_APP_DESCRIPTION: 'Small tools for everyday tasks',
       HOST: '127.0.0.1',
       PORT: String(port),
@@ -140,6 +143,11 @@ async function runProfile(browser, profile, output) {
       const response = await fetch(origin + path);
       assert.equal(response.status, 200, path);
       const body = await response.text();
+      if (!demo)
+        assert(
+          !/xianfeng[_-]tanstack/i.test(body),
+          path + ' exposes template metadata'
+        );
       assert(
         !body.includes('/dev/design'),
         path + ' lists development preview'
@@ -184,6 +192,14 @@ async function runProfile(browser, profile, output) {
           path
         );
       }
+    if (demo || profile.name === 'mixed') {
+      const article = await fetch(origin + '/blog/what-is-xianfeng-tanstack');
+      assert.equal(
+        article.status,
+        demo ? 200 : 404,
+        'Template article visibility'
+      );
+    }
     for (const path of ['/dev/design', '/zh/dev/design']) {
       assert.equal(
         (await fetch(origin + path, { redirect: 'manual' })).status,
@@ -214,6 +230,29 @@ async function runProfile(browser, profile, output) {
           waitUntil: 'networkidle',
         });
         assert.equal(response?.status(), 200, path);
+        assert.doesNotMatch(
+          response.headers()['x-powered-by'] || '',
+          /xianfeng[_-]tanstack/i
+        );
+        if (label === 'home' && demo)
+          await expect(page.locator('body')).toContainText(brand);
+        if (!demo) {
+          const labels = await page.evaluate(() =>
+            [
+              document.title,
+              document.body.innerText,
+              ...Array.from(
+                document.querySelectorAll('meta[content]'),
+                (node) => node.getAttribute('content')
+              ),
+            ].join(' ')
+          );
+          assert.doesNotMatch(
+            labels,
+            /xianfeng[_-]tanstack/i,
+            path + ' exposes template branding'
+          );
+        }
         if (profile.fixture || readSite().preset !== 'legacy') {
           const invalid = await page.evaluate(() => {
             const style = getComputedStyle(document.documentElement);

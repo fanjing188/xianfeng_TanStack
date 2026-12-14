@@ -1,4 +1,4 @@
-# xianfeng_TanStack
+# xianfeng_Tanstack
 
 面向 Agent 快速开发和持续迭代的 SaaS 模板。让 Agent 完整阅读 [AGENTS.md](AGENTS.md)，再按[开发导航](docs/README.md)补充专题流程。无需全局 Skill。已有项目请先看[升级说明](UPGRADING.md)。
 
@@ -120,20 +120,20 @@ Provider credentials live in admin Settings (encrypted at rest when
 
 ## Repository skills
 
-| Skill                | What it does                                                         |
-| -------------------- | -------------------------------------------------------------------- |
-| `/quick-start`       | Build a complete SaaS from a brief or reference URL                  |
-| `/clone-website`     | Rebuild an existing website on this template                         |
-| `/new-task`          | Integrate tracked work into the shared lifecycle                     |
-| `/shipany-admin`     | Inspect site operations through the [admin API](docs/admin-agent.md) |
-| `/new-module`        | Create a backend module (service + API)                              |
-| `/new-page`          | Create a dashboard page with API wiring + nav entry                  |
-| `/new-static-page`   | Create an MDX content page (legal, about, FAQ)                       |
-| `/design-theme`      | Restyle the palette and fonts                                        |
-| `/generate-image`    | AI-generate a decorative image for a page                            |
-| `/security-scan`     | Check the diff for secrets and vulnerabilities before a commit       |
-| `/launch-audit`      | Responsive, theme, SEO, performance and security sweep               |
-| `/deploy-cloudflare` | Deploy to Cloudflare Workers (D1 or Postgres + Hyperdrive)           |
+| Skill                      | What it does                                                         |
+| -------------------------- | -------------------------------------------------------------------- |
+| `/quick-start`             | Build a complete SaaS from a brief or reference URL                  |
+| `/clone-website`           | Rebuild an existing website on this template                         |
+| `/new-task`                | Integrate tracked work into the shared lifecycle                     |
+| `/xianfeng-tanstack-admin` | Inspect site operations through the [admin API](docs/admin-agent.md) |
+| `/new-module`              | Create a backend module (service + API)                              |
+| `/new-page`                | Create a dashboard page with API wiring + nav entry                  |
+| `/new-static-page`         | Create an MDX content page (legal, about, FAQ)                       |
+| `/design-theme`            | Restyle the palette and fonts                                        |
+| `/generate-image`          | AI-generate a decorative image for a page                            |
+| `/security-scan`           | Check the diff for secrets and vulnerabilities before a commit       |
+| `/launch-audit`            | Responsive, theme, SEO, performance and security sweep               |
+| `/deploy-cloudflare`       | Deploy to Cloudflare Workers (D1 or Postgres + Hyperdrive)           |
 
 Agent guidance lives in [AGENTS.md](./AGENTS.md); upgrade steps for existing
 projects in [UPGRADING.md](./UPGRADING.md).
@@ -160,5 +160,3 @@ See [.env.example](./.env.example) for the full list.
 ## License
 
 This is proprietary software. See [LICENSE](./LICENSE) for the full license agreement.
-
-**ShipAny** — [shipany.ai](https://shipany.ai)

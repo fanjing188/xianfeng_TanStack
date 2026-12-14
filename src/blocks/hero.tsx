@@ -17,7 +17,7 @@ export function Hero() {
         )}
       />
       <div className="relative max-w-3xl space-y-8 text-center">
-        <p className="text-muted-foreground text-xs tracking-[0.25em] uppercase">
+        <p className="text-muted-foreground text-xs tracking-[0.25em] break-words">
           {envConfigs.app_name}
         </p>
         <h1 className="text-foreground font-serif text-5xl leading-[1.1] font-normal tracking-tight sm:text-6xl lg:text-7xl">

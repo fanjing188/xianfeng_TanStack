@@ -29,7 +29,11 @@ function assertProductionAuthSecret() {
   // Only enforce at runtime in production.
   if (process.env.NODE_ENV !== 'production') return;
   const secret = envConfigs.auth_secret;
-  if (!secret || secret === AUTH_SECRET_PLACEHOLDER) {
+  if (
+    !secret ||
+    secret === AUTH_SECRET_PLACEHOLDER ||
+    secret.endsWith('-dev-secret-change-in-production')
+  ) {
     throw new Error(
       'AUTH_SECRET is missing or still set to the development placeholder. ' +
         'Generate one with `openssl rand -base64 32` and set it before serving traffic.'

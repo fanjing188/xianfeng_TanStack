@@ -13,7 +13,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { eq } from 'drizzle-orm';
 
 // No application modules are loaded until the isolated environment is installed.
-const directory = await mkdtemp(join(tmpdir(), 'shipany-admin-test-'));
+const directory = await mkdtemp(
+  join(tmpdir(), 'xianfeng-tanstack-admin-test-')
+);
 Object.assign(process.env, {
   DATABASE_PROVIDER: 'sqlite',
   DATABASE_URL: `file:${directory}/test.db`,
@@ -887,8 +889,8 @@ test('stdio MCP and standalone skill client use the published API contract', asy
     cwd: process.cwd(),
     env: {
       PATH: process.env.PATH!,
-      SHIPANY_ADMIN_URL: baseUrl,
-      SHIPANY_ADMIN_TOKEN: readToken,
+      XIANFENG_TANSTACK_ADMIN_URL: baseUrl,
+      XIANFENG_TANSTACK_ADMIN_TOKEN: readToken,
     },
     stderr: 'pipe',
   });
@@ -907,11 +909,11 @@ test('stdio MCP and standalone skill client use the published API contract', asy
     await client.close();
   }
   const { adminConnection, adminRequest } =
-    await import('../.claude/skills/shipany-admin/scripts/admin-client.mjs');
+    await import('../.claude/skills/xianfeng-tanstack-admin/scripts/admin-client.mjs');
   assert.throws(() =>
     adminConnection({
-      SHIPANY_ADMIN_URL: 'http://remote.example',
-      SHIPANY_ADMIN_TOKEN: 'hidden',
+      XIANFENG_TANSTACK_ADMIN_URL: 'http://remote.example',
+      XIANFENG_TANSTACK_ADMIN_TOKEN: 'hidden',
     })
   );
   const result = await adminRequest('/api/admin/agent/operations', undefined, {
@@ -922,15 +924,23 @@ test('stdio MCP and standalone skill client use the published API contract', asy
 });
 test('skill client manages several projects in a private store and never prints keys', async () => {
   const client =
-    await import('../.claude/skills/shipany-admin/scripts/admin-client.mjs');
+    await import('../.claude/skills/xianfeng-tanstack-admin/scripts/admin-client.mjs');
+  assert.equal(
+    client.storePath({}),
+    join(
+      (await import('node:os')).homedir(),
+      '.xianfeng-tanstack',
+      'admin-projects.json'
+    )
+  );
   const configFile = join(directory, 'projects', 'p.json');
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    SHIPANY_ADMIN_CONFIG: configFile,
+    XIANFENG_TANSTACK_ADMIN_CONFIG: configFile,
   };
-  delete env.SHIPANY_ADMIN_URL;
-  delete env.SHIPANY_ADMIN_TOKEN;
-  delete env.SHIPANY_ADMIN_PROJECT;
+  delete env.XIANFENG_TANSTACK_ADMIN_URL;
+  delete env.XIANFENG_TANSTACK_ADMIN_TOKEN;
+  delete env.XIANFENG_TANSTACK_ADMIN_PROJECT;
   // A key the site rejects is never saved.
   await assert.rejects(
     client.addProject('bad', baseUrl, `sa_admin_${'x'.repeat(43)}`, env),
@@ -965,7 +975,11 @@ test('skill client manages several projects in a private store and never prints 
   await assert.rejects(client.resolveConnection({ env }), /Several projects/);
   // The single-site env pair still works and wins when no project is named.
   const viaEnv = await client.resolveConnection({
-    env: { ...env, SHIPANY_ADMIN_URL: baseUrl, SHIPANY_ADMIN_TOKEN: readToken },
+    env: {
+      ...env,
+      XIANFENG_TANSTACK_ADMIN_URL: baseUrl,
+      XIANFENG_TANSTACK_ADMIN_TOKEN: readToken,
+    },
   });
   assert.equal(viaEnv.token, readToken);
   // CLI: key on stdin, masked everywhere in output. Spawned asynchronously:
@@ -974,7 +988,10 @@ test('skill client manages several projects in a private store and never prints 
     new Promise<string>((done, fail) => {
       const child = spawn(
         process.execPath,
-        ['.claude/skills/shipany-admin/scripts/admin-client.mjs', ...args],
+        [
+          '.claude/skills/xianfeng-tanstack-admin/scripts/admin-client.mjs',
+          ...args,
+        ],
         { env }
       );
       let out = '';

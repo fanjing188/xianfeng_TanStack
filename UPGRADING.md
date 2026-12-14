@@ -46,6 +46,17 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-14 · xianfeng_Tanstack 品牌与管理客户端迁移
+
+本次更新涉及命名与接入协议，不增加业务表、权限或数据库迁移。旧版参考提交为 `c4d51c9`。需要核对历史名称时，在母模板执行 `git ls-tree -r --name-only c4d51c9 -- .claude/skills src/content/posts`，用 `git show c4d51c9:docs/admin-agent.md` 对照旧客户端配置。不要把凭证值写入升级记录。
+
+1. **保留站点身份。** 新建站点在 `src/product/site.json` 写入公开的 `name`，与功能预设独立。已有站点包括 legacy 保留自己的 `VITE_APP_NAME`、描述、域名、图标和双语文案，并在站点配置补上产品名作回退。模板名仅供母版演示。升级时移除自定义页脚的旧署名组件导入、调用、`builtWith` 参数和旧推广链接。同步清理自定义服务入口及页面头部的旧响应头与 generator 标记。
+2. **核对内容。** 两篇模板文章仅在母版演示中开放。子站的本地文章继续登记在 `BLOG_POST_SLUGS`，放在演示条件外。保留原有产品文章、分类与链接。旧介绍文章的新 slug 为 `what-is-xianfeng-tanstack`。已收录的产品 URL 如果仍有对应内容，在站点路由或托管平台逐条设置 301 到等价页面，否则按实际状态返回 404 或 410。核对两种语言、Sitemap、LLM 目录及缓存。
+3. **更新客户端环境。** 原管理员环境变量按后缀一一对应，URL → `XIANFENG_TANSTACK_ADMIN_URL`，TOKEN → `XIANFENG_TANSTACK_ADMIN_TOKEN`，PROJECT → `XIANFENG_TANSTACK_ADMIN_PROJECT`，CONFIG → `XIANFENG_TANSTACK_ADMIN_CONFIG`。新客户端不回读旧变量。仅在客户端密钥管理中更新名称，不加 VITE 前缀，不更改服务端密钥或数据库记录。原生产 AUTH_SECRET 保持不变，开发占位值不能用作生产密钥。
+4. **迁移凭证。** 先停止写入旧凭证文件，保留原件。可将新 CONFIG 指向原文件的绝对路径，或在得到授权后把文件复制到 `~/.xianfeng-tanstack/admin-projects.json`，目录权限 0700，文件权限 0600，已有同名文件时先核对项目，禁止覆盖。使用 [管理员指南](docs/admin-agent.md) 中的 projects 及指定项目的 list 验证，避免在日志中输出密钥。
+5. **更新接入。** 从可信版本重新安装整个 `.claude/skills/xianfeng-tanstack-admin/`，保留原客户端备份。更新 MCP 配置的服务名 `xianfeng-tanstack-admin`、本地脚本路径和上述环境变量并重启客户端。远程 API、MCP URL 和已签发令牌格式不变。外部沙盒父窗口同步改为监听 `xianfeng-tanstack-preview:navigate` 和 `xianfeng-tanstack-preview:links`，分别验证 path 和 links。已有 Cloudflare 数据库绑定与实际资源名称保持原值，示例名只用于新建。
+6. **验证和回退。** 核对产品页、页脚、文章直达、后台管理和只读 MCP 调用。需要回退时一起恢复升级前的站点提交、客户端、密钥引用、沙盒监听和路由规则；保留新增产品资料与凭证，不删除真实数据。其他历史升级事项仍按基线逐条评估。
+
 ## 2026-12-14 工具站设计系统 P0
 
 本次为新工具站的首页和工具工作区加入可复用布局、独立的产品设计令牌和本地设计预览。原有站点可按各自的产品计划接入，已有页面继续使用其现行组件与外观配置。
@@ -364,25 +375,6 @@ now comes from `AUTH_COOKIE_PREFIX`, or else a slug of `VITE_APP_NAME` (e.g.
 
 Local dev sessions sign out once after the upgrade. No schema, permission or
 production changes.
-
----
-
-## 2026-10-17: ShipAny attribution markers
-
-- Every response now carries `X-Powered-By: ShipAny`, and every page has
-  `<meta name="generator" content="ShipAny">`. Both identify the stack, much
-  like WordPress's generator tag.
-- The footer's "Built with ShipAny" badge inherits the surrounding text
-  color, and `SiteFooter` takes `builtWith="pill" | "text"`.
-- `LICENSE` clarifies that the "Built with ShipAny" link is optional: keep,
-  restyle, move or remove it. Only copyright notices in the source code must
-  stay.
-
-### Action required
-
-- [ ] **Customized `src/server.ts` / `__root.tsx` / `site-footer.tsx`**:
-      merge the template changes (`withPoweredBy` in the server entry, the
-      generator meta, the `builtWith` prop).
 
 ---
 

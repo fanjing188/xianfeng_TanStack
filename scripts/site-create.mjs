@@ -359,7 +359,12 @@ function populate(target, state) {
   files.set(
     productFile,
     Buffer.from(
-      json({ preset: state.preset, examples: state.examples, overrides: {} })
+      json({
+        name: state.name,
+        preset: state.preset,
+        examples: state.examples,
+        overrides: {},
+      })
     )
   );
   files.set(

@@ -253,6 +253,7 @@ test('creates independent site with Git baseline and private SaaS files', (t) =>
   assert.deepEqual(
     JSON.parse(readFileSync(join(target, 'src/product/site.json'), 'utf8')),
     {
+      name: 'my-tools',
       preset: 'saas',
       examples: ['compress', 'text', 'ai', 'unit'],
       overrides: {},

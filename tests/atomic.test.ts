@@ -13,10 +13,12 @@ import { and, eq } from 'drizzle-orm';
 // batch and error semantics. ATOMIC_PG_URL (a Postgres server URL) uses a
 // throwaway database for the transaction path — run via `pnpm test:atomic:pg`,
 // which maps the schema to schema.postgres.ts.
-const directory = await mkdtemp(join(tmpdir(), 'shipany-atomic-test-'));
+const directory = await mkdtemp(
+  join(tmpdir(), 'xianfeng-tanstack-atomic-test-')
+);
 const pgServer = process.env.ATOMIC_PG_URL;
 const useD1 = process.env.ATOMIC_D1 === '1';
-const pgDatabase = `shipany_atomic_${process.pid}`;
+const pgDatabase = `xianfeng_tanstack_atomic_${process.pid}`;
 const psql = (sql: string) =>
   execFileSync('psql', [pgServer!, '-Atc', sql], { stdio: 'pipe' });
 if (pgServer) {
@@ -68,12 +70,12 @@ if (useD1) {
   await writeFile(
     configPath,
     JSON.stringify({
-      name: 'shipany-atomic-test',
+      name: 'xianfeng-tanstack-atomic-test',
       compatibility_date: '2026-06-01',
       d1_databases: [
         {
           binding: 'DB',
-          database_name: 'shipany-atomic-test',
+          database_name: 'xianfeng-tanstack-atomic-test',
           database_id: '00000000-0000-4000-8000-000000000001',
         },
       ],

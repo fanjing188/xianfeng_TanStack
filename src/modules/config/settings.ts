@@ -1013,7 +1013,7 @@ export function getSettings(): Setting[] {
     },
 
     // ─── Storage / R2 ────────────────────────────────────────────────
-    // Keys mirror the original ShipAny Two (`r2_*`) so existing DB config is read as-is.
+    // Keys mirror the legacy storage configuration (`r2_*`) so existing DB config is read as-is.
     {
       name: 'r2_access_key',
       title: 'Cloudflare Access Key',

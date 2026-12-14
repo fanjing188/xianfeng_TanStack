@@ -1,5 +1,7 @@
+import site from '../product/site.json';
+
 export const AUTH_SECRET_PLACEHOLDER =
-  'shipany-dev-secret-change-in-production';
+  'xianfeng-tanstack-dev-secret-change-in-production';
 
 // Isomorphic env access:
 // - Public (client-visible) vars are VITE_-prefixed and read from
@@ -13,11 +15,23 @@ const procEnv: Record<string, string | undefined> =
 
 const publicEnv = (key: string) => metaEnv[key] ?? procEnv[key];
 
+const productName =
+  'name' in site && typeof site.name === 'string' ? site.name : '';
+const templateName = 'xianfeng_Tanstack';
+const configuredName = publicEnv('VITE_APP_NAME')?.trim();
+const appName =
+  configuredName && configuredName !== templateName
+    ? configuredName
+    : productName || templateName;
+export const isTemplateDemo = !productName && appName === templateName;
+
 export const envConfigs: Record<string, string> = {
   // App (public)
   app_url: publicEnv('VITE_APP_URL') ?? 'http://localhost:3000',
-  app_name: publicEnv('VITE_APP_NAME') ?? 'ShipAny',
-  app_description: publicEnv('VITE_APP_DESCRIPTION') ?? 'Ship your SaaS faster',
+  app_name: appName,
+  app_description:
+    publicEnv('VITE_APP_DESCRIPTION') ||
+    (isTemplateDemo ? 'Ship your SaaS faster' : appName),
   public_tool_analytics_id: publicEnv('VITE_TOOL_ANALYTICS_ID') ?? '',
   app_logo: publicEnv('VITE_APP_LOGO') ?? '/logo.svg',
 

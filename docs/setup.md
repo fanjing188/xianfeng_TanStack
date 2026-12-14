@@ -66,6 +66,6 @@ Keep `.env.example` minimal; don't add provider keys to it.
 - **D1** (`d1`, default) — zero external infra; binding `DB` in `d1_databases`
 - **Postgres via Hyperdrive** (`postgresql`) — binding `HYPERDRIVE` in `hyperdrive`; `src/core/db/postgres.ts` reads `connectionString` from the Workers env stashed on `globalThis.__CF_ENV__` by `src/server.ts`. `vite.config.ts` reads `vars.DATABASE_PROVIDER` at build time and keeps the matching driver in the Worker bundle (the others are stubbed). Schema/RBAC/admin scripts talk to the real Postgres directly (`DATABASE_URL`), never through Hyperdrive. Setup: `npx wrangler hyperdrive create <name> --connection-string="postgres://..."`, then fill the binding in `wrangler.jsonc` (template comments show the exact shape).
 
-## Cloud Sandbox Notes (ShipAny Code / e2b)
+## Cloud Sandbox Notes (e2b)
 
 For e2b preview use port 3000 and verify the sandbox proxy origin and auth settings before testing. Check actual browser and account availability. Use an authorized test account and keep credentials private. Follow the [schema change workflow](database.md) even in a sandbox.

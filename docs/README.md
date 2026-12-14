@@ -1,4 +1,4 @@
-# xianfeng_TanStack 开发导航
+# xianfeng_Tanstack 开发导航
 
 这是面向 Agent 快速开发和持续迭代的 SaaS 模板。给 Agent 一个目标、验收条件和允许操作的范围，让它完整阅读 [AGENTS.md](../AGENTS.md)。仓库自带工作流程，支持直接阅读 Markdown，无需全局 Skill、特定编辑器或协同平台。
 
@@ -16,7 +16,7 @@
 | 修复缺陷、迭代已有功能       | [项目进度](PROGRESS.md) 和最近的同类实现                                                                                                            | 先复现，沿页面、API、服务、数据库定位，补回归用例            |
 | 新增业务 API 或页面          | [new-module](../.claude/skills/new-module/SKILL.md)、[new-page](../.claude/skills/new-page/SKILL.md)                                                | 服务端鉴权与校验，双语页面，覆盖空态和失败态                 |
 | 提交后台任务、接收回调或轮询 | [new-task](../.claude/skills/new-task/SKILL.md) 和 [接入规范](task-system.md)                                                                       | 先确定受理与终态，复用已有 AI 流程，其他类型按需注册         |
-| 后台排查任务                 | [Agent 接口](admin-agent.md) 和 [shipany-admin](../.claude/skills/shipany-admin/SKILL.md)                                                           | 先发现授权操作，分开查正式任务、日志和未受理记录             |
+| 后台排查任务                 | [Agent 接口](admin-agent.md) 和 [xianfeng-tanstack-admin](../.claude/skills/xianfeng-tanstack-admin/SKILL.md)                                       | 先发现授权操作，分开查正式任务、日志和未受理记录             |
 | 工具站设计、页面内容         | [design-theme](../.claude/skills/design-theme/SKILL.md)、[new-static-page](../.claude/skills/new-static-page/SKILL.md)                              | 先读 [P0 设计规范](design-system.md)，检查桌面和手机         |
 | 子站同步母模板               | [升级说明](../UPGRADING.md)                                                                                                                         | `pnpm template:status` 找基线，`pnpm template:diff` 预览差异 |
 | 上线前验收                   | [launch-audit](../.claude/skills/launch-audit/SKILL.md)、[容器构建](container-build.md)、[Cloudflare](../.claude/skills/deploy-cloudflare/SKILL.md) | 分开报告本地验证、构建、迁移和发布状态                       |
