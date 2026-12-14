@@ -7,6 +7,8 @@ user-invocable: true
 
 # New Module — $ARGUMENTS
 
+先按[能力矩阵](../../../docs/product-capabilities.md)检查现有服务与产品目录。已有功能优先接入或扩展，只有缺少独立业务能力时才创建模块。涉及新服务时补充[配置与验证](../../../docs/configuration-guide.md)。
+
 Create a new module following the xianfeng_Tanstack module pattern.
 
 ## Step 1: Analyze Requirements

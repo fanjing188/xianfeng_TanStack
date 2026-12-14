@@ -1,10 +1,28 @@
 # xianfeng_Tanstack — Agent Instructions
 
-This is a **headless SaaS engine** — pre-wired business logic (payments, credits, subscriptions, auth, RBAC) with minimal UI. Users build their product pages on top of it.
+从用户已有需求开始，按任务读取专题。默认中文，先给用户可验证的结果。模板服务于免费工具、AI 与非 AI 商业产品，产品代码和品牌属于各自站点。
 
-## Tool-site workflow
+## 工作入口
 
-Start with the [existing brief](docs/tool-development.md) for a new site. Keep private inputs out of Git. Follow the [design guide](docs/design-system.md) for the homepage and workspace. Preserve site-specific files during upgrades. For an existing project, use the [task index](docs/README.md) to select only relevant steps. Check public pages against the [launch checklist](.claude/skills/launch-audit/SKILL.md) before release.
+- 先确认仓库、分支、worktree、现有改动和[项目进度](docs/PROGRESS.md)。只读任务不改文件。保护用户改动、未跟踪的工作 schema 和其他任务。
+- 新站从[五阶段流程](docs/tool-development.md)或 [quick-start](.claude/skills/quick-start/SKILL.md)开始。输入名称和已有产品文档即可，只追问影响业务、费用、隐私或授权的缺口。
+- 既有站按[任务导航](docs/README.md)找相关实现。修缺陷先复现再定向回归，改文案只查相关页面与语言，不重新跑建站流程。
+- 升级先读 [UPGRADING.md](UPGRADING.md)，确认基线、冲突、权限和迁移。保留子站产品、品牌与设计定制。源码同步和生产发布分开。
+- 仓库内操作手册在 `.claude/skills/`，可以直接阅读 Markdown。只加载与当前任务相关的手册。
+
+## 从需求到配置
+
+1. 按[产品能力](docs/product-capabilities.md)从输入、输出、处理位置、费用、身份和保留期限推导必要服务。优先复用现有能力，列出需开发的缺口。
+2. 使用 `pnpm site:create` 创建独立站点。light 在浏览器计算，server 允许工具 API，二者默认免数据库和登录。需要持久化或商业能力选择 saas。已有站沿用原配置。
+3. 按[SEO 规划](docs/seo-planning.md)确定公开入口与收录。参考图和品牌要求优先，Agent 主动定一版，按[设计系统](docs/design-system.md)维护 `DESIGN.md` 和 `src/product/design.css`。首页和工具工作区优先，其他页面沿用已有组件。
+4. 在[配置引导](docs/configuration-guide.md)同一张表中跟踪服务、环境、状态和验证结果。缺少账号时继续可独立开发的部分。不要在聊天中索要凭证。
+5. 按[上线检查](.claude/skills/launch-audit/SKILL.md)交付一份报告。区分本地开发、真实联调、具备上线条件和实际发布。未执行事项不能写成通过。
+
+## 授权边界
+
+- 只在用户授权的站点、环境和资源内操作。推送、PR、改写共享历史、部署、数据库写入和迁移、删除数据、敏感配置变更、真实外部测试与付费调用均须有相应授权。
+- 无授权或目标不明确时仅提供脱敏诊断与下一步，继续不依赖该决定的工作。测试环境不自动获得生产权限。
+- 产品简报、参考素材与原始用户数据保留在受控位置。公开页面只展示产品自身品牌与真实能力。
 
 ## Tech Stack
 
@@ -18,145 +36,19 @@ Start with the [existing brief](docs/tool-development.md) for a new site. Keep p
 - **Database:** Drizzle ORM — supports PostgreSQL, MySQL, SQLite, Turso, Cloudflare D1
 - **All code is self-contained** — no external packages for business logic. Payment, email, storage, AI, auth, and utils are inlined in `src/core/` and `src/lib/`.
 
-## Commands
+## 实现导航
 
-- `pnpm dev` — Vite dev server (port 3000)
-- `pnpm build` — Vite production build (always verify after changes)
-- `pnpm start` — Run the production server (`node .output/server/index.mjs`)
-- `pnpm db:setup` — Copy schema template based on `DATABASE_PROVIDER` (run once after clone)
-- `pnpm db:push` — Push schema to database (development — direct sync, may lose data)
-- `pnpm db:generate` — Generate SQL migration files (production — safe, reviewable)
-- `pnpm db:migrate` — Run pending migrations
-- `pnpm db:studio` — Drizzle Studio GUI
-- `pnpm check:tasks` / `pnpm test:tasks` — check task integration and run task lifecycle tests
-- `pnpm design:check` / `pnpm design:preview` / `pnpm design:verify` — check, preview locally at `/dev/design` and verify tool-site design
+| 任务       | 先看                                                       | 关键约束                                                                     |
+| ---------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 路由与组件 | [前端](docs/frontend.md)                                   | 文件路由不带语言前缀，使用语言感知导航，不手改生成文件                       |
+| 表单与数据 | [数据请求](docs/forms.md)                                  | 使用现有请求、校验和表格组件                                                 |
+| 新增业务   | [架构](docs/architecture.md)、[服务端](docs/backend.md)    | API 负责鉴权、解析与调用，业务留在模块，跨模块按已记录的依赖与服务端编排处理 |
+| 权限与运营 | [管理接口](docs/admin-agent.md)、[事件](docs/events.md)    | 先发现可用操作，遵守权限上限和数据归属                                       |
+| 投稿、订单 | [投稿](docs/guest-posts.md)、[资金安全](docs/security.md)  | 收款、履约、退款和下架遵循既有路径                                           |
+| AI 生成    | [AI 产品](docs/ai-product.md)                              | 功能选择模型，复用任务、审核、私有交付及积分账本                             |
+| 环境或部署 | [本地配置](docs/setup.md)、[容器](docs/container-build.md) | 区分构建期公开值、服务端密钥与后台设置                                       |
 
-### First-time setup
-
-```bash
-pnpm install              # install dependencies (postinstall auto-copies sqlite schema)
-cp .env.example .env.development   # then set DATABASE_PROVIDER, DATABASE_URL, AUTH_SECRET, etc.
-pnpm db:setup             # copy the matching schema template (if not sqlite)
-pnpm db:push              # create tables
-pnpm dev                  # start dev server
-```
-
-**Env files:** copy `.env.example` → `.env.development` for local dev (gitignored). The `db:*`
-loader (`scripts/with-env.ts`) and Vite (`loadEnvFiles()` called from `vite.config.ts`) both
-resolve `.env.{NODE_ENV}` before `.env.local`/`.env`, so `.env.development` is the canonical local
-file and server-side `process.env` is populated from it. `.env.example` is the committed template —
-keep it in sync when adding a new env var to `src/config/index.ts`.
-
-### Schema change workflow
-
-**Development** (fast iteration, ok to lose data):
-
-1. Edit `src/config/db/schema.ts`
-2. `pnpm db:push`
-
-**Production** (safe, reversible):
-
-1. Edit `src/config/db/schema.ts`
-2. `pnpm db:generate` — creates migration SQL in `/drizzle/`
-3. Review the generated SQL — check for destructive operations (DROP COLUMN, etc.)
-4. `pnpm db:migrate` — apply to database
-
-**Rule:** Agent should use `db:push` during development. For production deployments, always use `db:generate` + `db:migrate` and ask the user to review the migration before applying.
-
-## Architecture
-
-```
-src/
-├── core/                        # Infrastructure — every project uses this
-│   ├── db/                      # Multi-DB (PostgreSQL, MySQL, SQLite, D1)
-│   ├── auth/                    # better-auth (server + client) + RBAC
-│   ├── i18n/                    # navigation.tsx (locale-aware Link/router) + dynamic.ts (tDynamic)
-│   ├── payment/                 # Payment providers (Stripe, PayPal, Creem)
-│   ├── email/                   # Email providers (Resend)
-│   ├── storage/                 # Storage providers (S3, R2)
-│   └── ai/                     # AI providers (Replicate, Gemini, Fal, Kie)
-│
-├── modules/                     # Business logic — independently removable
-│   ├── payment/service.ts       # Checkout, webhook, order + subscription + credit atomicity
-│   ├── subscriptions/service.ts # Subscription lifecycle (CRUD, status transitions)
-│   ├── credits/service.ts       # FIFO consumption, expiration, revocation, auto-grant
-│   ├── apikeys/service.ts       # API key CRUD + validation
-│   ├── rbac/service.ts          # Role/permission checks, wildcard matching
-│   ├── config/service.ts        # DB key-value config with 1h cache
-│   ├── tasks/service.ts         # Shared task runs, lifecycle events, and rejected requests
-│   ├── ai-tasks/service.ts      # AI task tracking with credit deduction/revocation
-│   ├── notify/service.ts        # Bot notifications (paid orders) + client-safe templates.ts
-│   ├── guest-posts/service.ts   # Paid guest posts: pay → review → publish (refund on reject)
-│   └── events/service.ts        # Product events (recordEvent) shown in the admin user timeline
-│
-├── config/
-│   ├── index.ts                 # All env vars (app, db, auth, stripe, resend, storage, ai, locale)
-│   ├── db/schema.ts             # All table definitions (built-in + custom tables)
-│   └── locale/index.ts          # localeNames map for the language-switcher UI (locales live in project.inlang)
-│
-├── messages/{en,zh}.json        # Translation source — flat dot-keyed (e.g. "landing.hero.headline")
-├── project.inlang/settings.json # Inlang project config (locales, baseLocale, plugins)
-├── paraglide/  (src/paraglide/) # Generated message fns + runtime — gitignored, rebuilt by the vite plugin
-│
-├── server.ts                    # Nitro entry — wraps the handler in paraglideMiddleware (locale via AsyncLocalStorage)
-├── router.tsx                   # getRouter — creates the router instance + rewrite (deLocalizeUrl/localizeUrl)
-├── routeTree.gen.ts             # Generated route tree (do not edit by hand)
-├── routes/                      # File-based routes (pages + API) — locale-free paths; URL prefix handled by rewrite
-│   ├── __root.tsx               # HTML shell: QueryClientProvider, fonts, ThemeProvider, Toaster, Analytics, hreflang, notFound
-│   ├── index.tsx                # Homepage
-│   ├── pricing.tsx              # e.g. createFileRoute('/pricing') — no locale segment
-│   ├── (auth)/                  # Sign-in, sign-up (route group)
-│   ├── (pages)/                 # MDX static pages: <slug>.tsx routes + -static-page.tsx factory
-│   ├── settings/                # User dashboard pages (route.tsx = layout + nav)
-│   ├── admin/                   # Admin panel pages (route.tsx = layout + nav)
-│   └── api/                     # Server routes — REST endpoints
-│
-├── content/pages/               # MDX content for static pages (<slug>.{en,zh}.mdx)
-├── hooks/                       # Shared react-query hooks (use-public-config, use-user-permissions, use-mobile)
-├── blocks/                      # Zero-config page sections: read i18n, wire data into components
-│                                # e.g. hero, features, pricing-section, header, footer
-├── components/                  # Reusable UI: all content via props, no i18n reads
-│   │                            # e.g. site-header, site-footer, pricing, app-sidebar
-│   ├── data-table.tsx           # Paginated table (TanStack Table, manual pagination, `loading` prop)
-│   ├── form-field.tsx           # TextField — TanStack Form field wired to a labeled Input
-│   ├── mdx-components.tsx        # MDX element styling (mdxComponents for MDXProvider)
-│   └── ui/                      # shadcn/ui primitives (add via `npx shadcn add`)
-├── styles/globals.css           # Theme tokens (oklch CSS variables)
-└── lib/                         # Utilities (api-client, query-client, hash, resp, cookie, cache, rate-limit, time, env, cn)
-```
-
-Key entry files:
-
-- `vite.config.ts` — plugins: mdx → tailwindcss → **paraglideVitePlugin** (outdir `./src/paraglide`, `strategy: ['url','cookie','baseLocale']`, `urlPatterns` for the `/zh` prefix) → tanstackStart → viteReact → nitro. Calls `loadEnvFiles()` so server-side `process.env` is populated from `.env.{NODE_ENV}`.
-- `src/server.ts` — Nitro fetch entry; wraps the request in `paraglideMiddleware` so `getLocale()` resolves server-side.
-- `src/router.tsx` — exports `getRouter`; its `rewrite` runs Paraglide `deLocalizeUrl`/`localizeUrl` so routes stay locale-free while URLs gain the `/zh` prefix.
-- `src/routes/__root.tsx` — HTML shell (`QueryClientProvider` + `ReactQueryDevtools` in dev, fonts via `@fontsource` + a Google Fonts `<link>` for Noto Serif SC, `ThemeProvider`/`Toaster`/`GoogleOneTap`/`Analytics`, hreflang `<link>`s, `notFoundComponent`).
-- `src/routeTree.gen.ts` — generated; never edit by hand.
-
-## Module System
-
-Every module in `src/modules/` is a **standalone service file** that:
-
-- Imports only from `@/core/`, `@/config/`, `@/lib/`, or `drizzle-orm`
-- Exports pure functions (no React, no route handlers)
-- Can be deleted without breaking other modules
-
-### How modules connect to routes
-
-```
-User Request → API Route (src/routes/api/*) → Module Service (src/modules/*) → Database
-```
-
-API routes are thin server-route wrappers — they check auth, parse params, call the service, return JSON.
-
-### Module dependency rules
-
-- Modules depend on `core/`, `config/`, `lib/`, and `drizzle-orm` — never on other modules' internals
-- Exception: `payment/service.ts` calls `credits/` and `subscriptions/` because payment success triggers credit granting and subscription creation. This is the ONE allowed cross-module dependency.
-- `ai-tasks/service.ts` calls `credits/` for consumption/revocation. This is the second.
-- `payment/service.ts` also calls `notify/` to push a bot message (Telegram/Feishu/WeCom, configured in the admin Notify tab) after a paid order commits. Channel senders live in `@/core/notify`.
-- `payment/service.ts` calls `guest-posts/` (`planGuestPostFulfillment`, `planGuestPostRefund`) so a paid guest post order publishes its article, and a refund takes it down, in the same atomic write. This is the third.
-- All other modules are fully independent.
+公开生图缺少真实内容审核时默认阻塞上线。站长明确评估后按 AI 专项记录例外，不改写验收事实。演示入口与模拟服务只用于隔离开发。
 
 ### Shared task lifecycle
 
@@ -177,415 +69,15 @@ Use allowlisted summaries and stable codes in task diagnostics. Keep request bod
 prompts, media, credentials, signed URLs, and raw provider responses out of shared
 task records and events. Protect task reads by owner or admin permission.
 
-## Key Patterns
+## Database Schema
 
-### i18n (translations)
-
-i18n is powered by **Paraglide JS** (`@inlang/paraglide-js`). Messages are compiled into tree-shakeable functions — there is no provider, no `useTranslations` hook, no `useLocale`.
-
-**Message source:** flat dot-keyed JSON in `messages/en.json` and `messages/zh.json` (~675 keys). The key prefix is the old namespace, e.g. `"landing.hero.headline"`, `"common.nav.profile"`, `"admin.users.credits_granted"`. The Inlang project config lives at `project.inlang/settings.json`. The compiler output `src/paraglide/` is **gitignored** and regenerated by the vite plugin on each build/dev.
-
-**Components (any component — they're all regular React):**
-
-```tsx
-import { m } from '@/paraglide/messages.js';
-
-export function MyButton() {
-  return <button>{m['landing.nav.get_started']()}</button>;
-}
-```
-
-- With params: `m['common.table.total']({ count })`
-- Explicit locale (e.g. in a loader): `m['landing.pricing.title']({}, { locale })`
-- Runtime-built keys (tab labels, keyed lists): `tDynamic(key)` from `@/core/i18n/dynamic`. Prefer static `m['ns.key']()` whenever the key is known — dynamic access opts the bundle out of tree-shaking.
-
-**Adding a translation:** add the key to **both** `messages/en.json` and `messages/zh.json`, then call `m['the.key']()`. No per-namespace folders, no `localeMessagesPaths` registration — `src/config/locale/index.ts` now only exports `localeNames` for the switcher UI.
-
-**Locale runtime:** `import { getLocale, setLocale, localizeHref, localizeUrl, locales, baseLocale } from '@/paraglide/runtime.js'`. `getLocale()` works in components and in loaders (server-side via the `paraglideMiddleware` AsyncLocalStorage, client-side after hydration).
-
-**Switching locale:** call `setLocale('zh')` — it writes the `PARAGLIDE_LOCALE` cookie and triggers a full reload. See `src/components/locale-selector.tsx` / `user-menu.tsx`.
-
-**Locale-aware links:** Use `Link` from `@/core/i18n/navigation` instead of a raw anchor for pages. Internal hrefs stay **locale-free** (`href="/pricing"`); the router rewrite localizes the output URL (en = no prefix, zh = `/zh`). `useRouter`/`usePathname` come from the same module.
-
-### Pages & route metadata
-
-Pages are file routes living directly under `src/routes/**` — **there is no `{-$locale}` segment**. URL locale prefixes are handled entirely by the router `rewrite` (`src/router.tsx`) + `paraglideVitePlugin` `urlPatterns` (`vite.config.ts`) + `paraglideMiddleware` (`src/server.ts`). So `createFileRoute` paths have no locale segment:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router';
-
-import { m } from '@/paraglide/messages.js';
-
-function PricingPage() {
-  return <h1>{m['landing.pricing.title']()}</h1>;
-}
-
-export const Route = createFileRoute('/pricing')({
-  component: PricingPage,
-});
-```
-
-Layouts are `route.tsx` files in a folder that render `<Outlet />`. Route groups `(auth)`, `(pages)` work like Next. Colocated non-route files use a `-` prefix (e.g. `-settings-form.tsx`).
-
-Metadata replaces `generateMetadata` — declare it on the route's `head`. When a title/description needs the active locale, resolve it in the `loader` with `getLocale()` and pass it to the message function (see `src/routes/pricing.tsx` and `(pages)/-static-page.tsx`):
-
-```tsx
-export const Route = createFileRoute('/pricing')({
-  loader: () => {
-    const locale = getLocale();
-    return { title: m['landing.pricing.title']({}, { locale }) };
-  },
-  head: ({ loaderData }) => ({
-    meta: loaderData ? [{ title: loaderData.title }] : [],
-  }),
-  component: PricingPage,
-});
-```
-
-`notFound()` and `redirect()` are imported from `@tanstack/react-router`.
-
-### Client data fetching (TanStack Query + api-client)
-
-Components never call `fetch` directly — they use **TanStack Query** over the typed `@/lib/api-client`. `QueryClientProvider` is mounted in `src/routes/__root.tsx` (`src/lib/query-client.ts`: a fresh client per SSR request, a browser singleton).
-
-`@/lib/api-client` unwraps the `respData`/`respErr` envelope (`{ code, message, data }`) and throws `ApiError` on `code !== 0`:
-
-- `apiGet`/`apiPost`/`apiPut`/`apiPatch`/`apiDelete`
-- `pageQuery(base, { page, pageSize, search })` — builds the list query string
-- `PageResult<T>` = `{ items: T[]; total: number }`
-
-**List query** (paginated, keeps previous page while fetching):
-
-```tsx
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-
-import { apiGet, pageQuery, type PageResult } from '@/lib/api-client';
-
-const listQuery = useQuery({
-  queryKey: ['admin-users', page, debouncedSearch],
-  queryFn: () =>
-    apiGet<PageResult<User>>(
-      pageQuery('/api/admin/users', {
-        page,
-        pageSize: 10,
-        search: debouncedSearch,
-      })
-    ),
-  placeholderData: keepPreviousData,
-});
-// listQuery.data?.items, listQuery.data?.total, listQuery.isFetching
-```
-
-**Mutation** (invalidate + toast on success):
-
-```tsx
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-
-import { apiPost } from '@/lib/api-client';
-
-const queryClient = useQueryClient();
-const mutation = useMutation({
-  mutationFn: (vars: { userId: string; credits: number }) =>
-    apiPost('/api/admin/users/credits', vars),
-  onSuccess: () => {
-    toast.success(m['admin.users.credits_granted']());
-    queryClient.invalidateQueries({ queryKey: ['admin-users'] });
-  },
-  onError: (e: Error) => toast.error(e.message),
-});
-```
-
-Shared hooks live in `src/hooks/` — `usePublicConfig()` (`use-public-config.ts`) and `useUserPermissions()` (`use-user-permissions.ts`). Pass `listQuery.isFetching` to `<DataTable loading={...} />`.
-
-### Forms (TanStack Form + zod)
-
-Forms use **TanStack Form** with zod validation and the `TextField` helper from `@/components/form-field`:
-
-```tsx
-import { useForm } from '@tanstack/react-form';
-import { z } from 'zod';
-
-import { TextField } from '@/components/form-field';
-
-const schema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-});
-
-const form = useForm({
-  defaultValues: { email: '', password: '' },
-  validators: { onSubmit: schema },
-  onSubmit: async ({ value }) => {
-    /* ... */
-  },
-});
-
-<form
-  onSubmit={(e) => {
-    e.preventDefault();
-    form.handleSubmit();
-  }}
->
-  <form.Field name="email">
-    {(field) => (
-      <TextField
-        field={field}
-        label={m['common.sign.email_title']()}
-        type="email"
-      />
-    )}
-  </form.Field>
-  <form.Subscribe selector={(s) => s.isSubmitting}>
-    {(isSubmitting) => (
-      <Button type="submit" disabled={isSubmitting}>
-        Submit
-      </Button>
-    )}
-  </form.Subscribe>
-</form>;
-```
-
-See `src/routes/(auth)/sign-in.tsx` and the admin dialog forms for reference.
-
-### Route loaders & server functions
-
-Server-side work happens in route `loader`s or `createServerFn` — not in components. Components never import server-only modules (`@/modules/*`, `@/core/db`); they fetch from API routes or call server functions.
-
-```tsx
-import { getAuth } from '@/core/auth';
-
-// inside a route loader, beforeLoad, or a createServerFn handler
-const auth = getAuth();
-const session = await auth.api.getSession({ headers: request.headers });
-```
-
-Auth on the client uses `useSession` from `@/core/auth/client`.
-
-### API routes (server routes)
-
-Files live under `src/routes/api/**` and serve the same `/api/**` URLs as before:
-
-```ts
-import { createFileRoute } from '@tanstack/react-router';
-
-import { getAuth } from '@/core/auth';
-import { respData, respErr } from '@/lib/resp';
-
-async function GET({ request }: { request: Request }) {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) return respErr('Unauthorized');
-  // call module service...
-  return respData(result);
-}
-
-export const Route = createFileRoute('/api/<feature>')({
-  server: { handlers: { GET } },
-});
-```
-
-Dynamic params: `$provider.ts` → `params.provider`. Catch-all: `$.ts`. better-auth mounts at `src/routes/api/auth/$.ts` via `auth.handler(request)`. `respData`/`respErr`/`respPage` are unchanged, from `@/lib/resp`.
-
-### Database queries
-
-```ts
-import { eq } from 'drizzle-orm';
-
-import { db } from '@/core/db';
-import { someTable } from '@/config/db/schema';
-
-const rows = await db()
-  .select()
-  .from(someTable)
-  .where(eq(someTable.userId, id));
-```
+- 按[数据库手册](docs/database.md)核对方言和结构。共享结构变更维护 SQLite、PostgreSQL、MySQL 三份模板，子站工作副本 `src/config/db/schema.ts` 由站点维护。核对差异后手工移植，避免覆盖。
+- `pnpm db:setup` 会覆盖工作副本。`pnpm db:push` 仅限获准的可丢弃开发库。`pnpm rbac:init` 仅限授权的新站首次初始化。云沙盒同样适用。
+- 生产迁移先生成、审阅 SQL 和回退方案，获准后执行。不得假定建表、授权和上线会随代码同步自动发生。
 
 ### Atomic writes (money, credits, anything multi-statement)
 
-**Never use `db().transaction()` for writes that must succeed together.** D1 has
-no interactive transactions, and on D1 `transaction()` just runs the callback
-statement by statement. A failure halfway leaves partial data, such as a paid
-order with no credits. Use `atomic()` from `@/core/db/atomic` instead. It runs
-the steps as one `batch()` on D1/SQLite/Turso and as a real transaction on
-Postgres/MySQL:
-
-```ts
-import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
-
-// 1. Read everything first, and decide in JS (no reads between writes).
-// 2. Build every write up front from `q` (never `db()`), and state each
-//    condition as a guard instead of an `if`.
-try {
-  await atomic((q) => [
-    guard({
-      table: order,
-      column: 'userId', // any NOT NULL column of `table`
-      where: eq(order.id, id),
-      require: eq(order.status, 'created'), // must hold for every matched row
-      message: 'Order already settled',
-    }),
-    q.update(order).set({ status: 'paid' }).where(eq(order.id, id)),
-    credits > 0 && q.insert(credit).values(newCredit), // falsy steps are skipped
-  ]);
-} catch (e) {
-  if (e instanceof AtomicGuardError) return; // lost the race: already handled
-  throw e;
-}
-```
-
-- Guards see the earlier steps' writes. Use them as preconditions (claim a
-  row before updating it) or postconditions (`remaining_credits >= 0` after a
-  relative decrement).
-- Prefer relative updates (``sql`${col} - ${n}` ``) plus a guard over writing
-  values computed from a stale read.
-- Credits: `planConsume()` / `planDeductForRefund()` return steps you can
-  bundle into your own `atomic()` call (see `ai-tasks/service.ts`).
-- D1 limits: at most **100 bound parameters per statement**, so chunk large
-  `inArray` lists (≤ 90) and multi-row inserts. Keep a batch to a modest number
-  of statements.
-- Test on the D1 path: `pnpm test:atomic` (SQLite batch),
-  `pnpm test:atomic:d1` (real local D1 via wrangler), and
-  `ATOMIC_PG_URL=… pnpm test:atomic:pg` (Postgres transaction).
-
-### Guest posts (paid articles)
-
-Off until an admin turns on Settings → Users → Guest Posts. Outside authors
-write at `/settings/guest-posts` and pay to submit; an admin reviews at
-`/admin/guest-posts` and approves (publishes to `/blog`), requests changes
-(the author resubmits free) or rejects, which refunds the order. `/guest-post` is the public pitch page. Packages and prices
-live in `src/config/pricing.ts` (like the main plans): edit the
-`kind: 'guest_post'` entries, or add one in the same shape.
-
-- The article is a `post` row with `type = 'guest'`, kept `draft` until
-  approved; `guest_post` tracks the submission. Its checkout orders carry
-  `order.reference = 'guest_post:<id>'`: settlement reads it to submit the
-  paid draft, and a refund of that order rejects the submission (or takes a
-  published one down) in the same atomic write.
-  The generic posts admin/API refuses `guest` posts.
-- `order.reference` is the generic hook for any product tied to a specific
-  record (`<kind>:<id>`): pass `reference` to `createCheckout()`, then
-  fulfill from `existingOrder.reference` in `settleCheckoutOrder`.
-- Packages are `pricingCatalog` entries with `kind: 'guest_post'` (price and
-  `maxLinks`). They're sold only by `/api/guest-posts/$id/checkout`; the
-  generic checkout refuses them.
-- Rejecting refunds, so it has its own permission (`admin.guest-posts.reject`)
-  that seeds never grant through a wildcard. No admin action marks one paid. Every
-  external link in a guest post renders `rel="sponsored nofollow"` and the
-  page shows a Sponsored label. Keep both: search engines require them for
-  paid links.
-- On the published page, its external links also get
-  `utm_source=<site host>&utm_medium=guest_post` (render time only; links
-  the author already tagged with any `utm_` parameter are left alone).
-- Authors pick the slug (`normalizeSlug`: 3–80 chars of `a-z0-9-`); an empty
-  one comes from the title. `?preview=1` on `/blog/<slug>` shows an unpublished
-  post to its author and to admins only (noindex).
-- Word/link limits are counted by `src/lib/guest-post-rules.ts`, shared by the
-  server and the editor so a submit that would fail never saves.
-- A paid submit or a resubmit calls `notifyGuestPostSubmitted` (bot message,
-  `notify_guest_post_enabled`, on by default). No emails: authors read the
-  review result on their list page. Keep it that way unless the project adds
-  a mail flow for everything.
-
-### User-center feature switches
-
-Optional user pages (credits, billing, payments, API keys, tickets) are
-switched at Settings → Users → User Features. Defaults live in
-`src/config/user-features.ts` (`USER_FEATURES`; API keys off).
-
-- Nav entries and widgets: `useUserFeatures()` from `@/hooks/use-user-features`.
-- Pages: wrap the component in `<FeatureGate feature="...">`
-  (`src/routes/settings/-feature-gate.tsx`); it redirects to `/settings`.
-- API routes that must refuse while off:
-  `await userFeatureEnabled('<name>_enabled')` from `@/server/user-features`.
-- A new switch: add it to `USER_FEATURES`, a field in
-  `modules/config/settings.ts` (`tab: 'user'`), and expose it from
-  `/api/config/public`.
-- Confirmations use `useConfirm()` (`@/hooks/use-confirm`), not
-  `window.confirm`.
-
-### Product events (admin user timeline)
-
-The admin user detail page shows a timeline of everything a user did. Orders,
-subscriptions, credits, AI tasks and tickets appear automatically. For
-anything else:
-
-- **Nothing records it yet** (paywall hit, plan picked, risk flag): register
-  the kind in `src/config/events.ts`, then record it.
-  - Server: `await recordEvent({ userId, kind, detail })` from
-    `@/modules/events/service`. It never throws. Call it from the API route,
-    not from another module's service, because modules don't import each
-    other.
-  - Browser: `track(kind, detail)` from `@/lib/track`, only for kinds marked
-    `client: true`. Never mark money, risk or permission events `client`,
-    because anyone can send those.
-  - `detail` is flat: at most 10 keys of short strings, numbers or booleans.
-    Never put secrets or personal data in it.
-- **Already a row in your own table**: add a source to
-  `src/server/admin/timeline-sources.ts` instead of recording it twice.
-- Label each kind with `admin.user_detail.timeline_<kind>` in both
-  `messages/en.json` and `messages/zh.json`.
-
-### Appearance (theme, font, size, sidebar)
-
-The site's look comes from code by default: the `:root`/`.dark` palette and
-fonts in `src/styles/globals.css`, `DEFAULT_APPEARANCE` (sidebar variant and
-collapse) and `DEFAULT_COLOR_MODE` (light/dark) in `src/config/appearance.ts`.
-Use these settings for shared site appearance. For scoped tool-site design, use `src/product/design.css` and consult the site's `DESIGN.md`.
-
-An admin can turn on **Settings → General → Appearance**
-(`appearance_enabled`, off by default). Then the presets in
-`src/config/appearance.ts` take over: built-in color themes (the
-`[data-theme='<id>']` blocks in `globals.css`, applied on `<html>`), font,
-font size, sidebar layout and light/dark. Optionally, users may pick their own
-theme color from the user menu. Values are resolved in the root loader and
-read with `useAppearance()` from `@/hooks/use-appearance`.
-
-- Text inside the dashboard sidebar uses `sidebar-foreground` tokens, never
-  `foreground`/`muted-foreground`, so it stays readable on colored sidebars.
-- Don't hard-code `ThemeProvider` props or `AppSidebar` `variant` /
-  `collapsible`. They carry the admin's settings.
-
-### shadcn/ui v4 (Base Nova)
-
-- **No `asChild` prop.** Use `className={cn(buttonVariants())}` on Link instead.
-- Add components: `npx shadcn add button card dialog` (`components.json` has `rsc: false`)
-- Theme colors in `src/styles/globals.css` as CSS variables (oklch)
-
-### Blocks vs Components
-
-- **`src/blocks/`** — zero-config page sections. Read i18n (`m['...']()` from `@/paraglide/messages.js`), build the content config, and pass it to a component. Drop into pages as `<Hero />`, `<Pricing />`, `<Header />`, `<Footer />` with no props.
-- **`src/components/`** — reusable UI. All content arrives via props; no i18n reads inside. Covers shadcn primitives (`components/ui/`), marketing shells (`SiteHeader`, `SiteFooter`), authenticated-app shells (`AppSidebar`, `AppLayout`), and pure primitives like `PricingTable`.
-- **Rule:** a file reads translations → block. A file takes all content via props → component.
-- **Pattern:** pages consume only blocks. Blocks read i18n and configure components. Components render — they don't know the app's content.
-- **Naming:** `site-*` = public marketing chrome (`SiteHeader`, `SiteFooter`). `app-*` = authenticated-app chrome (`AppSidebar`, `AppLayout`). These are separate surfaces — don't merge them.
-
-### Template Philosophy: Blocks Are Disposable, Components Are Durable
-
-This repo ships with a default landing page (`blocks/header`, `hero`, `features`, `pricing`, `footer`) so a fresh clone has something to render. **That content is demo material — it's expected to be rewritten for any real project.**
-
-For a new tool site, use the existing tool homepage and workspace layouts with the site design contract above. The following demo landing page guidance applies to projects starting from the legacy marketing homepage.
-
-1. **Keep** `src/components/*` and `src/components/ui/*` — they're the durable primitives (`PricingTable`, `SiteHeader`, `SiteFooter`, `AppSidebar`, shadcn UI). These are the chassis.
-2. **Rewrite** `src/blocks/*` — delete the demo blocks, write new ones that wire the user's real content and i18n into the primitives. Or compose fresh sections directly.
-3. **Rewrite** `src/routes/index.tsx` — it's ~17 lines of pure composition. Recompose from the new blocks.
-4. **Rewrite** the `landing.*` keys in `messages/en.json` and `messages/zh.json` — the translations that feed the blocks.
-
-See [quick-start](.claude/skills/quick-start/SKILL.md) to start a new tool site and [design-theme](.claude/skills/design-theme/SKILL.md) for its first design.
-
-The split is not cosmetic — it's **what survives a rebrand**. Primitives survive; block content doesn't.
-
-## Adding a New Feature
-
-1. **Need new DB tables?** Add to `src/config/db/schema.ts` (under the "Custom tables" section), run `pnpm db:push`
-2. **Create module service:** `src/modules/<feature>/service.ts` — pure business logic (unchanged)
-3. **Create API server route:** `src/routes/api/<feature>.ts` — `createFileRoute(...)` with `server.handlers`, calling the service (unchanged)
-4. **Create page:** `src/routes/settings/<feature>.tsx` (or `admin/<feature>.tsx`) — `useQuery` + `@/lib/api-client` to fetch from the API
-5. **Add translations:** add `settings.<feature>.*` (or `admin.<feature>.*`) keys to **both** `messages/en.json` and `messages/zh.json`
-6. **Add nav entry:** Update the nav array in the layout `src/routes/settings/route.tsx` (or `admin/route.tsx`)
-7. **Need a static page?** Add an MDX file at `src/content/pages/<slug>.{en,zh}.mdx` plus a thin route file `src/routes/(pages)/<slug>.tsx` using `staticPageRouteOptions('<slug>')` from `(pages)/-static-page.tsx`
-
-Or use skills: `/new-module`, `/new-page`, `/new-static-page`. For work with a tracked lifecycle, start with `/new-task` and compose it with the module and page skills as needed.
+用 `atomic()` 和 `guard` 保证多步写入整体成功。先读，再构造写入与条件，避免依赖 D1 交互式事务。金额用相对更新与约束防并发。D1 单条语句最多 100 个绑定参数，按[原子写入示例](docs/database.md)拆分并验证目标方言。
 
 ## Security & Integrity Rules for New Features
 
@@ -617,7 +109,7 @@ money, credits, permissions, secrets, or user input:
    - Code that assigns roles or permissions must reject anything beyond the
      caller's own permissions (`beyondCeiling` in `src/server/admin/ceiling.ts`).
 4. **Secrets**
-   - Store secrets through `saveConfigs` (encrypted at rest) and return them
+   - Store secrets through `saveConfigs` (set `CONFIG_ENCRYPTION_KEY` for encryption at rest) and return them
      only masked.
    - If a setting is a URL that a saved secret gets sent to, add it to
      `ENDPOINT_SECRETS` in `src/modules/config/service.ts`. Changing the URL
@@ -644,144 +136,24 @@ When a change requires existing projects to act (schema, env, permission
 codes, renamed exports, user-visible behavior), add an entry to
 `UPGRADING.md` in the same change.
 
-## Agent Skills
-
-Project skills live in `.claude/skills/` (canonical) with cross-agent symlinks
-at `.agents/skills`, `.codex/skills`, and `.cursor/skills` — all four resolve to
-the same files (SKILL.md open standard, agentskills.io). If your agent runtime
-doesn't auto-discover skills, read `.claude/skills/<name>/SKILL.md` and follow
-it when the task matches:
-
-| Skill               | When to use                                                                                                    |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `quick-start`       | Create an independent tool site from a brief, reference image or brand requirements                            |
-| `clone-website`     | Clone/rebuild an existing website pixel-perfect                                                                |
-| `new-module`        | New backend service + API following the module pattern                                                         |
-| `new-task`          | Register and integrate a tracked task using the shared lifecycle                                               |
-| `new-page`          | New dashboard page with API wiring + nav entry                                                                 |
-| `new-static-page`   | Static MDX page (legal, about, etc.)                                                                           |
-| `generate-image`    | AI-generate a decorative image for a page/block                                                                |
-| `security-scan`     | **Before every git commit** — secrets, vulns, ignore gaps                                                      |
-| `launch-audit`      | Check product flows, usability, on-page SEO, copy, business rules, performance, security and release readiness |
-| `deploy-cloudflare` | Deploy to Cloudflare Workers (D1 or Postgres+Hyperdrive + secrets + schema, idempotent)                        |
-
-**Database backends on Cloudflare Workers** (chosen by `wrangler.jsonc` `vars.DATABASE_PROVIDER`):
-
-- **D1** (`d1`, default) — zero external infra; binding `DB` in `d1_databases`
-- **Postgres via Hyperdrive** (`postgresql`) — binding `HYPERDRIVE` in `hyperdrive`; `src/core/db/postgres.ts` reads `connectionString` from the Workers env stashed on `globalThis.__CF_ENV__` by `src/server.ts`. `vite.config.ts` reads `vars.DATABASE_PROVIDER` at build time and keeps the matching driver in the Worker bundle (the others are stubbed). Schema/RBAC/admin scripts talk to the real Postgres directly (`DATABASE_URL`), never through Hyperdrive. Setup: `npx wrangler hyperdrive create <name> --connection-string="postgres://..."`, then fill the binding in `wrangler.jsonc` (template comments show the exact shape).
-
-## Inlined Modules (src/core/ and src/lib/)
-
-All functionality is self-contained — no external packages needed.
-
-| Location                  | Key Exports                                                                                   |
-| ------------------------- | --------------------------------------------------------------------------------------------- |
-| `@/core/payment`          | `PaymentManager`, `StripeProvider`, `PayPalProvider`, `CreemProvider`                         |
-| `@/core/email`            | `EmailManager`, `ResendProvider`                                                              |
-| `@/core/storage`          | `StorageManager`, `S3Provider`, `R2Provider`                                                  |
-| `@/core/ai`               | `AIManager`, `ReplicateProvider`, `GeminiProvider`, `FalProvider`, `KieProvider`              |
-| `@/core/auth/rbac`        | `matchPermission`, `matchAnyPermission`, `ROLES`                                              |
-| `@/core/db`               | `db()` singleton, `createDb` (multi-dialect)                                                  |
-| `@/lib/hash`              | `getUuid`, `getSnowId`, `getUniSeq`, `getNonceStr`, `md5`                                     |
-| `@/lib/resp`              | `respData`, `respOk`, `respErr`                                                               |
-| `@/lib/cookie`            | `getCookie`, `setCookie`, `getCookieFromCtx`                                                  |
-| `@/lib/rate-limit`        | `enforceMinIntervalRateLimit`                                                                 |
-| `@/lib/cache`             | `cacheGet`, `cacheSet`, `cacheRemove`                                                         |
-| `@/lib/time`              | `getTimestamp`, `getIsoTimestr`                                                               |
-| `@/lib/api-client`        | `apiGet`, `apiPost`, `apiPut`, `apiPatch`, `apiDelete`, `pageQuery`, `PageResult`, `ApiError` |
-| `@/lib/query-client`      | `getQueryClient`, `makeQueryClient`                                                           |
-| `@/paraglide/messages.js` | `m` — compiled message functions (`m['ns.key']()`)                                            |
-| `@/paraglide/runtime.js`  | `getLocale`, `setLocale`, `localizeHref`, `localizeUrl`, `locales`, `baseLocale`              |
-| `@/core/i18n/navigation`  | `Link`, `useRouter`, `usePathname` (locale-aware)                                             |
-| `@/core/i18n/dynamic`     | `tDynamic` (runtime-built message keys)                                                       |
-
-## Database Schema
-
-**`schema.ts` is gitignored** — it's the user's working copy generated from a template.
-
-Three dialect templates are committed to git:
-
-- `src/config/db/schema.sqlite.ts` — SQLite (default)
-- `src/config/db/schema.postgres.ts` — PostgreSQL
-- `src/config/db/schema.mysql.ts` — MySQL
-
-**Setup:** Copy the matching template into `schema.ts`, set `DATABASE_PROVIDER` in `.env.local`, run `pnpm db:push`. `drizzle.config.ts` reads the dialect automatically.
-
-Each template exports **strong types** for all tables (`User`, `NewUser`, `Order`, `NewOrder`, etc.) via `$inferSelect` / `$inferInsert`. Use these in service functions instead of `any`.
-
-**Auth:** user, session, account, verification
-**Business:** order, subscription, credit, apikey
-**RBAC:** role, permission, rolePermission, userRole
-**Content:** post, taxonomy, config
-**AI:** aiTask, chat, chatMessage
-**Shared tasks:** taskRun, taskEvent, taskRequest
-**Support:** ticket, ticketMessage
-
-## Environment Variables
-
-Public, client-visible vars use the `VITE_` prefix (read via `import.meta.env` on the client). Secrets stay on `process.env` (server-only). `src/config/index.ts` exposes both isomorphically via `envConfigs`.
-
-```env
-# Required (public — VITE_ prefix, client-visible)
-VITE_APP_URL=http://localhost:3000
-VITE_APP_NAME=My App
-DATABASE_PROVIDER=sqlite
-DATABASE_URL=file:data/local.db
-AUTH_SECRET=generate-with-openssl-rand-base64-32
-
-# App (optional, public)
-VITE_APP_DESCRIPTION=
-VITE_APP_LOGO=
-VITE_DEFAULT_LOCALE=en
-
-# Recommended: encrypt admin-settings secrets (AES-256-GCM) in the config table.
-# Unset = plaintext storage. Once set, keep it stable — rotating or removing it
-# orphans already-encrypted values (they fall back to env values).
-CONFIG_ENCRYPTION_KEY=
-```
-
-**Provider credentials live in the admin panel, not env.** Payments (Stripe/
-Creem/PayPal/Alipay/WeChat), OAuth (Google/GitHub/One-Tap), email (Resend),
-storage (R2), AI (Replicate/Gemini/Fal), and analytics are configured at
-`/admin/settings` and stored in the `config` table (encrypted when
-`CONFIG_ENCRYPTION_KEY` is set). Resolution is `{ ...envConfigs, ...dbConfigs }`
-— same-named env vars still work as fallbacks, but database values win.
-Keep `.env.example` minimal; don't add provider keys to it.
-
 ## Critical Rules
 
-1. **Don't import between modules** (except the documented payment→credits/subscriptions dependency)
+1. **Don't import between modules** (except dependencies documented in [backend](docs/backend.md))
 2. **Don't import server-only modules (`@/modules/*`, `@/core/db`) from components** — use API routes, route loaders, or `createServerFn` instead
 3. **Don't edit `components/ui/*` manually** — use `npx shadcn add`
 4. **Don't hardcode app name** — use `envConfigs.app_name` from `@/config`
 5. **Use `@/lib/api-client` + TanStack Query for client data fetching** — no raw `fetch` in components
 6. **Translations live in `messages/{en,zh}.json`** with flat dot keys; access via `m['ns.key']()` (add the key to both locale files)
-7. **Always verify `pnpm build` passes** after making changes
+7. **Always verify `pnpm build` passes** after changing application or build code
 8. **Return `respData`/`respErr`** from API routes
 9. **Run the `security-scan` skill before every `git commit`** — it checks for leaked secrets, injection/XSS/logic vulnerabilities in the diff, and `.gitignore`/`.dockerignore` gaps. HIGH findings block the commit.
 10. **Multi-statement writes use `atomic()`, never `db().transaction()`.** The latter is not atomic on D1. See "Atomic writes".
 11. **Upgrading a project from newer template code?** Follow `UPGRADING.md`. **Changing the template in a way existing projects must act on?** Add an entry there.
 
-## Cloud Sandbox Notes (e2b)
+## 验证与交付
 
-When this project runs inside a cloud sandbox (working dir like
-`/home/user/sessions/<id>`), the dev server is proxied through a per-sandbox
-domain: `https://<port>-<sandboxId>.e2b.app`.
+按[验证导航](docs/README.md#最短验证路径)选择范围。页面用仓库 Playwright 验收桌面和手机。复用同版本、同环境且覆盖范围相同的证据，提交门禁仍按暂存快照执行。
 
-- `pnpm dev` must listen on port 3000 (the default) — the preview panel
-  auto-detects it.
-- `vite.config.ts` already allows `.e2b.app` in `server.allowedHosts`, and
-  `.env.development` ships with `AUTH_TRUSTED_ORIGINS=.e2b.app` so better-auth
-  accepts sign-in/sign-up from the preview domain. Do not remove either.
-- Keep `VITE_APP_URL=http://localhost:3000` — the preview proxy handles the
-  external domain; changing it breaks auth redirects.
-- OAuth providers (Google/GitHub) cannot complete their redirect flow on a
-  sandbox preview domain; test with email+password instead.
-- Use the sandbox owner’s configured account for admin verification. Never assume default credentials.
-- Browser automation is preinstalled: Playwright with Chromium
-  (`playwright` CLI on PATH, browsers at `$PLAYWRIGHT_BROWSERS_PATH`). The
-  clone-website skill's extraction phase should use it via Node scripts or
-  `playwright screenshot` — no MCP browser tools exist here.
-- After ANY change to `src/config/db/schema.ts`, immediately run
-  `pnpm db:push` to sync the database — never leave the schema and the
-  database out of sync, and don't wait for the user to ask.
+- 只暂存本任务文件，提交前检查差异与敏感信息，使用中文提交说明和 noreply 身份。按授权范围合并及复验。
+- 在[项目进度](docs/PROGRESS.md)记录变化、验证和升级影响。未知写 UNKNOWN，说明原因。报告实际分支、预览、未验证项与下一步。
+- 开工和收尾检查磁盘与工作区。仅清理本任务已确认闲置且可清理的资源，保留必要证据。

@@ -5,6 +5,8 @@ description: Operate a xianfeng_Tanstack site's administration API or MCP tools 
 
 # xianfeng_Tanstack administration
 
+按[管理配置边界](../../../docs/admin-agent.md#配置诊断与操作)区分脱敏读取、修改和有外部副作用的服务测试。不能从掩码推断凭证有效，不在交付报告披露原始参数。
+
 Use the site's MCP tools when connected. Otherwise use the bundled Node 20+ client; it has no package dependencies and can be copied with this skill.
 
 ## Projects and credentials

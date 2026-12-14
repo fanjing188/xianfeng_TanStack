@@ -1,39 +1,26 @@
 ---
 name: quick-start
-description: 从产品简报、参考图或品牌要求启动一个独立工具站，选择预设和首条用户流程，形成产品设计并验证。
+description: 从已有需求创建独立站点，匹配能力、规划页面、引导配置服务、联调并交付。
 argument-hint: "<站点名称、产品简报或文档地址、参考图或品牌要求>"
 user-invocable: true
 ---
 
 # Quick Start — $ARGUMENTS
 
-先读 [AGENTS.md](../../../AGENTS.md)、[项目进度](../../../docs/PROGRESS.md) 和 [工具站开发入口](../../../docs/tool-development.md)。确认母模板提交、站点目标目录和任务权限。已有站点先用 `pnpm site:info` 和 `pnpm site:doctor` 核对工作区与能力。模板同步按 [UPGRADING.md](../../../UPGRADING.md) 预览和移植。
+新站执行[五阶段流程](../../../docs/tool-development.md)。已有站从[任务导航](../../../docs/README.md)直接进入对应步骤。升级按 [UPGRADING.md](../../../UPGRADING.md) 核对基线。
 
-## 1. 从简报创建站点
+1. 读取已有简报和[能力矩阵](../../../docs/product-capabilities.md)。确定名称、首条用户流程与最小预设，合并询问必要的商业及授权决策。
+2. 从母模板已提交 HEAD 预览创建计划。确认目标是独立且不存在的目录后去掉 `--dry-run` 创建。默认路径为 `~/Desktop/Projects/Commercial/<slug>/`。选择示例时检查预设兼容性。只在获准初始化全新 SQLite 和角色时使用 `--init-db`。
 
-直接复用已有产品资料。按[四步流程](../../../docs/tool-development.md)选预设，并按[页面规划](../../../docs/seo-planning.md)确定首条流程涉及的公开入口。只在获得明确授权后使用 `--init-db`。
+   ```bash
+   pnpm site:create --name my-tool --preset light --dry-run
+   ```
 
-在母模板中执行，目标为独立目录。先用 `--dry-run` 查看计划，必要时用 `--no-start` 跳过启动。选项见 `pnpm site:create --help`。
+   进入子站，保留 upstream 基线，产品自己的远程使用 origin。传入的简报保存在子站私有的 `.git/PRODUCT-BRIEF.md`，文档链接由 Agent 按授权读取。按[配置引导](../../../docs/configuration-guide.md)列服务表，按[SEO 规划](../../../docs/seo-planning.md)安排公开页面。
 
-```bash
-pnpm site:create --name my-tool --dir /absolute/path/my-tool --preset light --dry-run
-```
-
-创建过程保存私有简报到子站 `.git/PRODUCT-BRIEF.md`，在本地生成初始 `DESIGN.md` 与 `src/product/design.css`，保留 upstream 和模板同步基线。传入产品文档链接由 Agent 按授权读取。需要配置远程仓库时，使用派生站自己的 origin。
-
-## 2. 定一版设计
-
-进入子站，按[设计系统](../../../docs/design-system.md)从产品任务、参考图与品牌要求更新初始设计。
-
-## 3. 接入工具与配置
-
-根据 [工具开发入口](../../../docs/tool-development.md) 登记产品能力、入口和正式路由。单工具优先让用户直达操作，多工具提供可浏览的目录。已有能力通过统一服务接入，需要跟踪生命周期时按 [任务系统](../../../docs/task-system.md) 处理。新页面使用 TanStack Router，查询走现有 API 客户端，文案写入中英文消息，品牌标识优先用用户提供的可公开资源。子站仅展示产品自身品牌，不添加模板署名。
-
-在站点的本地环境设置公开名称、描述、域名和必要服务配置。密钥写入项目已有的受控配置。对手动初始化的新建数据库，遵守 [环境指引](../../../docs/setup.md) 并确认 schema 工作副本与方言。已有站点保留自定义 schema。
-
-## 4. 验收与交付
-
-按[分层验收](../../../docs/tool-development.md#分层验收)选择检查，复用结果填写[统一报告](../launch-audit/SKILL.md)。交付站点位置和实际可用的预览地址。
+3. 读生成的设计文件，按[设计系统](../../../docs/design-system.md)定稿，接入正式工具、双语页面与真实用户流程。缺少凭证时可先隔离模拟。
+4. 复用服务表引导站长补齐配置并授权联调。涉及生成时查[AI 专项](../../../docs/ai-product.md)，记录真实审核及费用证据。
+5. 按[验证导航](../../../docs/README.md#最短验证路径)补查，交付[统一报告](../launch-audit/SKILL.md)，标明预览地址、站长事项与上线判断。
 
 ## 既有营销站与可选模块
 

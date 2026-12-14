@@ -7,6 +7,8 @@ user-invocable: true
 
 # New Page — $ARGUMENTS
 
+先检查现有页面与工具注册，公开工具优先复用[工作区组件](../../../docs/design-system.md)。登录后页面只验收适用的身份与业务状态。
+
 Create a new dashboard page based on the user's description.
 
 ## 先区分页面用途

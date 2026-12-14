@@ -7,6 +7,8 @@ user-invocable: true
 
 # New Task — $ARGUMENTS
 
+AI 生成按[AI 专项](../../../docs/ai-product.md)复用受审提交、结算和私有结果。普通 CRUD 无需登记任务。
+
 Read the [task system guide](../../../docs/task-system.md) and the repository's `AGENTS.md`. Use the guide as the contract for service APIs, lifecycle, diagnostic fields, and acceptance checks.
 
 1. Identify what makes the request eligible for acceptance, how work executes, how the caller reads it, and what makes it finish. Decide the authoritative path for status, business results, retries, and cancellation.

@@ -2,6 +2,14 @@
 
 仅在新站首次配置时执行初始化。已有站点按[升级说明](../UPGRADING.md)操作，保留已有配置、工作 schema 和角色。
 
+## 先按预设分流
+
+新站按[建站流程](tool-development.md)创建，默认目录在 `~/Desktop/Projects/Commercial/` 下。创建脚本已生成开发环境时无需重新复制示例。运行 `pnpm site:doctor` 查看工程状态。已有站先核对目标环境和方言，不重置配置。
+
+- light 和 server 核对公开名称、地址、描述与实际语言。两者默认无需登录或数据库，跳过手动建库、权限初始化和后台配置。server 用受控服务端环境管理所需接口密钥。
+- saas 或使用数据库的旧站按[数据库手册](database.md)准备连接、认证与权限。仅授权的新建 SQLite 站可以在创建时使用 `--init-db`。已有库和自定义角色不能按新站初始化。
+- 第三方服务、密钥管理和联调走[配置引导](configuration-guide.md)。安装生成工作 schema 不代表已创建数据库表。
+
 ## Commands
 
 - `pnpm dev` — Vite dev server (port 3000)
@@ -14,7 +22,9 @@
 - `pnpm db:studio` — Drizzle Studio GUI
 - `pnpm check:tasks` / `pnpm test:tasks` — check task integration and run task lifecycle tests
 
-### First-time setup
+### 手动初始化全新本地 SaaS 演示
+
+仅限已获授权的空白、可丢弃本地环境。先确认连接实际指向目标本地库，若有现存数据、工作 schema 或角色，停止初始化并核对差异。
 
 ```bash
 cp -n .env.example .env.development   # then set DATABASE_PROVIDER, DATABASE_URL, AUTH_SECRET, etc.
@@ -38,9 +48,10 @@ Public, client-visible vars use the `VITE_` prefix (read via `import.meta.env` o
 # Only VITE_ values are public
 VITE_APP_URL=http://localhost:3000
 VITE_APP_NAME=My App
+# Only when database and authentication are enabled
 DATABASE_PROVIDER=sqlite
 DATABASE_URL=file:data/local.db
-AUTH_SECRET=generate-with-openssl-rand-base64-32
+AUTH_SECRET=  # generate a unique secret in the protected environment
 
 # App (optional, public)
 VITE_APP_DESCRIPTION=
@@ -53,7 +64,7 @@ VITE_DEFAULT_LOCALE=en
 CONFIG_ENCRYPTION_KEY=
 ```
 
-**Provider credentials live in the admin panel, not env.** Payments (Stripe/
+**For database-backed sites, configure supported providers in the admin panel.** Payments (Stripe/
 Creem/PayPal/Alipay/WeChat), OAuth (Google/GitHub/One-Tap), email (Resend),
 storage (R2), AI (Replicate/Gemini/Fal), and analytics are configured at
 `/admin/settings` and stored in the `config` table (encrypted when
@@ -68,4 +79,4 @@ Keep `.env.example` minimal; don't add provider keys to it.
 
 ## Cloud Sandbox Notes (e2b)
 
-For e2b preview use port 3000 and verify the sandbox proxy origin and auth settings before testing. Check actual browser and account availability. Use an authorized test account and keep credentials private. Follow the [schema change workflow](database.md) even in a sandbox.
+For e2b preview use port 3000 and verify the sandbox proxy origin and auth settings before testing. Check actual browser and account availability. Keep the preview URL and trusted origins consistent with the environment. Use an authorized test account and keep credentials private. When an OAuth redirect is unsupported on the proxy, verify a supported sign-in method and mark OAuth unverified until tested on its registered domain. Follow the [schema change workflow](database.md) even in a sandbox.

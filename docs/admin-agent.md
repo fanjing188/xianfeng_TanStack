@@ -6,7 +6,11 @@ The existing admin REST routes, remote MCP server, local MCP bridge, and bundled
 
 ## Setup
 
-Development: run `pnpm db:push` after updating the working schema. Production: generate and review migrations before running `pnpm db:migrate`; do not use `db:push` on production. Existing installations can run `pnpm admin:token sync-permissions` to register missing granular permission definitions without changing role assignments.
+Follow the [database workflow](database.md) for authorized schema changes. Use `pnpm db:push` only on a disposable development database with permission. After reviewing the upgrade and obtaining authorization, existing installations can run `pnpm admin:token sync-permissions` to register missing permissions without replacing role assignments.
+
+### 配置诊断与操作
+
+按[配置引导](configuration-guide.md)先确认站点和环境，再发现操作权限。`settings_get` 需要 `settings.read`，返回脱敏字段且排除保护项。缺少可见证据写未验证。`settings_update` 和 `settings_test` 需要 `settings.write` 及对应操作授权。前者只传获准修改的键，保留无关项。`custom_settings_replace` 是全量替换，不用于补单项。后者可能触发真实邮件、通知、扣费服务或结账，应先核对测试范围和接收者。验证一次连接不能证明保存、生效和业务交付。
 
 **Admin panel (recommended):** `/admin/agent` → Agent accounts. A full administrator (`admin.*`, browser session) creates an agent, picks its roles, and issues keys (7/30/90/365 days or never). An operator can only grant roles whose permissions they hold themselves. Changing an agent's roles, disabling a role, revoking a key or deleting the agent applies to the next call; deleting an agent removes its role assignments and keys and keeps its execution history.
 

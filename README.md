@@ -7,22 +7,11 @@ auth, RBAC, i18n, CMS) with minimal UI — you build your product pages on top.
 
 ## Quick Start
 
-Use a fresh, disposable local database. Preserve existing site schemas and roles.
+- **创建新站**。提供名称与已有需求，按[五阶段流程](docs/tool-development.md)选择最小预设。在母模板运行 `pnpm site:create --help` 查看参数。示例预览命令为 `pnpm site:create --name tiny-tools --example unit --dry-run`。light 与 server 默认免数据库、免登录。
+- **修改已有站点**。在子站使用 `pnpm site:doctor` 查看工程准备情况。按[任务导航](docs/README.md)直达相关功能。需要接入服务时按[配置引导](docs/configuration-guide.md)补齐并联调。
+- **同步母模板**。在子站运行 `pnpm template:status`，按[升级说明](UPGRADING.md)核对差异及配置。
 
-```bash
-cp -n .env.example .env.development   # configure local settings before installation
-pnpm install
-pnpm db:push
-pnpm rbac:init  # fresh database only
-pnpm dev
-```
-
-Open `http://localhost:3000`, sign up, have an authorized owner assign the admin role, then sign in, and configure
-payments, login providers, email, storage and AI at `/admin/settings`.
-
-> Local env lives in `.env.development` (gitignored). It is loaded by both Vite
-> and the `db:*` scripts. Only `VITE_APP_URL`, `VITE_APP_NAME`,
-> `DATABASE_PROVIDER`, `DATABASE_URL`, and `AUTH_SECRET` are required to boot.
+手动安装原始 SaaS 演示或初始化新数据库见[本地环境](docs/setup.md)。已有站点保留原配置、角色及工作 schema。
 
 ## Features
 
@@ -106,12 +95,12 @@ Provider credentials live in admin Settings (encrypted at rest when
 | `pnpm dev`          | Start Vite dev server (port 3000)                      |
 | `pnpm build`        | Production build                                       |
 | `pnpm start`        | Run the production server                              |
-| `pnpm db:setup`     | Copy schema template for chosen database               |
-| `pnpm db:push`      | Push schema to database (dev)                          |
+| `pnpm db:setup`     | Overwrite working schema from the selected template    |
+| `pnpm db:push`      | Sync an authorized disposable development database     |
 | `pnpm db:generate`  | Generate migration SQL (production)                    |
 | `pnpm db:migrate`   | Run migrations (production)                            |
 | `pnpm db:studio`    | Drizzle Studio GUI                                     |
-| `pnpm rbac:init`    | Create roles + permissions + optional admin user       |
+| `pnpm rbac:init`    | Seed a fresh authorized database only                  |
 | `pnpm rbac:assign`  | Assign role to user                                    |
 | `pnpm admin:token`  | Manage agent tokens; `sync-permissions` after upgrades |
 | `pnpm cf:deploy`    | Build and deploy to Cloudflare Workers                 |
@@ -140,22 +129,7 @@ projects in [UPGRADING.md](./UPGRADING.md).
 
 ## Environment Variables
 
-```env
-# Required (public vars use the VITE_ prefix; secrets stay server-only)
-VITE_APP_URL=http://localhost:3000
-VITE_APP_NAME=My App
-DATABASE_PROVIDER=sqlite        # sqlite | postgres | mysql | turso | d1
-DATABASE_URL=file:data/local.db
-AUTH_SECRET=generate-with-openssl-rand-base64-32
-
-# Optional
-VITE_APP_DESCRIPTION=
-VITE_APP_LOGO=/logo.svg
-VITE_DEFAULT_LOCALE=en
-CONFIG_ENCRYPTION_KEY=          # encrypts secrets saved in admin Settings
-```
-
-See [.env.example](./.env.example) for the full list.
+按[本地环境](docs/setup.md)选择预设对应的参数。公开值见 [.env.example](.env.example)，数据库及认证变量按启用能力准备。供应商配置和测试见[配置引导](docs/configuration-guide.md)。
 
 ## License
 

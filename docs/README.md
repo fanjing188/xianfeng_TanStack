@@ -4,13 +4,16 @@
 
 ## 工具站开发入口
 
-新站直接使用[建站提示词与四步流程](tool-development.md)。已有站按下表选一项，沿用已有需求、设计和验收记录。
+新站直接使用[建站提示词与五阶段流程](tool-development.md)。已有站按下表选一项，沿用已有需求、设计和验收记录。
 
 ## 按目标选入口
 
 | 目标                         | 先读                                                                                                                                                | 交付重点                                                     |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| 从产品需求启动新站           | [quick-start](../.claude/skills/quick-start/SKILL.md)                                                                                               | 确定站点配置与首条用户流程，复用登录、支付和积分             |
+| 从产品需求启动新站           | [quick-start](../.claude/skills/quick-start/SKILL.md)                                                                                               | 按需选能力，免登录工具跳过账号与数据库初始化                 |
+| 判断需要哪些服务             | [产品能力矩阵](product-capabilities.md)                                                                                                             | 按实际输入输出、保存和收费方式推荐                           |
+| 配置服务或排查连接           | [配置引导](configuration-guide.md)、[管理接口](admin-agent.md)                                                                                      | 给出填写入口、权限、验证环境及证据                           |
+| AI 生图、写作、视频          | [AI 专项](ai-product.md)、[任务系统](task-system.md)                                                                                                | 核对真实渠道、审核覆盖、私有结果和费用                       |
 | 规划公开页面与内链           | [SEO 规划](seo-planning.md)                                                                                                                         | 合并相同意图，明确主页面和收录范围                           |
 | 改文案或检查搜索展示         | [页面验收](../.claude/skills/launch-audit/SKILL.md)                                                                                                 | 选 copy 或 seo，核对真实页面及各语言版本                     |
 | 上线后复盘                   | [站点运营](site-operations.md)                                                                                                                      | 根据已授权数据分析问题，记录一次可验证的调整                 |
@@ -28,7 +31,7 @@
 - 视图见[页面与国际化](frontend.md)，查询和提交见[数据请求与表单](forms.md)。按参考站搭建用 [clone-website](../.claude/skills/clone-website/SKILL.md)，装饰图用 [generate-image](../.claude/skills/generate-image/SKILL.md)。
 - 接口分层见[服务端](backend.md)，身份、支付、回调与密钥见[安全规则](security.md)，多步写入见[数据库](database.md)。
 - [用户行为事件](events.md)和[付费投稿](guest-posts.md)各有独立规则。
-- 无法自动发现 Skill 时直接打开表中链接。核心规则保留在 AGENTS.md，专题手册补充细节。
+- 无法自动发现 Skill 时直接打开对应链接。核心规则保留在 AGENTS.md，专题手册补充细节。
 
 ## 提交门禁
 
@@ -41,14 +44,23 @@
 
 ## 最短验证路径
 
-先选与改动相关的检查。迭代时用 `pnpm verify:fast`，产品配置和入口用 `pnpm verify:product`，浏览器验收用 `pnpm verify:ui`，集成前用 `pnpm verify:full`。脚本以 [package.json](../package.json) 为准。以下专项用于按改动补足验证。
+按本次任务选择能覆盖目标的入口，不按表逐个运行。以 [package.json](../package.json) 和 [验证脚本](../scripts/verify.mjs) 为准。
 
-- 工具站视觉改动用 `pnpm design:check` 核对设计文件，`pnpm design:preview` 在本地 `/dev/design` 查看组件，`pnpm design:verify` 运行专项验收。具体使用见 [设计系统](design-system.md)。
-- 规则、文档或 Skill 变更运行 `pnpm check:guides`。它检查入口、相对链接和命令，仍需复核示例和权限语义。
+| 场景               | 首选入口              | 覆盖与补查                                                                  |
+| ------------------ | --------------------- | --------------------------------------------------------------------------- |
+| 文档或 Skill       | `pnpm check:guides`   | 核对入口、路径和受检查的命令，另查授权语义与示例                            |
+| 日常代码           | `pnpm verify:fast`    | 工作区基础检查与按改动选测，未含浏览器                                      |
+| 当前站配置与工具   | `pnpm verify:product` | 指南、设计、产品测试与当前站浏览器流程                                      |
+| 页面和交互         | `pnpm verify:ui`      | 桌面、平板、手机。母模板 legacy 另含临时配置                                |
+| 设计专项           | `pnpm design:check`   | 预览用 `pnpm design:preview`。`pnpm design:verify` 已包含静态设计和 UI 验收 |
+| 重大变更与完整集成 | `pnpm verify:full`    | 工作区全套门禁、构建、类型检查与浏览器。按实际覆盖补业务测试                |
+
+已有结果须匹配版本、依赖、配置、环境和覆盖范围。只补缺项或复测变化，工作区验证不能替代提交时的暂存快照与安全扫描。
+
 - 任务运行 `pnpm check:tasks` 和 `pnpm test:tasks`。后台权限运行 `pnpm test:admin`，覆盖无权限、部分权限和允许访问三种情形。
 - AI 渠道运行 `pnpm test:ai`，审核运行 `pnpm test:moderation`。默认使用模拟适配器，真实付费调用需授权。
 - 积分或多步写入运行 `pnpm test:atomic`，涉及 D1 加跑 `pnpm test:atomic:d1`。投稿运行 `pnpm test:guest-posts`。
-- 运行 `pnpm build` 生成路由和翻译，再运行 `pnpm exec tsc --noEmit`。页面用 Playwright 验收桌面和手机，记录操作结果。没有可用浏览器时说明缺口。
+- 应用或构建代码变更且缺少对应结果时运行 `pnpm build` 生成路由和翻译，再运行 `pnpm exec tsc --noEmit`。页面用 Playwright 验收桌面和手机，记录操作结果。没有可用浏览器时说明缺口。
 - 更新 [项目进度](PROGRESS.md)，写明改动、实测、未验证项和升级影响。提交前按 [安全扫描](../.claude/skills/security-scan/SKILL.md) 检查本次差异。
 
 ## 可直接交给 Agent 的任务
