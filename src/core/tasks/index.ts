@@ -3,7 +3,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
 import { taskEvent, taskRequest, taskRun } from '@/config/db/schema';
-import { getTaskType, taskCode } from '@/config/tasks';
+import { getTaskType, taskCode, validProviderTaskId } from '@/config/tasks';
 import { getUuid, md5 } from '@/lib/hash';
 import { safeTaskFields } from '@/lib/task-fields';
 
@@ -69,8 +69,7 @@ function code(value: string) {
   return value;
 }
 function providerIdentifier(value: string) {
-  if (!value.trim() || value.length > 191 || /[\r\n?#]|:\/\//.test(value))
-    throw new Error('Invalid provider task ID');
+  if (!validProviderTaskId(value)) throw new Error('Invalid provider task ID');
   return value;
 }
 function identifier(value: string) {

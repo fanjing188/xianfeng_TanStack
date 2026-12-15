@@ -33,6 +33,9 @@ const tasks = await import('../src/modules/tasks/service');
 const ai = await import('../src/modules/ai-tasks/service');
 const { submitModeratedTask, SubmissionUnknownError } =
   await import('../src/server/ai-tasks/moderation');
+const { createModeratedTaskPoller } =
+  await import('../src/server/ai-tasks/polling');
+const { getBalance, grant } = await import('../src/modules/credits/service');
 const { executeAdmin, findOperation } =
   await import('../src/server/admin/execute');
 const { registerPrivateTaskReader, getPrivateTaskReadUrl } =
@@ -287,4 +290,247 @@ test('legacy tasks appear once with no invented event history and preserve AI-on
     admin('ai_tasks_get', { id: 'archived-ai' }, ['admin.tasks.read']),
     /Forbidden/
   );
+});
+
+const adapter = {
+  provider: 'fixture',
+  key: 'test_account',
+  storage: {
+    async putPrivate() {},
+    async getReadUrl() {
+      return '';
+    },
+  },
+  moderation: {
+    async review() {
+      return ['allow' as const];
+    },
+  },
+};
+const processing = (providerTaskId: string, owner = userId) => ({
+  userId: owner,
+  provider: adapter.provider,
+  mediaType: 'text' as const,
+  model: 'test',
+  prompt: 'fixture',
+  async generate() {
+    return { status: 'processing' as const, providerTaskId };
+  },
+});
+const complete = (providerTaskId: string) => ({
+  providerTaskId,
+  generation: {
+    status: 'success' as const,
+    content: { images: [], texts: ['review me'] },
+  },
+});
+async function eventually(done: () => Promise<boolean>) {
+  const until = Date.now() + 3000;
+  while (!(await done())) {
+    assert.ok(Date.now() < until, 'timed out waiting for task');
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+test('background checks survive disconnect, retry a failed read, and share owner refresh', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const ready = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let submissions = 0,
+    reads = 0;
+  const poller = createModeratedTaskPoller({
+    ...adapter,
+    async query({ providerTaskId }) {
+      reads++;
+      if (reads === 1) throw new Error('transient');
+      ready.resolve();
+      await release.promise;
+      return complete(providerTaskId);
+    },
+  });
+  t.after(() => poller.stop());
+  const start = await getBalance(userId);
+  await grant({ userId, credits: 2 });
+  const input = processing('retry');
+  const result = await submitModeratedTask(poller.deps, {
+    ...input,
+    costCredits: 1,
+    async generate() {
+      submissions++;
+      return input.generate();
+    },
+  });
+  assert.equal(result.code, 'accepted');
+  await poller.refresh('someone-else', result.taskId);
+  assert.equal(reads, 0);
+  t.mock.timers.tick(8000);
+  await eventually(async () => reads === 1);
+  assert.equal((await ai.findTask(result.taskId))?.status, 'processing');
+  assert.equal(await getBalance(userId), start + 1);
+  t.mock.timers.tick(16000);
+  await eventually(async () => reads === 2);
+  await ready.promise;
+  const requests = Array.from({ length: 4 }, () =>
+    poller.refresh(userId, result.taskId)
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  release.resolve();
+  await Promise.all(requests);
+  assert.equal((await tasks.findTaskRun(result.taskId))?.status, 'success');
+  t.mock.timers.tick(300000);
+  await poller.refresh(userId, result.taskId);
+  assert.equal(submissions, 1);
+  assert.equal(reads, 2);
+  assert.equal(await getBalance(userId), start + 1);
+});
+
+test('restart resumes opted-in bound tasks only and rejects mismatched responses', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const seen: string[] = [];
+  const options = {
+    ...adapter,
+    key: 'restart',
+    async query({ providerTaskId }: { providerTaskId: string }) {
+      seen.push(providerTaskId);
+      return complete(seen.length === 1 ? 'wrong' : providerTaskId);
+    },
+  };
+  const before = createModeratedTaskPoller(options);
+  const result = await submitModeratedTask(before.deps, processing('expected'));
+  assert.equal(result.code, 'accepted');
+  await submitModeratedTask(adapter, {
+    ...processing('legacy'),
+    options: { pollingKey: 'restart' },
+  });
+  const other = createModeratedTaskPoller({ ...options, key: 'other_account' });
+  await submitModeratedTask(other.deps, processing('other'));
+  other.stop();
+  const invalid = await submitModeratedTask(
+    before.deps,
+    processing('bad?token')
+  );
+  assert.equal(invalid.code, 'accepted');
+  assert.equal(
+    (await tasks.findTaskRun(invalid.taskId))?.anomaly,
+    'submission_unknown'
+  );
+  before.stop();
+  const after = createModeratedTaskPoller(options);
+  t.after(() => after.stop());
+  await after.resume();
+  await after.resume();
+  t.mock.timers.tick(8000);
+  await eventually(async () => seen.length > 0);
+  assert.equal((await ai.findTask(result.taskId))?.status, 'processing');
+  t.mock.timers.tick(16000);
+  await eventually(
+    async () => (await ai.findTask(result.taskId))?.status === 'success'
+  );
+  assert.deepEqual(seen, ['expected', 'expected']);
+});
+
+test('different owners complete without waiting for a slow receipt and checks stay bounded', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const hold = Promise.withResolvers<void>();
+  let active = 0,
+    peak = 0;
+  const seen = new Set<string>();
+  const poller = createModeratedTaskPoller({
+    ...adapter,
+    key: 'parallel',
+    async query({ providerTaskId }) {
+      active++;
+      peak = Math.max(peak, active);
+      seen.add(providerTaskId);
+      if (providerTaskId === 'slow') await hold.promise;
+      await new Promise((resolve) => setImmediate(resolve));
+      active--;
+      return complete(providerTaskId);
+    },
+  });
+  t.after(() => {
+    hold.resolve();
+    poller.stop();
+  });
+  const owners = Array.from({ length: 12 }, (_, i) => 'account-' + i);
+  await db()
+    .insert(schema.user)
+    .values(
+      owners.map((id) => ({ id, name: id, email: id + '@example.test' }))
+    );
+  const ids: string[] = [];
+  for (const [i, owner] of owners.entries()) {
+    await grant({ userId: owner, credits: 1 });
+    const result = await submitModeratedTask(poller.deps, {
+      ...processing(i ? owner : 'slow', owner),
+      costCredits: 1,
+    });
+    assert.equal(result.code, 'accepted');
+    ids.push(result.taskId);
+  }
+  t.mock.timers.tick(8000);
+  const successes = async () =>
+    (await Promise.all(ids.map((id) => ai.findTask(id)))).filter(
+      (v) => v?.status === 'success'
+    ).length;
+  await eventually(async () => (await successes()) === 11);
+  assert.equal((await ai.findTask(ids[0]))?.status, 'processing');
+  hold.resolve();
+  await eventually(async () => (await successes()) === 12);
+  assert.equal(seen.size, 12);
+  assert.ok(peak > 1 && peak <= 4);
+  for (const owner of owners) assert.equal(await getBalance(owner), 0);
+});
+
+test('an APIMart transport error after debit has no receipt, retry, or refund', async (t) => {
+  const { APIMartProvider } = await import('../src/core/ai/apimart');
+  const { AIMediaType } = await import('../src/core/ai/types');
+  const client = new APIMartProvider({ apiKey: 'fixture' });
+  const before = await getBalance(userId);
+  await grant({ userId, credits: 1 });
+  const request = t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('disconnected');
+  });
+  const provider = 'apimart';
+  let reads = 0;
+  const poller = createModeratedTaskPoller({
+    ...adapter,
+    provider,
+    async query() {
+      reads++;
+      return undefined;
+    },
+  });
+  t.after(() => poller.stop());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const result = await submitModeratedTask(poller.deps, {
+    userId,
+    provider,
+    model: 'test',
+    mediaType: 'image',
+    prompt: 'fixture',
+    costCredits: 1,
+    async generate() {
+      const response = await client.generate({
+        params: {
+          model: 'test',
+          prompt: 'fixture',
+          mediaType: AIMediaType.IMAGE,
+        },
+      });
+      return { status: 'processing', providerTaskId: response.taskId };
+    },
+  });
+  assert.equal(result.code, 'accepted');
+  await poller.resume();
+  t.mock.timers.tick(300000);
+  await poller.refresh(userId, result.taskId);
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(reads, 0);
+  assert.equal(
+    (await tasks.findTaskRun(result.taskId))?.anomaly,
+    'submission_unknown'
+  );
+  assert.equal((await ai.findTask(result.taskId))?.taskId, null);
+  assert.equal(await getBalance(userId), before);
 });

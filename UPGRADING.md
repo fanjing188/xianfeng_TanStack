@@ -46,6 +46,12 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-16 · 异步生成回执与任务日志
+
+- 同步 `src/core/ai/{types,apimart}.ts`、任务标识校验、AI 任务服务与审核入口。原 `SubmissionUnknownError` 导入位置保留。APIMart 提交超时调整为 120 秒，状态读取仍为 15 秒。提交断线、408、5xx 或无效回执进入 `submission_unknown`，业务端应展示待核对状态，避免自动重提或退点。检查代理超时及站点自身的提交等待流程。
+- 异步生图如果仅依赖浏览器查询，按[后台查询接入](docs/task-system.md#单进程-node-后台查询)补齐独立执行和启动恢复。已有可靠队列或后台查询的站点保留原实现。新查询器只处理主动接入且回执匹配的任务，旧任务按原归属逐笔核对。回退前核对在途任务并保留原渠道和执行器，避免中断交付。
+- 同步后台详情和中英文消息。历史状态移入技术字段，当前最终状态保留在执行日志。无需数据库迁移、新权限、密钥或环境变量。
+
 ## 2026-12-14 · xianfeng_Tanstack 品牌与管理客户端迁移
 
 本次更新涉及命名与接入协议，不增加业务表、权限或数据库迁移。旧版参考提交为 `c4d51c9`。需要核对历史名称时，在母模板执行 `git ls-tree -r --name-only c4d51c9 -- .claude/skills src/content/posts`，用 `git show c4d51c9:docs/admin-agent.md` 对照旧客户端配置。不要把凭证值写入升级记录。

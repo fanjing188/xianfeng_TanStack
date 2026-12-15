@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { SubmissionUnknownError } from '@/core/ai/types';
 import {
   MODERATION_IMAGE_TYPES,
   type ModerationContent,
@@ -7,6 +8,7 @@ import {
   type ModerationProvider,
 } from '@/core/moderation';
 import { getModerationPlan } from '@/config/moderation';
+import { taskCode, validProviderTaskId } from '@/config/tasks';
 import {
   AITaskStatus,
   bindModeratedProviderTask,
@@ -45,13 +47,15 @@ export interface ModeratedTaskDependencies {
   /** Optional server-side adapter for callers that manage their own configuration. */
   moderation?: ModerationProvider;
   storage: ModeratedResultStorage;
+  /** Server-owned registration. Never take this from request options. */
+  polling?: { key: string; provider: string; watch: (id: string) => void };
 }
 
 export type TerminalGeneration =
   | { status: 'success'; content: ModerationContent }
   | { status: 'failed' };
 
-export class SubmissionUnknownError extends Error {}
+export { SubmissionUnknownError };
 export type GenerationOutcome =
   | TerminalGeneration
   | { status: 'processing'; providerTaskId: string };
@@ -89,6 +93,12 @@ export async function submitModeratedTask(
     }) => Promise<GenerationOutcome>;
   }
 ): Promise<SubmitResult> {
+  const { polling } = deps;
+  if (
+    polling &&
+    (!taskCode.test(polling.key) || polling.provider !== input.provider)
+  )
+    throw new Error('Invalid polling registration');
   const request = beginTaskRequest({
     typeKey: input.typeKey ?? 'ai',
     userId: input.userId,
@@ -145,6 +155,7 @@ export async function submitModeratedTask(
     prompt: content.texts[0],
     costCredits: input.costCredits,
     moderated: true,
+    pollingKey: polling?.key,
     moderationPolicy: policy,
     moderationInputRequestIds: inputRequestIds,
   });
@@ -153,6 +164,15 @@ export async function submitModeratedTask(
   const submittedAt = Date.now();
   try {
     generation = await input.generate({ taskId: task.id, content });
+    if (
+      generation.status === 'processing' &&
+      !validProviderTaskId(generation.providerTaskId)
+    ) {
+      throw new SubmissionUnknownError(
+        'Invalid submission receipt',
+        'receipt_invalid'
+      );
+    }
   } catch (error) {
     if (!(error instanceof SubmissionUnknownError)) {
       await finishModeratedTask(task, { failure: 'generation_failed' });
@@ -163,21 +183,22 @@ export async function submitModeratedTask(
       stage: 'submission',
       kind: 'submission_unknown',
       anomaly: 'submission_unknown',
-      detail: { durationMs: Date.now() - submittedAt },
+      detail: { durationMs: Date.now() - submittedAt, reason: error.reason },
     });
     return { code: 'accepted', taskId: task.id };
   }
 
   if (generation.status === 'processing') {
-    const providerTaskId = generation.providerTaskId;
-    if (!providerTaskId.trim() || providerTaskId.length > 191) {
-      await finishModeratedTask(task, { failure: 'generation_failed' });
-    } else {
-      await bindModeratedProviderTask(
-        task.id,
-        providerTaskId,
-        Date.now() - submittedAt
-      );
+    await bindModeratedProviderTask(
+      task.id,
+      generation.providerTaskId,
+      Date.now() - submittedAt
+    );
+    // The receipt is durable. A broken scheduler must not turn it into a failed submission.
+    try {
+      polling?.watch(task.id);
+    } catch {
+      console.error('AI task polling registration failed');
     }
   } else {
     await reviewAndFinish(

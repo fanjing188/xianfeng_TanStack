@@ -3,7 +3,11 @@ import { test } from 'node:test';
 
 import { APIMartProvider } from '../src/core/ai/apimart';
 import { KieProvider } from '../src/core/ai/kie';
-import { AIMediaType, AITaskStatus } from '../src/core/ai/types';
+import {
+  AIMediaType,
+  AITaskStatus,
+  SubmissionUnknownError,
+} from '../src/core/ai/types';
 import { isSecretConfigKey } from '../src/modules/config/service';
 import { getTestSpec, runTest } from '../src/modules/config/settings-test';
 import { getImageGenerationProvider } from '../src/server/ai-tasks/image-providers.server';
@@ -198,4 +202,85 @@ test('server provider lookup requires the generation credential for each channel
       new RegExp(`Missing config: ${provider}_api_key`)
     );
   }
+});
+
+test('APIMart separates a lost submission receipt from a definite rejection', async (t) => {
+  const provider = new APIMartProvider({ apiKey: 'fixture' });
+  const submit = () =>
+    provider.generate({ params: { ...params, model: 'gpt-image-2' } });
+  const fetchMock = t.mock.method(
+    globalThis,
+    'fetch',
+    async (): Promise<Response> => {
+      throw new Error('connection interrupted');
+    }
+  );
+  await assert.rejects(submit, SubmissionUnknownError);
+  fetchMock.mock.mockImplementation(
+    async () => new Response(null, { status: 503 })
+  );
+  await assert.rejects(submit, SubmissionUnknownError);
+  fetchMock.mock.mockImplementation(
+    async () => new Response(null, { status: 400 })
+  );
+  await assert.rejects(
+    submit,
+    (error) =>
+      error instanceof Error &&
+      !(error instanceof SubmissionUnknownError) &&
+      error.message.includes('HTTP 400')
+  );
+  assert.equal(fetchMock.mock.callCount(), 3);
+});
+
+test('APIMart allows a slow submission receipt but never resubmits a timed out POST', async (t) => {
+  const timeouts: number[] = [];
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    timeouts.push(ms);
+    return new AbortController().signal;
+  });
+  let posts = 0;
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (_url: string, init: RequestInit) => {
+      if (init.method === 'POST') {
+        posts++;
+        throw new DOMException('no receipt', 'TimeoutError');
+      }
+      return Response.json({ success: true });
+    }
+  );
+  const provider = new APIMartProvider({ apiKey: 'fixture' });
+  await assert.rejects(
+    provider.generate({ params: { ...params, model: 'nano-banana-2' } }),
+    (error) =>
+      error instanceof SubmissionUnknownError &&
+      error.reason === 'receipt_timeout'
+  );
+  assert.equal(await provider.checkConnection(), true);
+  assert.equal(posts, 1);
+  assert.deepEqual(timeouts, [120000, 15000]);
+});
+
+test('a corrupted or unusable APIMart receipt is never a confirmed failure', async (t) => {
+  const provider = new APIMartProvider({ apiKey: 'fixture' });
+  const submit = () =>
+    provider.generate({ params: { ...params, model: 'test' } });
+  const replies = [
+    new Response(null, { status: 408 }),
+    new Response('bad json'),
+    ...['', 'a'.repeat(192), 'x?y', 'https://example.org/receipt', 'x\ny'].map(
+      (task_id) => Response.json({ code: 200, data: [{ task_id }] })
+    ),
+  ];
+  const count = replies.length;
+  const request = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => replies.shift()!
+  );
+  for (let i = 0; i < count; i++)
+    await assert.rejects(submit, SubmissionUnknownError);
+  assert.equal(request.mock.callCount(), count);
 });

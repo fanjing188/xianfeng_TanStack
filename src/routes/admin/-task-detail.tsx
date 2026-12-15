@@ -186,7 +186,9 @@ function TaskTimeline({
                     ? taskLabel('event_' + event.kind)
                     : taskCodeLabel(event.kind)}
                 </p>
-                <TaskStatusBadge status={event.status} />
+                {['success', 'failed', 'canceled'].includes(event.status) && (
+                  <TaskStatusBadge status={event.status} />
+                )}
               </div>
               <p className="text-muted-foreground mt-1 text-xs">
                 {taskCodeLabel(event.stage)} ·{' '}
@@ -204,26 +206,27 @@ function TaskTimeline({
                   </span>
                 </p>
               )}
-              {Object.keys(detail).length > 0 && (
-                <details className="group mt-2">
-                  <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-xs font-medium hover:underline [&::-webkit-details-marker]:hidden">
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="size-3.5 group-open:rotate-90"
-                    />
-                    {count > 1
-                      ? m['admin.tasks.latest_fields']()
-                      : m['admin.tasks.technical_fields']()}
-                  </summary>
-                  <dl className="bg-muted mt-2 space-y-2 rounded-md p-3">
-                    {Object.entries(detail).map(([key, value]) => (
-                      <Field key={key} title={key}>
-                        <code>{String(value)}</code>
-                      </Field>
-                    ))}
-                  </dl>
-                </details>
-              )}
+              <details className="group mt-2">
+                <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-xs font-medium hover:underline [&::-webkit-details-marker]:hidden">
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-3.5 group-open:rotate-90"
+                  />
+                  {count > 1
+                    ? m['admin.tasks.latest_fields']()
+                    : m['admin.tasks.technical_fields']()}
+                </summary>
+                <dl className="bg-muted mt-2 space-y-2 rounded-md p-3">
+                  <Field title={m['admin.tasks.status_at_event']()}>
+                    {taskCodeLabel(event.status)}
+                  </Field>
+                  {Object.entries(detail).map(([key, value]) => (
+                    <Field key={key} title={key}>
+                      <code>{String(value)}</code>
+                    </Field>
+                  ))}
+                </dl>
+              </details>
             </li>
           );
         })}

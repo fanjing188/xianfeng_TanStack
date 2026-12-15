@@ -1,8 +1,11 @@
 import { z } from 'zod';
 
+import { validProviderTaskId } from '@/config/tasks';
+
 import {
   AIMediaType,
   AITaskStatus,
+  SubmissionUnknownError,
   type AIGenerateParams,
   type AIProvider,
   type AITaskResult,
@@ -10,6 +13,9 @@ import {
 
 const baseUrl = 'https://api.apimart.ai/v1';
 
+// Image POST includes the reference images. Keep polling and connection checks short.
+export const APIMART_SUBMIT_TIMEOUT_MS = 120_000;
+const readTimeoutMs = 15_000;
 const taskStatuses = {
   submitted: AITaskStatus.PENDING,
   pending: AITaskStatus.PENDING,
@@ -21,7 +27,9 @@ const taskStatuses = {
 
 const submissionSchema = z.object({
   code: z.literal(200),
-  data: z.tuple([z.object({ task_id: z.string().trim().min(1) })]),
+  data: z.tuple([
+    z.object({ task_id: z.string().trim().refine(validProviderTaskId) }),
+  ]),
 });
 
 const taskSchema = z.object({
@@ -76,7 +84,10 @@ export class APIMartProvider implements AIProvider {
     });
     const submission = submissionSchema.safeParse(response);
     if (!submission.success)
-      throw new Error('APIMart returned an invalid image task');
+      throw new SubmissionUnknownError(
+        'APIMart returned an invalid image task',
+        'receipt_invalid'
+      );
 
     return {
       taskId: submission.data.data[0].task_id,
@@ -86,7 +97,8 @@ export class APIMartProvider implements AIProvider {
   }
 
   async query({ taskId }: { taskId: string }): Promise<AITaskResult> {
-    if (!taskId.trim()) throw new Error('APIMart task ID is required');
+    if (!validProviderTaskId(taskId))
+      throw new Error('APIMart task ID is required');
 
     const response = await this.request(`/tasks/${encodeURIComponent(taskId)}`);
     const task = taskSchema.safeParse(response);
@@ -118,17 +130,42 @@ export class APIMartProvider implements AIProvider {
     const apiKey = this.configs.apiKey.trim();
     if (!apiKey) throw new Error('Missing config: apimart_api_key');
 
+    const submitting = init?.method === 'POST';
+
+    const signal = AbortSignal.timeout(
+      submitting ? APIMART_SUBMIT_TIMEOUT_MS : readTimeoutMs
+    );
     const response = await fetch(`${baseUrl}${path}`, {
       ...init,
       redirect: 'error',
-      signal: AbortSignal.timeout(15_000),
+      signal,
       headers: {
         Authorization: `Bearer ${apiKey}`,
         ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
       },
+    }).catch((error) => {
+      if (submitting)
+        throw new SubmissionUnknownError(
+          'APIMart submission receipt unavailable',
+          signal.aborted || error?.name === 'TimeoutError'
+            ? 'receipt_timeout'
+            : 'receipt_transport'
+        );
+      throw error;
     });
-    if (!response.ok)
-      throw new Error(`APIMart request failed (HTTP ${response.status})`);
-    return response.json();
+    if (!response.ok) {
+      const message = `APIMart request failed (HTTP ${response.status})`;
+      if (submitting && (response.status === 408 || response.status >= 500))
+        throw new SubmissionUnknownError(message, 'receipt_http');
+      throw new Error(message);
+    }
+    return response.json().catch((error) => {
+      if (submitting)
+        throw new SubmissionUnknownError(
+          'APIMart submission receipt unreadable',
+          signal.aborted ? 'receipt_timeout' : 'receipt_invalid'
+        );
+      throw error;
+    });
   }
 }

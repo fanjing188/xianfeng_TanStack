@@ -8,6 +8,14 @@ export interface TaskType {
   stages: readonly string[];
 }
 export const taskCode = /^[a-z][a-z0-9_]{0,63}$/;
+export function validProviderTaskId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    !!value.trim() &&
+    value.length <= 191 &&
+    !/[\r\n?#]|:\/\//.test(value)
+  );
+}
 export const sensitiveTaskField =
   /prompt|secret|password|token|authorization|cookie|key|header|url|uri|base64|email|phone|address|content|payload|request|response|stack|input|output|message|body/i;
 

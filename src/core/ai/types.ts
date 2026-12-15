@@ -144,3 +144,16 @@ export type UploadFileFunction = (
  * UUID generator function type
  */
 export type UuidFunction = () => string;
+
+export class SubmissionUnknownError extends Error {
+  constructor(
+    message = 'Submission receipt unavailable',
+    readonly reason:
+      | 'receipt_timeout'
+      | 'receipt_transport'
+      | 'receipt_http'
+      | 'receipt_invalid' = 'receipt_transport'
+  ) {
+    super(message);
+  }
+}

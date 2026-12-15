@@ -1,4 +1,15 @@
-import { and, desc, eq, isNull, ne, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+} from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
@@ -10,9 +21,9 @@ import {
   planTaskTransition,
   rejectTaskRequest,
 } from '@/core/tasks';
-import { aiTask } from '@/config/db/schema';
+import { aiTask, taskRun } from '@/config/db/schema';
 import type { ModerationPlan } from '@/config/moderation';
-import { getTaskType } from '@/config/tasks';
+import { getTaskType, validProviderTaskId } from '@/config/tasks';
 import { planConsume, planRevoke } from '@/modules/credits/service';
 import { getUuid } from '@/lib/hash';
 
@@ -58,6 +69,7 @@ export async function createTask(params: {
   moderated?: boolean;
   moderationPolicy?: TaskModerationPolicy;
   moderationInputRequestIds?: string[];
+  pollingKey?: string;
 }): Promise<AITask> {
   const {
     userId,
@@ -116,6 +128,7 @@ export async function createTask(params: {
     if (plan || moderated) {
       taskData.taskInfo = JSON.stringify({
         creditId: plan?.consumedCredit.id,
+        pollingKey: moderated ? params.pollingKey : undefined,
         moderation: moderated
           ? {
               input: moderationPolicy === 'off' ? 'disabled' : 'allow',
@@ -280,7 +293,7 @@ export async function bindModeratedProviderTask(
   providerTaskId: string,
   durationMs?: number
 ) {
-  if (!providerTaskId.trim() || providerTaskId.length > 191) {
+  if (!validProviderTaskId(providerTaskId)) {
     throw new Error('Invalid provider task ID');
   }
   const run = await findTaskRun(taskId);
@@ -398,6 +411,51 @@ export async function finishModeratedTask(
     }
     throw error;
   }
+}
+
+/** Internal receipt lookup. Never return these fields from a client API. */
+export async function processingModeratedReceipts(
+  provider: string,
+  filter: { after?: string; id?: string; userId?: string } = {}
+) {
+  return db()
+    .select({
+      id: aiTask.id,
+      taskInfo: aiTask.taskInfo,
+      providerTaskId: aiTask.taskId,
+      model: aiTask.model,
+      createdAt: aiTask.createdAt,
+    })
+    .from(aiTask)
+    .innerJoin(
+      taskRun,
+      and(
+        eq(taskRun.id, aiTask.id),
+        eq(taskRun.userId, aiTask.userId),
+        eq(taskRun.provider, aiTask.provider),
+        eq(taskRun.providerTaskId, aiTask.taskId),
+        eq(taskRun.model, aiTask.model)
+      )
+    )
+    .where(
+      and(
+        eq(aiTask.provider, provider),
+        eq(aiTask.scene, MODERATED_AI_TASK_SCENE),
+        eq(aiTask.status, AITaskStatus.PROCESSING),
+        isNull(aiTask.deletedAt),
+        isNotNull(aiTask.taskId),
+        isNull(taskRun.anomaly),
+        isNull(taskRun.deletedAt),
+        inArray(taskRun.status, ['waiting', 'processing']),
+        filter.id !== undefined ? eq(aiTask.id, filter.id) : undefined,
+        filter.userId !== undefined
+          ? eq(aiTask.userId, filter.userId)
+          : undefined,
+        filter.after !== undefined ? gt(aiTask.id, filter.after) : undefined
+      )
+    )
+    .orderBy(asc(aiTask.id))
+    .limit(50);
 }
 
 /**

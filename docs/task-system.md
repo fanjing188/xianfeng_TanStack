@@ -114,6 +114,27 @@ async function runExample(userId: string, count: unknown) {
 
 `submitModeratedTask` 审查输入后受理生成。生成回调若无法判断供应商是否受理，抛出 `SubmissionUnknownError`，任务保留在等待状态并标记 `submission_unknown`，须人工核对。普通异常沿用原来的确定失败处理。生成回调使用已审的输入，返回同步终态或带 `providerTaskId` 的异步结果。异步任务在供应商回调验证后或可信服务端轮询确认后调用 `settleModeratedTask`。输出审核通过且私有写入成功后才能放行。生成、输出审核或存储确定失败时由 AI 工作流按已有规则结算扣点或返还。用户通过 `getModeratedTaskForUser` / `getModeratedTasksForUser` 读取授权结果。[现有审核与存储说明](../UPGRADING.md#2026-12-09-opt-in-ai-task-moderation)
 
+### 单进程 Node 后台查询
+
+异步服务如果只在用户刷新时查询，断网或关页后可能止步于“供应商已受理”。单个常驻 Node 进程可接入[后台查询](../src/server/ai-tasks/polling.ts)，每个功能和供应商账号组合共用一个实例。多进程部署应由共享队列或带租约的执行器协调，Workers 使用持久队列、定时触发器或已验证的回调。
+
+```ts
+// 服务端的固定配置。queryReceipt 只查询原回执，完成后返回经校验的内容。
+const poller = createModeratedTaskPoller({
+  key: 'image_primary',
+  provider: 'apimart',
+  storage: privateStorage,
+  query: queryReceipt,
+});
+await poller.resume(); // 在应用启动、数据库可用时执行。启动失败时由宿主重试。
+const result = await submitModeratedTask(poller.deps, input);
+```
+
+- 由服务端提供稳定的 `key`，按功能和供应商账号区分，禁止复用旧账号的标识处理新账号任务。站点保留原有审核策略和私有存储。写入 `aiTask.taskInfo.pollingKey` 并绑定供应商回执后才开始查询。重启恢复按每页 50 条读取，跳过无标记、无回执、已删除、异常和已结束任务。迁移已有轮询器时避免同一笔任务由两个实例执行。
+- `query({ providerTaskId, model, signal })` 必须遵守超时信号并校验返回的供应商任务号。处理中返回 `undefined`，读取异常抛错，确认终态才返回 `{ providerTaskId, generation }`。其中 `generation` 的类型为 `TerminalGeneration`。产品负责安全读取和校验媒体，结果交由 `settleModeratedTask` 统一审核、私有存储与结算。禁止把供应商原始响应、临时链接或凭证塞进任务日志。
+- 每个实例最多同时检查 4 笔，首次等待 8 秒，此后间隔翻倍，上限 5 分钟。创建满 72 小时停止自动查询，保留原记录待核对。为每次查询提供 30 秒超时信号。用户状态接口鉴权、限频后可调用 `await poller.refresh(session.user.id, taskId)`，再按原归属读取结果。并发查询共享进行中的请求。关停时调用 `poller.stop()` 停止新调度。
+- `submission_unknown` 表示提交结果不明。先核对原渠道和原账号，禁止按查询超时直接重提或退点。执行日志只在终态显示徽标，历史事件的状态可在技术字段中查看。
+
 ## 验收
 
 - 运行 `pnpm check:tasks` 和 `pnpm test:tasks`。用项目隔离环境验证功能实际入口，涉及数据库变更时按 [升级说明](../UPGRADING.md) 处理站点工作副本和数据库。
