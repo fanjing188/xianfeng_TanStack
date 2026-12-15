@@ -115,7 +115,7 @@ function classifyPath(
       [tickets, ['/api/tickets']],
       [enabled.storage && auth, ['/api/storage']],
       [guestPosts, ['/api/guest-posts']],
-      [auth, ['/api/invite-codes']],
+      [auth, ['/api/guest', '/api/invite-codes']],
       [auth, ['/api/auth', '/api/apikeys', '/api/user', '/api/events']],
       [enabled.ai && auth, ['/api/ai']],
       [enabled.tasks && auth, ['/api/tasks']],

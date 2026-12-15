@@ -27,7 +27,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: {
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.body && !(init.body instanceof FormData)
+        ? { 'Content-Type': 'application/json' }
+        : {}),
       ...init?.headers,
     },
   });
@@ -87,4 +89,17 @@ export async function apiGetAll<T>(base: string): Promise<T[]> {
     items.push(...res.items);
     if (res.items.length < pageSize || items.length >= res.total) return items;
   }
+}
+
+export async function uploadImageFile(file: File, publicPost = false) {
+  const body = new FormData();
+  body.append('files', file);
+  const result = await request<{ urls: string[] }>(
+    publicPost
+      ? '/api/storage/upload-image?purpose=post'
+      : '/api/storage/upload-image',
+    { method: 'POST', body }
+  );
+  if (!result?.urls?.[0]) throw Error('Upload failed');
+  return result.urls[0];
 }

@@ -1,3 +1,8 @@
+import {
+  admit,
+  rejectReservation,
+  type GuestAttempt,
+} from '@/server/guest/activity';
 import { z } from 'zod';
 
 import { SubmissionUnknownError } from '@/core/ai/types';
@@ -51,9 +56,11 @@ export interface ModeratedTaskDependencies {
   polling?: { key: string; provider: string; watch: (id: string) => void };
 }
 
-export type TerminalGeneration =
+// Optional trusted final cost, in USD cents, including review. No client input.
+export type TerminalGeneration = { actualCost?: number } & (
   | { status: 'success'; content: ModerationContent }
-  | { status: 'failed' };
+  | { status: 'failed' }
+);
 
 export { SubmissionUnknownError };
 export type GenerationOutcome =
@@ -74,6 +81,7 @@ type SubmitResult =
 export async function submitModeratedTask(
   deps: ModeratedTaskDependencies,
   input: {
+    guest?: GuestAttempt;
     userId: string;
     mediaType: 'text' | 'image';
     provider: string;
@@ -104,9 +112,12 @@ export async function submitModeratedTask(
     userId: input.userId,
     requestId: input.requestId,
   });
+  let reservationId: string | undefined;
+  let reviewCost = 0;
   async function reject(
     code: Exclude<SubmitResult['code'], 'accepted'>
   ): Promise<SubmitResult> {
+    if (reservationId) await rejectReservation(reservationId, reviewCost);
     await rejectTaskRequest(request, {
       stage: code === 'invalid_input' ? 'validation' : 'input_review',
       reason: code,
@@ -119,6 +130,25 @@ export async function submitModeratedTask(
   });
   if (!content) return reject('invalid_input');
 
+  if (input.guest) {
+    if (
+      input.guest.visitor.owner !== input.userId ||
+      input.model !== input.guest.offer.model ||
+      (input.guest.paid &&
+        !(Number.isSafeInteger(input.costCredits) && input.costCredits! > 0))
+    )
+      throw Error('Invalid guest offer');
+    reservationId = getUuid();
+    try {
+      reviewCost = await admit(reservationId, input.guest);
+    } catch (e) {
+      await rejectTaskRequest(request, {
+        stage: 'validation',
+        reason: 'guest_limit',
+      }).catch(() => {});
+      throw e;
+    }
+  }
   let moderation = deps.moderation;
   let policy: TaskModerationPolicy | undefined;
   if (!moderation) {
@@ -144,6 +174,7 @@ export async function submitModeratedTask(
   }
 
   const task = await createTask({
+    reservationId,
     request,
     options: input.options,
     source: input.source,
@@ -153,11 +184,14 @@ export async function submitModeratedTask(
     provider: input.provider,
     model: input.model,
     prompt: content.texts[0],
-    costCredits: input.costCredits,
+    costCredits: input.guest && !input.guest.paid ? 0 : input.costCredits,
     moderated: true,
     pollingKey: polling?.key,
     moderationPolicy: policy,
     moderationInputRequestIds: inputRequestIds,
+  }).catch(async (e) => {
+    if (reservationId) await rejectReservation(reservationId, reviewCost);
+    throw e;
   });
 
   let generation: GenerationOutcome;
@@ -287,22 +321,32 @@ async function reviewAndFinish(
     generation.status === 'failed' ? 'generation_failed' : 'result_received'
   );
   if (generation.status === 'failed') {
-    return finishModeratedTask(task, { failure: 'generation_failed' });
+    return finishModeratedTask(task, {
+      actualCost: generation.actualCost,
+      failure: 'generation_failed',
+    });
   }
   const content = snapshotContent(generation.content);
   if (!content)
-    return finishModeratedTask(task, { failure: 'result_unavailable' });
+    return finishModeratedTask(task, {
+      actualCost: generation.actualCost,
+      failure: 'result_unavailable',
+    });
 
   let outputRequestIds: string[] | undefined;
   if (moderation !== 'off') {
     if (!moderation)
-      return finishModeratedTask(task, { failure: 'moderation_unavailable' });
+      return finishModeratedTask(task, {
+        actualCost: generation.actualCost,
+        failure: 'moderation_unavailable',
+      });
     await trace(task.id, 'output_review', 'review_started');
     const reviewStart = Date.now();
     const review = await reviewOutput(moderation, content, task.id);
     outputRequestIds = review.requestIds;
     if (review.decision !== 'allow') {
       return finishModeratedTask(task, {
+        actualCost: generation.actualCost,
         failure:
           review.decision === 'block'
             ? 'output_blocked'
@@ -331,6 +375,7 @@ async function reviewAndFinish(
     }
   } catch {
     return finishModeratedTask(task, {
+      actualCost: generation.actualCost,
       failure: 'result_unavailable',
       outputRequestIds,
     });
@@ -342,6 +387,7 @@ async function reviewAndFinish(
       durationMs: Date.now() - storeStart,
     });
   await finishModeratedTask(task, {
+    actualCost: generation.actualCost,
     result: { texts: content.texts, images },
     outputRequestIds,
   });

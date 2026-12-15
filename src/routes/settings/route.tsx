@@ -11,10 +11,13 @@ import {
   User,
 } from 'lucide-react';
 
+import { useSession } from '@/core/auth/client';
+import { Link, usePathname } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
 import { m } from '@/paraglide/messages.js';
 import { useGuestPostInfo } from '@/hooks/use-guest-posts';
 import { useUserFeatures } from '@/hooks/use-user-features';
+import { useVisitor } from '@/hooks/use-visitor';
 import { SupportWidget } from '@/blocks/support-widget';
 import { AppLayout } from '@/components/app-layout';
 import type { NavItem } from '@/components/app-sidebar';
@@ -24,6 +27,74 @@ export const Route = createFileRoute('/settings')({
 });
 
 function SettingsLayout() {
+  const path = usePathname(),
+    session = useSession();
+  const features = useUserFeatures();
+  const postsEnabled = useGuestPostInfo().data?.enabled;
+  const guest = useVisitor(!session.data?.user);
+  const g = guest.data;
+  if (
+    !session.data?.user &&
+    /^\/settings\/(guest|guest-posts|payments|billing|credits)(\/|$)/.test(path)
+  ) {
+    if (session.isPending || guest.isPending) return null;
+    if (
+      g &&
+      (path === '/settings/guest' ||
+        g.active ||
+        (path.includes('/guest-posts') && g.purchase))
+    ) {
+      const posts = path.includes('/guest-posts');
+      return (
+        <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+          <nav className="flex flex-wrap gap-4 border-b pb-4 text-sm">
+            <Link href="/">{envConfigs.app_name}</Link>
+            <Link href="/settings/guest">{m['guest.title']()}</Link>
+            {g.active && (
+              <>
+                {navItemsForGuest()
+                  .filter(
+                    (_, i) =>
+                      [
+                        features.credits,
+                        features.payments,
+                        features.billing,
+                        postsEnabled && g.purchase,
+                      ][i]
+                  )
+                  .map((x) => (
+                    <Link key={x.href} href={x.href}>
+                      {x.label}
+                    </Link>
+                  ))}
+              </>
+            )}
+            {g.purchase && <Link href="/pricing">{m['guest.buy']()}</Link>}
+            {g.login && <Link href="/sign-in">{m['guest.signIn']()}</Link>}
+          </nav>
+          {posts && !g.verified && g.purchase ? (
+            <Link href="/settings/guest">{m['guest.bind']()}</Link>
+          ) : (
+            <Outlet />
+          )}
+        </main>
+      );
+    }
+  }
+  return <AccountLayout />;
+}
+function navItemsForGuest() {
+  return ['credits', 'payments', 'billing', 'guest-posts'].map((v, i) => ({
+    href: '/settings/' + v,
+    label: [
+      m['settings.nav.credits'](),
+      m['settings.nav.payments'](),
+      m['settings.nav.billing'](),
+      m['settings.nav.guest_posts'](),
+    ][i],
+  }));
+}
+function AccountLayout() {
   const accountGroup = m['settings.nav.group_account']();
   const contentGroup = m['settings.nav.group_content']();
   // Optional pages an admin switches in Settings → Users → User Features.

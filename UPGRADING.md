@@ -46,6 +46,14 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-16 · 访客身份、免登录支付及活动预算
+
+- 默认关闭。按[访客指南](docs/guest-access.md)核对旧站入口与数据保留。使用者只有明确选择后才将已验证的访客权益用于同邮箱的正式账号会话。
+- 按方言把 guestSession、guestIdentity、guestVerification、promotionCampaign、promotionUsage、promotionReservation、promotionBudget、riskEvent、riskRule 和对应索引手工移入站点工作 schema。保留现有业务。先生成并审阅增量 SQL，备份后按授权迁移，再发布。旧用户表需允许 type 为 guest，既有用户不需转换。不可覆盖本地 schema 或直接在生产推表。
+- 已有站点增量加入 admin.guest.read、admin.guest.configure、admin.promotions.write、admin.risk.restrict，按职责显式授权。不要重新初始化现有角色。未授权者不能修改预算或领取策略。后台通过 /api/admin/guest 和共用管理目录操作。
+- 恢复与人机验证依赖稳定的服务端凭证和可信代理。免费试用不要求邮箱。切换身份不复制订单。原有支付回调与订阅生命周期保持。既有工具需按指南接入共享服务。
+- 回退先暂停活动、停止新访客订单，核对在途任务、预留、支付及订阅。保留新表、身份和凭证，确保已有用户仍有找回与管理渠道后再回退应用。不得以删表回滚。
+
 ## 2026-12-16 · 异步生成回执与任务日志
 
 - 同步 `src/core/ai/{types,apimart}.ts`、任务标识校验、AI 任务服务与审核入口。原 `SubmissionUnknownError` 导入位置保留。APIMart 提交超时调整为 120 秒，状态读取仍为 15 秒。提交断线、408、5xx 或无效回执进入 `submission_unknown`，业务端应展示待核对状态，避免自动重提或退点。检查代理超时及站点自身的提交等待流程。

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { campaignSchema, policySchema } from './guest-policy';
+
 // The shared contract for REST, MCP, documentation, and permission discovery.
 const id = z.string().min(1).max(191);
 const short = z.string().max(500);
@@ -77,6 +79,43 @@ function op(
 }
 
 export const adminOperations: AdminOperation[] = [
+  op(
+    'guest_overview',
+    'Read visitor, campaign and budget statistics.',
+    'guest.read',
+    'GET',
+    'guest',
+    empty
+  ),
+  op(
+    'guest_configure',
+    'Update guest access and global cost limits.',
+    'guest.configure',
+    'POST',
+    'guest',
+    policySchema.safeExtend({ revision: z.int().nonnegative() })
+  ),
+  op(
+    'guest_campaign',
+    'Save a visitor campaign. Amounts in USD cents.',
+    'promotions.write',
+    'PUT',
+    'guest',
+    campaignSchema.safeExtend({ id: z.uuid(), revision: z.int().nonnegative() })
+  ),
+  op(
+    'guest_restrict',
+    'Restrict free use for a device or network. Zero hours removes the restriction.',
+    'risk.restrict',
+    'PATCH',
+    'guest',
+    z
+      .object({
+        id: z.string().regex(/^(ip:[a-f0-9]{64}|device:[a-f0-9-]{36})$/),
+        hours: z.int().min(0).max(720),
+      })
+      .strict()
+  ),
   op(
     'users_list',
     "List users with balances. Search matches email or name; verify an exact email before a write. utm_source filters by exact sign-up source; '' selects untagged (direct) users.",

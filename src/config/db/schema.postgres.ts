@@ -811,3 +811,73 @@ export const userEvent = table(
 
 export type UserEvent = typeof userEvent.$inferSelect;
 export type NewUserEvent = typeof userEvent.$inferInsert;
+
+// Guest credentials, campaign accounting and risk policy. Times are UTC ISO strings.
+export const guestSession = table(
+  'guest_session',
+  {
+    id: text('id').primaryKey(),
+    owner: text('owner').notNull(),
+    linkedUser: text('linked_user'),
+    device: text('device').notNull(),
+    expires: text('expires').notNull(),
+  },
+  (t) => [index('idx_guest_session_owner').on(t.owner)]
+);
+export const guestIdentity = table(
+  'guest_identity',
+  {
+    id: text('id').primaryKey(),
+    email: text('email').notNull(),
+    created: text('created').notNull(),
+  },
+  (t) => [index('idx_guest_identity_email').on(t.email)]
+);
+export const guestVerification = table('guest_verification', {
+  id: text('id').primaryKey(),
+  digest: text('digest').notNull(),
+  expires: text('expires').notNull(),
+  attempts: integer('attempts').notNull(),
+});
+export const promotionCampaign = table('promotion_campaign', {
+  id: text('id').primaryKey(),
+  revision: integer('revision').notNull(),
+  data: text('data').notNull(),
+});
+export const promotionUsage = table('promotion_usage', {
+  id: text('id').primaryKey(),
+  used: integer('used').notNull(),
+});
+export const promotionReservation = table(
+  'promotion_reservation',
+  {
+    id: text('id').primaryKey(),
+    owner: text('owner').notNull(),
+    campaign: text('campaign').notNull(),
+    state: text('state').notNull(),
+    data: text('data').notNull(),
+    created: text('created').notNull(),
+    cost: integer('cost').notNull(),
+  },
+  (t) => [index('idx_promotion_reservation_created').on(t.created)]
+);
+export const promotionBudget = table('promotion_budget', {
+  id: text('id').primaryKey(),
+  held: integer('held').notNull(),
+  spent: integer('spent').notNull(),
+});
+export const riskEvent = table(
+  'risk_event',
+  {
+    id: text('id').primaryKey(),
+    owner: text('owner').notNull(),
+    reason: text('reason').notNull(),
+    created: text('created').notNull(),
+  },
+  (t) => [index('idx_risk_event_created').on(t.created)]
+);
+export const riskRule = table('risk_rule', {
+  id: text('id').primaryKey(),
+  revision: integer('revision').notNull(),
+  data: text('data').notNull(),
+});

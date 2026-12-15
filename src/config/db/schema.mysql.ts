@@ -778,3 +778,73 @@ export const userEvent = table(
 
 export type UserEvent = typeof userEvent.$inferSelect;
 export type NewUserEvent = typeof userEvent.$inferInsert;
+
+// Guest credentials, campaign accounting and risk policy. Times are UTC ISO strings.
+export const guestSession = table(
+  'guest_session',
+  {
+    id: varchar191('id').primaryKey(),
+    owner: varchar191('owner').notNull(),
+    linkedUser: varchar191('linked_user'),
+    device: varchar191('device').notNull(),
+    expires: varchar191('expires').notNull(),
+  },
+  (t) => [index('idx_guest_session_owner').on(t.owner)]
+);
+export const guestIdentity = table(
+  'guest_identity',
+  {
+    id: varchar191('id').primaryKey(),
+    email: varchar('email', { length: 254 }).notNull(),
+    created: varchar191('created').notNull(),
+  },
+  (t) => [index('idx_guest_identity_email').on(t.email)]
+);
+export const guestVerification = table('guest_verification', {
+  id: varchar191('id').primaryKey(),
+  digest: varchar191('digest').notNull(),
+  expires: varchar191('expires').notNull(),
+  attempts: int('attempts').notNull(),
+});
+export const promotionCampaign = table('promotion_campaign', {
+  id: varchar191('id').primaryKey(),
+  revision: int('revision').notNull(),
+  data: longtext('data').notNull(),
+});
+export const promotionUsage = table('promotion_usage', {
+  id: varchar191('id').primaryKey(),
+  used: int('used').notNull(),
+});
+export const promotionReservation = table(
+  'promotion_reservation',
+  {
+    id: varchar191('id').primaryKey(),
+    owner: varchar191('owner').notNull(),
+    campaign: varchar191('campaign').notNull(),
+    state: varchar191('state').notNull(),
+    data: longtext('data').notNull(),
+    created: varchar191('created').notNull(),
+    cost: int('cost').notNull(),
+  },
+  (t) => [index('idx_promotion_reservation_created').on(t.created)]
+);
+export const promotionBudget = table('promotion_budget', {
+  id: varchar191('id').primaryKey(),
+  held: int('held').notNull(),
+  spent: int('spent').notNull(),
+});
+export const riskEvent = table(
+  'risk_event',
+  {
+    id: varchar191('id').primaryKey(),
+    owner: varchar191('owner').notNull(),
+    reason: varchar191('reason').notNull(),
+    created: varchar191('created').notNull(),
+  },
+  (t) => [index('idx_risk_event_created').on(t.created)]
+);
+export const riskRule = table('risk_rule', {
+  id: varchar191('id').primaryKey(),
+  revision: int('revision').notNull(),
+  data: longtext('data').notNull(),
+});

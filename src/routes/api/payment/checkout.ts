@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { businessSession } from '@/server/guest/identity';
 import { resolveCharge } from '@/server/payment/charge';
 
-import { getAuth } from '@/core/auth';
 import { getPricingProduct } from '@/config/pricing';
 import { getAllConfigs } from '@/modules/config/service';
 import { createCheckout } from '@/modules/payment/service';
@@ -33,8 +33,7 @@ async function POST({ request }: { request: Request }) {
   if (limited) return limited;
 
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
+    const session = await businessSession(request, 'purchase');
 
     if (!session?.user) {
       return respErr('Unauthorized');
@@ -126,8 +125,7 @@ async function POST({ request }: { request: Request }) {
 
     return respData({ checkout_url: checkout.checkoutInfo.checkoutUrl });
   } catch (error: any) {
-    console.error('checkout error:', error);
-    return respErr(error.message || 'Checkout failed');
+    return respErr('Checkout failed');
   }
 }
 

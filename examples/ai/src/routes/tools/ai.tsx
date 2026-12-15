@@ -9,6 +9,9 @@ import { z } from 'zod';
 import { useSession } from '@/core/auth/client';
 import { Link, useCurrentLocale } from '@/core/i18n/navigation';
 import { ApiError, apiGet, apiPost } from '@/lib/api-client';
+import { m } from '@/paraglide/messages.js';
+import { ensureVisitor, useVisitor } from '@/hooks/use-visitor';
+import { GuestChallenge } from '@/components/guest-challenge';
 import {
   EmptyState,
   ErrorState,
@@ -46,12 +49,48 @@ const notices: Record<string, [string, string]> = {
 export function ToolPage() {
   const zh = useCurrentLocale() === 'zh';
   const { data: session, isPending: sessionLoading } = useSession();
-  const userId = session?.user.id;
-  const [task, setTask] = useState<{ taskId: string; ownerId: string }>();
+  const guest = useVisitor();
+  const trial = !!guest.data?.linked || (!session?.user && guest.data?.submit);
+  const userId = session?.user.id ?? (trial ? 'visitor' : undefined);
+  const [token, setToken] = useState('');
+  const [paid, setPaid] = useState(false);
+  const [widget, next] = useState(0);
+  const quota = useQuery({
+    queryKey: ['guest-quote'],
+    enabled: !!trial,
+    retry: false,
+    queryFn: async () => {
+      if (!guest.data?.active) await ensureVisitor();
+      void guest.refetch();
+      return apiGet<{ remaining: number; verify: boolean }>(
+        endpoint + '?quote=1'
+      );
+    },
+    refetchOnWindowFocus: false,
+  });
+  const free = trial && !paid && !guest.data?.linked;
+  const verify = free && quota.data?.verify;
+
+  const [task, setTask] = useState<{
+    taskId: string;
+    ownerId: string;
+    free?: boolean;
+  }>();
   const [outcome, setOutcome] = useState<'success' | 'failure'>('success');
   const submit = useMutation({
     mutationFn: (prompt: string) =>
-      apiPost<{ taskId: string }>(endpoint, { prompt, outcome }),
+      apiPost<{ taskId: string }>(endpoint, {
+        prompt,
+        outcome,
+        ...(trial ? { paid: !free, token } : {}),
+      }),
+    onSettled: () => {
+      if (trial) {
+        setToken('');
+        next((n) => n + 1);
+        void quota.refetch();
+      }
+    },
   });
   const taskId = task?.ownerId === userId ? task?.taskId : undefined;
   const result = useQuery({
@@ -76,7 +115,8 @@ export function ToolPage() {
       if (!userId) return;
       setTask(undefined);
       submit.mutate(value.prompt, {
-        onSuccess: (data) => setTask({ ...data, ownerId: userId }),
+        onSuccess: (data) =>
+          setTask({ ...data, ownerId: userId, free: !!free }),
       });
     },
   });
@@ -169,9 +209,13 @@ export function ToolPage() {
               )}
               {failure && (
                 <ErrorState>
-                  {zh
-                    ? '模拟生成失败，已返还 1 积分。'
-                    : 'The simulated task failed. One credit was returned.'}
+                  {task?.free
+                    ? zh
+                      ? '模拟失败，已返还次数。'
+                      : 'Trial restored.'
+                    : zh
+                      ? '模拟生成失败，已返还 1 积分。'
+                      : 'The simulated task failed. One credit was returned.'}
                 </ErrorState>
               )}
               {image && (
@@ -184,9 +228,13 @@ export function ToolPage() {
                     className="h-auto w-full max-w-sm rounded-lg border"
                   />
                   <figcaption className="text-muted-foreground text-sm">
-                    {zh
-                      ? '已完成，消耗 1 积分。'
-                      : 'Completed. One credit was used.'}
+                    {task?.free
+                      ? zh
+                        ? '已完成免费体验。'
+                        : 'Trial complete.'
+                      : zh
+                        ? '已完成，消耗 1 积分。'
+                        : 'Completed. One credit was used.'}
                   </figcaption>
                 </figure>
               )}
@@ -228,6 +276,52 @@ export function ToolPage() {
                   </ToolField>
                 )}
               </form.Field>
+              {trial && (
+                <div className="grid gap-3 text-sm">
+                  <strong data-testid="guest-remaining">
+                    {m['guest.free']()} · {quota.data?.remaining ?? 0}
+                  </strong>
+                  {!guest.data?.verified && <p>{m['guest.local']()}</p>}
+                  {guest.data?.active && (
+                    <Link className="underline" href="/settings/guest">
+                      {m['guest.title']()}
+                    </Link>
+                  )}
+                  {guest.data?.purchase && (
+                    <Link className="underline" href="/pricing">
+                      {m['guest.buy']()}
+                    </Link>
+                  )}
+                  {guest.data?.linked ? (
+                    <p>{m['guest.linkedTask']()}</p>
+                  ) : (
+                    !!guest.data?.balance && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={paid}
+                          disabled={busy}
+                          onChange={(e) => setPaid(e.target.checked)}
+                        />{' '}
+                        {m['guest.paid']()}
+                      </label>
+                    )
+                  )}
+                  {free &&
+                    (quota.isError ||
+                      submit.isError ||
+                      quota.data?.remaining === 0) && (
+                      <p>{m['guest.risk']()}</p>
+                    )}
+                  {verify && guest.data?.siteKey && (
+                    <GuestChallenge
+                      key={widget}
+                      siteKey={guest.data.siteKey}
+                      onChange={setToken}
+                    />
+                  )}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-4">
                 <label className="flex min-h-10 items-center gap-2 text-sm">
                   <input
@@ -246,7 +340,16 @@ export function ToolPage() {
                   type="submit"
                   data-testid="tool-submit"
                   className="min-h-10"
-                  disabled={busy}
+                  disabled={
+                    busy ||
+                    Boolean(
+                      free &&
+                      (quota.isError ||
+                        quota.isFetching ||
+                        !quota.data?.remaining ||
+                        (verify && !token))
+                    )
+                  }
                 >
                   {busy
                     ? zh

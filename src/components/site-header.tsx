@@ -7,6 +7,7 @@ import { Link } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import { useVisitor } from '@/hooks/use-visitor';
 import { LocaleSelector } from '@/components/locale-selector';
 import { SiteUserMenu } from '@/components/site-user-menu';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -24,8 +25,37 @@ const isExternalHref = (href: string) => /^https?:\/\//.test(href);
 
 function AccountAction({ onClick }: { onClick?: () => void }) {
   const { data: session } = useSession();
+  const visitor = useVisitor(!session?.user).data;
   const user = session?.user;
 
+  if (
+    !user &&
+    visitor &&
+    (visitor.active ||
+      visitor.purchase ||
+      visitor.submit ||
+      visitor.recoverable)
+  )
+    return (
+      <div className="flex flex-wrap items-center gap-3">
+        <Link
+          href="/settings/guest"
+          onClick={onClick}
+          className={buttonVariants({ variant: 'outline' })}
+        >
+          {visitor.active
+            ? m['guest.title']() + ' · ' + visitor.balance
+            : visitor.recoverable
+              ? m['guest.recover']()
+              : m['guest.title']()}
+        </Link>
+        {visitor.login && (
+          <Link href="/sign-in" onClick={onClick}>
+            {m['guest.signIn']()}
+          </Link>
+        )}
+      </div>
+    );
   return user ? (
     <SiteUserMenu
       name={user.name || 'User'}

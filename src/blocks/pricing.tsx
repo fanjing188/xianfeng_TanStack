@@ -27,6 +27,7 @@ import { currentPathWithQuery } from '@/lib/redirect';
 import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
 import { usePublicConfig } from '@/hooks/use-public-config';
+import { useVisitor } from '@/hooks/use-visitor';
 import { PaymentProviderModal } from '@/components/payment-provider-modal';
 import {
   PricingTable,
@@ -37,6 +38,7 @@ import {
 export function Pricing({ title }: { title?: string } = {}) {
   const router = useRouter();
   const { data: session } = useSession();
+  const visitor = useVisitor(!session?.user).data;
 
   const { data: configsData } = usePublicConfig();
   const configs = configsData ?? {};
@@ -273,7 +275,11 @@ export function Pricing({ title }: { title?: string } = {}) {
   }
 
   function handleCheckout(plan: PricingPlan) {
-    if (!session?.user) {
+    if (!session?.user && visitor?.purchase && !visitor.verified) {
+      router.push('/settings/guest');
+      return;
+    }
+    if (!session?.user && !visitor?.purchase) {
       const callbackUrl = encodeURIComponent(currentPathWithQuery('/pricing'));
       router.push(`/sign-in?callbackUrl=${callbackUrl}`);
       return;

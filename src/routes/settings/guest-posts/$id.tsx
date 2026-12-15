@@ -350,6 +350,7 @@ function GuestPostEditorPage() {
           <div className="space-y-2">
             <Label>{m['guest_posts.field_cover']()}</Label>
             <ImageUploader
+              publicPost
               maxSizeMB={5}
               defaultPreviews={image ? [image] : undefined}
               onChange={(items: ImageUploaderValue[]) => {
@@ -385,6 +386,7 @@ function GuestPostEditorPage() {
               </span>
             </div>
             <RichTextEditor
+              publicPost
               value={content}
               onChange={setContent}
               placeholder={m['guest_posts.content_placeholder']()}

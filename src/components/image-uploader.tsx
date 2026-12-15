@@ -1,9 +1,8 @@
-'use client';
-
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImageIcon, RefreshCw, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { uploadImageFile } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
@@ -35,6 +34,7 @@ const uploadLabels = {
 };
 
 interface ImageUploaderProps {
+  publicPost?: boolean;
   labels?: typeof uploadLabels;
   allowMultiple?: boolean;
   maxImages?: number;
@@ -60,28 +60,8 @@ const formatBytes = (bytes?: number) => {
   return `${mb.toFixed(2)} MB`;
 };
 
-const uploadImageFile = async (file: File) => {
-  const formData = new FormData();
-  formData.append('files', file);
-
-  const response = await fetch('/api/storage/upload-image', {
-    method: 'POST',
-    body: formData,
-  });
-
-  if (!response.ok) {
-    throw new Error(`Upload failed with status ${response.status}`);
-  }
-
-  const result = await response.json();
-  if (result.code !== 0 || !result.data?.urls?.length) {
-    throw new Error(result.message || 'Upload failed');
-  }
-
-  return result.data.urls[0] as string;
-};
-
 export function ImageUploader({
+  publicPost = false,
   allowMultiple = false,
   maxImages = 1,
   maxSizeMB = 10,
@@ -202,7 +182,7 @@ export function ImageUploader({
         })
       );
 
-      uploadImageFile(file)
+      uploadImageFile(file, publicPost)
         .then((url) => {
           setItems((prev) =>
             prev.map((item) => {
@@ -319,7 +299,7 @@ export function ImageUploader({
     Promise.all(
       newItems.map(async (item) => {
         try {
-          const url = await uploadImageFile(item.file as File);
+          const url = await uploadImageFile(item.file as File, publicPost);
           setItems((prev) =>
             prev.map((current) => {
               if (current.id !== item.id) return current;

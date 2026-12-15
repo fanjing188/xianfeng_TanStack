@@ -38,7 +38,9 @@ export async function POST({ request, actor }: AdminHandlerContext) {
       .where(eq(user.id, userId))
       .limit(1);
     if (!target) return respErr('User not found');
-    if (target.type === 'api')
+    if (target.type === 'guest')
+      return respErr('Guest identities cannot sign in with passwords');
+    if (target.type !== 'user')
       return respErr('Agent accounts sign in with API keys, not passwords');
 
     // Taking over an account is as good as holding its roles.

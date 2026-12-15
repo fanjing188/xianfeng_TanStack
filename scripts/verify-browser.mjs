@@ -87,6 +87,7 @@ async function runProfile(browser, profile, output) {
     const brand = demo ? 'xianfeng_Tanstack' : site.name || 'Tool Lab';
     const env = {
       ...appEnv(),
+      GUEST_IP_HEADER: 'x-real-ip',
       NODE_ENV: 'production',
       VITE_APP_URL: origin,
       VITE_APP_NAME: brand,
@@ -207,6 +208,7 @@ async function runProfile(browser, profile, output) {
         path
       );
     }
+    let operator;
     for (const width of [1440, 768, 375]) {
       const dark = width === 768;
       const context = await browser.newContext({
@@ -385,7 +387,8 @@ async function runProfile(browser, profile, output) {
               'unexpected requests during compression'
             );
           }
-          if (id === 'ai') await verifyAi(page, context, origin, dbPath);
+          if (id === 'ai')
+            operator = await verifyAi(page, context, origin, dbPath);
           assert(
             await page.evaluate(
               () => document.documentElement.scrollWidth <= innerWidth + 1
@@ -426,6 +429,8 @@ async function runProfile(browser, profile, output) {
         await page.close();
       }
     }
+    if (profile.name === 'mixed')
+      await verifyVisitors(browser, origin, dbPath, output, operator);
     if (!profile.database)
       assert(!existsSync(dbPath), 'Unexpected SQLite fallback');
     if (preview) {
@@ -580,6 +585,7 @@ async function verifyAi(page, context, origin, dbPath) {
     await page.getByTestId('tool-submit').click();
     await expect(page.getByTestId('tool-error')).toContainText(/returned|返还/);
     assert.equal(await balance(), initial - 1);
+    return { user, storageState: await context.storageState() };
   } finally {
     db.close();
   }
@@ -648,5 +654,138 @@ async function verifyDesignPreview(browser, origin, output, child) {
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
+  }
+}
+
+async function verifyVisitors(browser, origin, dbPath, output, operator) {
+  const { createClient } = await import('@libsql/client');
+  const db = createClient({ url: 'file:' + dbPath });
+  const { user, storageState } = operator;
+  const admin = await browser.newContext({ storageState });
+  try {
+    await db.batch(
+      [
+        "insert into role(id,name,title,status) values('fixture','fixture','fixture','active')",
+        "insert into permission(id,code,resource,action,title) values('all','*','*','*','fixture')",
+        "insert into role_permission(id,role_id,permission_id) values('rp','fixture','all')",
+        {
+          sql: "insert into user_role(id,role_id,user_id) values('ur','fixture',?)",
+          args: [user.id],
+        },
+      ],
+      'write'
+    );
+    const endpoint = origin + '/api/admin/guest';
+    const report = await (await admin.request.get(endpoint)).json();
+    assert.equal(report.code, 0, report.message);
+    assert(!report.data.cfg.submit && !report.data.cfg.purchase);
+    const settings = await admin.request.post(endpoint, {
+      headers: { origin },
+      data: { ...report.data.cfg, submit: true, paused: false, budget: 500 },
+    });
+    const saved = await settings.json();
+    assert.equal(saved.code, 0, saved.message);
+    const campaign = await admin.request.put(endpoint, {
+      headers: { origin },
+      data: {
+        id: crypto.randomUUID(),
+        revision: 0,
+        name: 'Guest trial',
+        status: 'active',
+        start: new Date(Date.now() - 60000).toISOString(),
+        end: new Date(Date.now() + 600000).toISOString(),
+        daily: false,
+        n: 1,
+        ip: 1,
+        tools: ['ai'],
+        models: [],
+        specs: [],
+        quantity: 1,
+        dayCount: 10,
+        dayBudget: 50,
+        budget: 100,
+        maxCost: 5,
+        alert: 80,
+      },
+    });
+    const created = await campaign.json();
+    assert.equal(created.code, 0, created.message);
+    const dashboard = await admin.newPage();
+    for (const width of [375, 1440]) {
+      await dashboard.setViewportSize({ width, height: 900 });
+      await dashboard.goto(origin + '/admin/guest', {
+        waitUntil: 'networkidle',
+      });
+      await expect(dashboard.locator('form').first()).toBeVisible();
+      await dashboard.screenshot({
+        path: join(output, 'guest-admin-' + width + '.png'),
+        fullPage: true,
+      });
+      const context = await browser.newContext({
+        viewport: { width, height: 900 },
+        extraHTTPHeaders: {
+          'x-real-ip': width === 375 ? '192.0.2.1' : '192.0.2.2',
+        },
+      });
+      try {
+        const page = await context.newPage();
+        const base = origin + (width === 375 ? '/zh' : '');
+        await page.goto(base + '/tools/ai', { waitUntil: 'networkidle' });
+        await expect(page.getByTestId('guest-remaining')).toContainText('1');
+        await page.getByTestId('tool-input').fill('Test landscape');
+        await page.getByTestId('tool-submit').click();
+        await expect(page.getByTestId('tool-result')).toBeVisible();
+        await expect(page.getByTestId('guest-remaining')).toContainText('0');
+        await page.screenshot({
+          path: join(output, 'guest-tool-' + width + '.png'),
+          fullPage: true,
+        });
+        await page.reload({ waitUntil: 'networkidle' });
+        await expect(page.getByTestId('tool-submit')).toBeDisabled();
+        await page.goto(base + '/settings/guest', { waitUntil: 'networkidle' });
+        await expect(page.locator('article a').first()).toBeVisible();
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth + 1
+          )
+        );
+        await page.screenshot({
+          path: join(output, 'guest-history-' + width + '.png'),
+          fullPage: true,
+        });
+        const file = await page.getByRole('heading').first().screenshot();
+        const uploaded = await context.request.post(
+          origin + '/api/storage/upload-image',
+          {
+            headers: { origin },
+            multipart: {
+              files: {
+                name: 'example.png',
+                mimeType: 'image/png',
+                buffer: file,
+              },
+            },
+          }
+        );
+        const response = await uploaded.json();
+        assert.equal(response.code, 0, response.message);
+        const target = origin + response.data.urls[0];
+        assert(target.startsWith(origin + '/api/storage/guest-input?'));
+        assert.deepEqual(
+          await (await context.request.get(target)).body(),
+          file
+        );
+        await context.clearCookies();
+        assert.equal((await context.request.get(target)).status(), 404);
+        await page.goto(base + '/tools/ai', { waitUntil: 'networkidle' });
+        await expect(page.getByTestId('guest-remaining')).toContainText('0');
+        await expect(page.getByTestId('tool-submit')).toBeDisabled();
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    db.close();
+    await admin.close();
   }
 }

@@ -6,6 +6,7 @@ import * as categories from './handlers/categories';
 import * as config from './handlers/config';
 import * as config_custom from './handlers/config-custom';
 import * as credits from './handlers/credits';
+import * as guest from './handlers/guest';
 import * as guest_posts from './handlers/guest-posts';
 import * as guest_posts_id from './handlers/guest-posts-id';
 import * as invite_codes from './handlers/invite-codes';
@@ -32,6 +33,10 @@ export const handlers: Record<
   string,
   (context: AdminHandlerContext) => Promise<Response>
 > = {
+  guest_overview: guest.GET,
+  guest_configure: guest.configure,
+  guest_campaign: guest.campaign,
+  guest_restrict: guest.restrict,
   users_list: users_index.GET,
   users_get: users_id.GET,
   users_sources: users_sources.GET,

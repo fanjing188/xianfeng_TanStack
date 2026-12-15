@@ -1,9 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createFileRoute } from '@tanstack/react-router';
+import { capabilities } from '@/product/capabilities';
+import { guestPostSettings } from '@/server/guest-posts/settings';
+import { businessSession } from '@/server/guest/identity';
+import { putInput, uploadLimit, validRaster } from '@/server/guest/inputs';
 
-import { getAuth } from '@/core/auth';
 import { envConfigs } from '@/config';
+import { getAllConfigs } from '@/modules/config/service';
 import { getStorage } from '@/modules/storage/service';
 import { md5 } from '@/lib/hash';
 import { enforceMinIntervalRateLimit } from '@/lib/rate-limit';
@@ -42,8 +46,12 @@ async function POST({ request }: { request: Request }) {
   if (limited) return limited;
 
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
+    const postUpload =
+      new URL(request.url).searchParams.get('purpose') === 'post';
+    const session = await businessSession(
+      request,
+      postUpload ? 'post' : 'submit'
+    );
     if (!session?.user) return respErr('Unauthorized');
 
     // Per account too: one user can't sidestep the IP bucket by switching networks.
@@ -55,6 +63,16 @@ async function POST({ request }: { request: Request }) {
     if (userLimited) return userLimited;
 
     // Refuse oversized bodies before buffering them, when the size is declared.
+    const guest = 'guest' in session;
+    if (guest) {
+      if (
+        postUpload &&
+        (!capabilities.blog ||
+          !guestPostSettings(await getAllConfigs()).enabled)
+      )
+        return respErr('Guest posts disabled');
+      await uploadLimit(request, session.user.id);
+    }
     const declared = Number(request.headers.get('content-length') || 0);
     if (declared > MAX_REQUEST_BYTES + 64 * 1024) {
       return respErr('Upload is larger than 20MB in total');
@@ -70,7 +88,7 @@ async function POST({ request }: { request: Request }) {
       return respErr('Upload is larger than 20MB in total');
     }
 
-    const storage = await getStorage();
+    const storage = guest && !postUpload ? null : await getStorage();
     const uploadResults: Array<{
       url: string;
       key: string;
@@ -92,6 +110,18 @@ async function POST({ request }: { request: Request }) {
       const arrayBuffer = await file.arrayBuffer();
       const body = new Uint8Array(arrayBuffer);
 
+      if (guest) {
+        if (!validRaster(ext, body)) return respErr('Unsupported image');
+        if (!postUpload) {
+          const stored = await putInput(session.user.id, ext, body);
+          uploadResults.push({
+            ...stored,
+            filename: file.name,
+            deduped: false,
+          });
+          continue;
+        }
+      }
       const digest = md5(body);
       // R2Provider prepends its own uploadPath (default `uploads`), so the object
       // key is the bare filename. The local fallback uses `public/uploads/<file>`.
@@ -164,8 +194,7 @@ async function POST({ request }: { request: Request }) {
       results: uploadResults,
     });
   } catch (e: any) {
-    console.error('upload image failed:', e);
-    return respErr(e?.message || 'upload image failed');
+    return respErr('upload image failed');
   }
 }
 

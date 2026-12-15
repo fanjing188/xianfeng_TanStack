@@ -1,5 +1,9 @@
 const rules = [
   [
+    /guest-access|guest-ledger|guest-policy|server\/guest\//i,
+    ['tasks', 'admin', 'payment', 'atomic'],
+  ],
+  [
     /tasks?|ai-tasks|taskRun|taskEvent|taskRequest|TaskRequest|TaskRun|TaskType/i,
     ['tasks'],
   ],

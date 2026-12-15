@@ -1,6 +1,7 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { oneTap } from 'better-auth/plugins';
+import { eq } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { isCloudflareWorker, TCP_PROVIDERS } from '@/core/db/runtime';
@@ -127,7 +128,7 @@ function getSocialSignature(configs: Record<string, string>) {
  * Build the configured email provider from admin settings.
  * Returns null if the chosen provider is not fully configured.
  */
-function getEmailProvider(
+export function getEmailProvider(
   configs: Record<string, string>
 ): { provider: EmailProvider; from: string } | null {
   const selected = configs.email_provider || 'resend';
@@ -313,9 +314,24 @@ export function getAuth(configs?: Record<string, string>) {
       },
     },
     databaseHooks: {
+      session: {
+        create: {
+          before: async (data) => {
+            const [target] = await db()
+              .select({ type: schema.user.type })
+              .from(schema.user)
+              .where(eq(schema.user.id, data.userId))
+              .limit(1);
+            if (target?.type !== 'user') return false;
+          },
+        },
+      },
+
       user: {
         create: {
           before: async (userData: any, ctx: any) => {
+            if (String(userData.email).toLowerCase().endsWith('@guest.invalid'))
+              return false;
             const utm = (name: string) => {
               let value = getCookieFromCtx(ctx, name) || '';
               try {

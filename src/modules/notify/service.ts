@@ -663,6 +663,7 @@ export async function notifyGuestPostSubmitted(
       ? await db()
           .select({
             amount: order.amount,
+            userEmail: order.userEmail,
             paymentAmount: order.paymentAmount,
             currency: order.currency,
           })
@@ -690,7 +691,9 @@ export async function notifyGuestPostSubmitted(
       user: row.userEmail
         ? {
             name: row.userName,
-            email: row.userEmail,
+            email: row.userEmail.endsWith('@guest.invalid')
+              ? paidOrder?.userEmail || ''
+              : row.userEmail,
             createdAt: row.userCreatedAt,
             country: row.userCountry,
           }

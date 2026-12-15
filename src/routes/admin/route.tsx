@@ -122,6 +122,11 @@ function AdminLayout() {
       icon: Bot,
     },
     {
+      href: '/admin/guest',
+      label: m['guest.admin'](),
+      icon: Shield,
+    },
+    {
       href: '/admin/settings',
       label: m['admin.nav.settings'](),
       icon: Settings,

@@ -1,4 +1,5 @@
-import { getAuth } from '@/core/auth';
+import { businessSession } from '@/server/guest/identity';
+
 import { GuestPostError } from '@/modules/guest-posts/service';
 import { enforceMinIntervalRateLimit } from '@/lib/rate-limit';
 import { respErr } from '@/lib/resp';
@@ -15,7 +16,14 @@ export async function guestPostSession(
     const byIp = enforceMinIntervalRateLimit(request, limit);
     if (byIp) return { response: byIp };
   }
-  const session = await getAuth().api.getSession({ headers: request.headers });
+  const session = await businessSession(
+    request,
+    limit?.keyPrefix === 'guest-post-checkout'
+      ? 'purchase'
+      : limit
+        ? 'post'
+        : 'read'
+  );
   if (!session?.user) return { response: respErr('Unauthorized') };
   if (limit) {
     const byUser = enforceMinIntervalRateLimit(request, {

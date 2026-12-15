@@ -13,6 +13,7 @@ import {
 
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
+import { settlement } from '@/core/guest-ledger';
 import type { ModerationImageType } from '@/core/moderation';
 import {
   beginTaskRequest,
@@ -55,6 +56,7 @@ export type TaskModerationPolicy = ModerationPlan | 'off';
  * Create an AI task with optional credit consumption.
  */
 export async function createTask(params: {
+  reservationId?: string;
   userId: string;
   mediaType: string;
   provider: string;
@@ -100,7 +102,7 @@ export async function createTask(params: {
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     const taskData: typeof aiTask.$inferInsert = {
-      id: getUuid(),
+      id: params.reservationId ?? getUuid(),
       userId,
       mediaType,
       provider,
@@ -128,6 +130,7 @@ export async function createTask(params: {
     if (plan || moderated) {
       taskData.taskInfo = JSON.stringify({
         creditId: plan?.consumedCredit.id,
+        guestReservation: params.reservationId ? true : undefined,
         pollingKey: moderated ? params.pollingKey : undefined,
         moderation: moderated
           ? {
@@ -337,10 +340,13 @@ export async function finishModeratedTask(
   completion: (
     | { result: ApprovedTaskResult }
     | { failure: ModeratedTaskFailure }
-  ) & { outputRequestIds?: string[] }
+  ) & { outputRequestIds?: string[]; actualCost?: number }
 ) {
   const success = 'result' in completion;
   const info = JSON.parse(task.taskInfo ?? '{}');
+  const settle = info.guestReservation
+    ? await settlement(task.id, success, completion.actualCost)
+    : undefined;
   const creditId = task.creditId ?? info.creditId;
   const refund =
     !success && creditId ? await planRevoke(creditId, task) : undefined;
@@ -377,6 +383,7 @@ export async function finishModeratedTask(
         message: 'Moderated task is no longer processing',
       }),
       ...(refund?.steps(q) ?? []),
+      ...(settle?.(q) ?? []),
       ...(transition?.(q) ?? []),
       q
         .update(aiTask)

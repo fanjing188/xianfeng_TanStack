@@ -1,15 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { businessSession } from '@/server/guest/identity';
 import { and, count, desc, eq, like, or, type SQL } from 'drizzle-orm';
 
-import { getAuth } from '@/core/auth';
 import { db } from '@/core/db';
 import { subscription } from '@/config/db/schema';
 import { respErr, respPage } from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
+    const session = await businessSession(request, 'read');
     if (!session?.user) return respErr('Unauthorized');
 
     const { searchParams } = new URL(request.url);

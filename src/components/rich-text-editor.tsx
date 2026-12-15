@@ -31,6 +31,7 @@ import MarkdownIt from 'markdown-it';
 import { toast } from 'sonner';
 import TurndownService from 'turndown';
 
+import { uploadImageFile } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { markdownStyles } from '@/components/markdown-content';
 import { Button } from '@/components/ui/button';
@@ -258,12 +259,14 @@ function Toolbar({
 }
 
 export function RichTextEditor({
+  publicPost = false,
   value,
   onChange,
   placeholder,
   className,
   labels = editorLabels,
 }: {
+  publicPost?: boolean;
   /** markdown in */
   value: string;
   /** markdown out */
@@ -315,23 +318,8 @@ export function RichTextEditor({
     if (!editor || !files?.length || uploadingRef.current) return;
     uploadingRef.current = true;
     try {
-      const formData = new FormData();
-      formData.append('files', files[0]);
-      const res = await fetch('/api/storage/upload-image', {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json();
-      const url = data?.data?.urls?.[0];
-      if (data.code === 0 && url) {
-        editor.chain().focus().setImage({ src: url }).run();
-      } else {
-        toast.error(
-          labels === editorLabels && data.message
-            ? data.message
-            : labels.upload_failed
-        );
-      }
+      const url = await uploadImageFile(files[0], publicPost);
+      editor.chain().focus().setImage({ src: url }).run();
     } catch {
       toast.error(labels.upload_failed);
     } finally {

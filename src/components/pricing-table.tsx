@@ -1,14 +1,15 @@
-'use client';
-
 import { useState, type ComponentType, type SVGProps } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 
+import { useSession } from '@/core/auth/client';
+import { useRouter } from '@/core/i18n/navigation';
 import { apiPost } from '@/lib/api-client';
 import { track } from '@/lib/track';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
+import { useVisitor } from '@/hooks/use-visitor';
 import { Button } from '@/components/ui/button';
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -55,6 +56,9 @@ export function PricingTable({
   groups: PricingGroup[];
   onCheckout?: (plan: PricingPlan) => void;
 }) {
+  const account = useSession();
+  const visitor = useVisitor(!onCheckout && !account.data?.user);
+  const router = useRouter();
   const [activeGroup, setActiveGroup] = useState(groups[0]?.key || '');
   const [loadingId, setLoadingId] = useState<string | null>(null);
 
@@ -102,6 +106,14 @@ export function PricingTable({
     }
 
     if (!plan.productId || !plan.priceInCents) return;
+    if (
+      !account.data?.user &&
+      visitor.data?.purchase &&
+      !visitor.data.verified
+    ) {
+      router.push('/settings/guest');
+      return;
+    }
 
     setLoadingId(plan.id);
     checkoutMutation.mutate(plan);

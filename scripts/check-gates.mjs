@@ -72,6 +72,7 @@ try {
   const scripts = JSON.parse(
     readFileSync(join(snapshot, 'package.json'), 'utf8')
   ).scripts;
+  let compiledMessages = false;
   for (const command of commands) {
     if (!scripts[command]) throw new Error('Missing script: ' + command);
     if (command === 'test:product') {
@@ -87,7 +88,9 @@ try {
       );
       continue;
     }
-    if (command === 'test:admin') {
+    // Guest checkout tests also resolve the localized payment return URL.
+    if (!compiledMessages && ['test:admin', 'test:tasks'].includes(command)) {
+      compiledMessages = true;
       execFileSync(
         process.execPath,
         [

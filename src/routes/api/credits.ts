@@ -1,13 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { businessSession } from '@/server/guest/identity';
 
-import { getAuth } from '@/core/auth';
 import { getBalance, getHistory } from '@/modules/credits/service';
 import { respData, respErr } from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
-    const auth = getAuth();
-    const session = await auth.api.getSession({ headers: request.headers });
+    const session = await businessSession(request, 'read');
 
     if (!session?.user) {
       return respErr('Unauthorized');
