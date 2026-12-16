@@ -634,3 +634,286 @@ test('recovery keeps local activity only on explicit confirmation and rejects co
   assert.equal(claims.filter((r) => r.status === 'fulfilled').length, 1);
   assert.equal((await row(schema.guestIdentity, g.visitor.owner)).email, email);
 });
+
+const { grant, getBalance } = await import('../src/modules/credits/service');
+const storage = {
+  async putPrivate() {
+    throw Error('unexpected upload');
+  },
+  async getReadUrl() {
+    return '';
+  },
+};
+function submission(a: Awaited<ReturnType<typeof attempt>>, paid = true) {
+  return {
+    guest: { ...a, paid },
+    userId: a.visitor.owner,
+    model: 'fixture',
+    provider: 'mock',
+    mediaType: 'text' as const,
+    prompt: 'example',
+    costCredits: 10,
+    generate: async () => ({
+      status: 'success' as const,
+      actualCost: 7,
+      content: { texts: ['done'], images: [] },
+    }),
+  };
+}
+test('paid guest settles positive supplier invoices and refunds failed generation once', async () => {
+  const a = await attempt('192.0.2.151');
+  const input = submission(a);
+  const deps = {
+    storage,
+    moderation: {
+      async review() {
+        return ['allow' as const];
+      },
+    },
+  };
+  const before = await row(promotionBudget, 'site');
+  await grant({ userId: input.userId, credits: 20 });
+  const result = await submitModeratedTask(deps, input);
+  assert(result.code === 'accepted');
+  assert.equal((await findTask(result.taskId))?.status, 'success');
+  assert.equal((await row(promotionReservation, result.taskId)).cost, 0);
+  const failed = await submitModeratedTask(deps, {
+    ...input,
+    generate: async () => ({ status: 'failed', actualCost: 3 }),
+  });
+  assert(failed.code === 'accepted');
+  const task = await findTask(failed.taskId);
+  assert(task && task.status === 'failed');
+  await finishModeratedTask(task, {
+    failure: 'generation_failed',
+    actualCost: 3,
+  });
+  assert.equal(await getBalance(input.userId), 10);
+  assert.equal((await row(promotionUsage, 'slot:' + input.userId)).used, 0);
+  assert.deepEqual(await row(promotionBudget, 'site'), before);
+});
+
+test('only a funded paid guest reaches review even with concurrent submissions; rejection releases the charge', async () => {
+  const a = await attempt('192.0.2.152');
+  const input = submission(a);
+  let calls = 0;
+  const deps = {
+    storage,
+    moderation: {
+      async review() {
+        calls++;
+        return ['allow' as const];
+      },
+    },
+  };
+  await assert.rejects(
+    submitModeratedTask(deps, input),
+    /Insufficient credits/
+  );
+  assert.equal(calls, 0);
+  await grant({ userId: input.userId, credits: 10 });
+  const denied = await submitModeratedTask(
+    {
+      storage,
+      moderation: {
+        async review() {
+          return ['block' as const];
+        },
+      },
+    },
+    input
+  );
+  assert.equal(denied.code, 'input_blocked');
+  assert.equal(await getBalance(input.userId), 10);
+  await configure({ ...cfg, concurrency: 5 });
+  try {
+    const results = await Promise.allSettled(
+      Array.from({ length: 4 }, () => submitModeratedTask(deps, input))
+    );
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal(calls, 2); // one input and one output
+    assert.equal(await getBalance(input.userId), 0);
+  } finally {
+    await configure(cfg);
+  }
+});
+
+test('linked guest never buys on the account while viewing guest orders', async (t) => {
+  const { getAuth } = await import('../src/core/auth');
+  const { linkAccount } = await import('../src/server/guest/identity');
+  const a = await attempt('192.0.2.153');
+  const email = 'linked@example.test';
+  await db()
+    .insert(schema.guestIdentity)
+    .values({ id: a.visitor.owner, email, created: new Date().toISOString() });
+  const g = await visitor(a.request);
+  assert(g);
+  t.mock.method(getAuth().api, 'getSession', async () => ({
+    user: { id: 'registered', email, emailVerified: true },
+  }));
+  await linkAccount(a.request, g, true);
+  assert.equal(await businessSession(a.request, 'purchase'), null);
+  assert.equal((await businessSession(a.request, 'read'))?.user.id, g.owner);
+  await configure({ ...cfg, purchase: true });
+  for (const mode of ['purchase', 'read'] as const)
+    assert.equal((await businessSession(a.request, mode))?.user.id, g.owner);
+  await linkAccount(a.request, g, false);
+  await configure(cfg);
+  for (const mode of ['purchase', 'read'] as const)
+    assert.equal(
+      (await businessSession(a.request, mode))?.user.id,
+      'registered'
+    );
+});
+
+test('purchase-only and paused sites require trusted network; missing headers never consume a shared quota', async () => {
+  const admin = await import('../src/server/admin/handlers/guest');
+  const previous = process.env.GUEST_IP_HEADER;
+  try {
+    for (const submit of [false, true]) {
+      const settings = { ...cfg, submit, purchase: true, paused: true };
+      await configure(settings);
+      delete process.env.GUEST_IP_HEADER;
+      const request = new Request('http://localhost:3000', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...settings,
+          revision: (await policy()).revision,
+        }),
+      });
+      const reply = await (
+        await admin.configure({ request } as Parameters<
+          typeof admin.configure
+        >[0])
+      ).json();
+      assert.match(reply.message, /GUEST_IP_HEADER/);
+      await assert.rejects(initialize(req()), /guest_network_unavailable/);
+      process.env.GUEST_IP_HEADER = 'x-real-ip';
+      await assert.rejects(
+        initialize(req('', 'invalid')),
+        /guest_network_unavailable/
+      );
+      await assert.rejects(
+        verify(req('', ''), {
+          purpose: 'recover',
+          email: 'missing@example.test',
+        }),
+        /guest_network_unavailable/
+      );
+      assert(await attempt('192.0.2.154'));
+    }
+    const rows = await db().select().from(promotionUsage);
+    assert(!rows.some((r: { id: string }) => r.id.endsWith(':unknown')));
+  } finally {
+    process.env.GUEST_IP_HEADER = previous;
+    await configure(cfg);
+  }
+});
+
+test('free review costs are charged only after dispatch to the adapter', async () => {
+  const a = await attempt('192.0.2.155');
+  const before = await row(promotionBudget, 'site');
+  // Existing settings can lose credentials after a deployment.
+  await db()
+    .insert(schema.config)
+    .values([
+      { name: 'moderation_enabled', value: 'true' },
+      { name: 'moderation_provider', value: 'openai' },
+    ]);
+  const input = submission(a, false);
+  assert.equal(
+    (await submitModeratedTask({ storage }, input)).code,
+    'moderation_unavailable'
+  );
+  assert.deepEqual(await row(promotionBudget, 'site'), before);
+  const blocked = await submitModeratedTask(
+    {
+      storage,
+      moderation: {
+        async review() {
+          return ['block' as const];
+        },
+      },
+    },
+    input
+  );
+  assert.equal(blocked.code, 'input_blocked');
+  assert.equal(
+    (await row(promotionBudget, 'site')).spent,
+    before.spent + offer.reviewCost
+  );
+});
+
+test('over-budget receipt stops before output review and storage, including refresh, restart and callback replay', async () => {
+  const { createModeratedTaskPoller } =
+    await import('../src/server/ai-tasks/polling');
+  const { settleModeratedTask } =
+    await import('../src/server/ai-tasks/moderation');
+  const { findTaskRun } = await import('../src/modules/tasks/service');
+  const a = await attempt('192.0.2.156');
+  let queries = 0,
+    reviews = 0,
+    uploads = 0;
+  const providerTaskId = 'over-budget';
+  const generation = {
+    status: 'success' as const,
+    actualCost: 11,
+    content: {
+      texts: [],
+      images: [{ mimeType: 'image/png' as const, bytes: new Uint8Array([1]) }],
+    },
+  };
+  const options = {
+    key: 'billing_test',
+    provider: 'mock',
+    storage: {
+      ...storage,
+      async putPrivate() {
+        uploads++;
+      },
+    },
+    moderation: {
+      async review() {
+        reviews++;
+        return ['allow' as const];
+      },
+    },
+    async query() {
+      queries++;
+      return { providerTaskId, generation };
+    },
+  };
+  const poller = createModeratedTaskPoller(options);
+  const restart = createModeratedTaskPoller(options);
+  try {
+    const result = await submitModeratedTask(poller.deps, {
+      ...submission(a, false),
+      generate: async () => ({ status: 'processing', providerTaskId }),
+    });
+    assert(result.code === 'accepted');
+    const taskId = result.taskId;
+    const held = await row(promotionBudget, 'site');
+    await poller.refresh(a.visitor.owner, taskId);
+    await restart.resume();
+    await restart.refresh(a.visitor.owner, taskId);
+    await settleModeratedTask(restart.deps, {
+      provider: 'mock',
+      providerTaskId,
+      taskId,
+      generation: { ...generation, actualCost: 1 },
+    });
+    const run = await findTaskRun(taskId);
+    assert.equal(run?.status, 'waiting');
+    assert.equal(run?.anomaly, 'cost_review');
+    assert.equal(
+      JSON.parse((await findTask(taskId))!.taskInfo!).costReview,
+      true
+    );
+    assert.equal((await row(promotionReservation, taskId)).state, 'held');
+    assert.deepEqual(await row(promotionBudget, 'site'), held);
+    assert.deepEqual([queries, reviews, uploads], [1, 1, 0]);
+  } finally {
+    poller.stop();
+    restart.stop();
+  }
+});

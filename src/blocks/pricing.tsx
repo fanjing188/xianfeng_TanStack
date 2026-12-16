@@ -38,7 +38,7 @@ import {
 export function Pricing({ title }: { title?: string } = {}) {
   const router = useRouter();
   const { data: session } = useSession();
-  const visitor = useVisitor(!session?.user).data;
+  const visitor = useVisitor().data;
 
   const { data: configsData } = usePublicConfig();
   const configs = configsData ?? {};
@@ -275,7 +275,10 @@ export function Pricing({ title }: { title?: string } = {}) {
   }
 
   function handleCheckout(plan: PricingPlan) {
-    if (!session?.user && visitor?.purchase && !visitor.verified) {
+    if (
+      (visitor?.linked && !visitor.purchase) ||
+      (!session?.user && visitor?.purchase && !visitor.verified)
+    ) {
       router.push('/settings/guest');
       return;
     }

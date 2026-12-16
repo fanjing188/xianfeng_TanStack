@@ -22,11 +22,13 @@ import {
   finishModeratedTask,
   getTasks,
   MODERATED_AI_TASK_SCENE,
+  needsCostReview,
   type AITask,
   type ModeratedTaskFailure,
   type TaskModerationPolicy,
 } from '@/modules/ai-tasks/service';
 import { getModerationRuntimeConfigs } from '@/modules/config/service';
+import { planConsume, planRevoke } from '@/modules/credits/service';
 import {
   reviewInput,
   reviewOutput,
@@ -114,10 +116,24 @@ export async function submitModeratedTask(
   });
   let reservationId: string | undefined;
   let reviewCost = 0;
+  let reviewLimit = 0;
+  let reservedCreditId: string | undefined;
+  async function release() {
+    if (!reservationId) return;
+    const refund = reservedCreditId
+      ? await planRevoke(reservedCreditId, {
+          id: reservationId,
+          userId: input.userId,
+          costCredits: input.costCredits!,
+        })
+      : undefined;
+    if (reservedCreditId && !refund) throw Error('Missing reserved credit');
+    await rejectReservation(reservationId, reviewCost, refund?.steps);
+  }
   async function reject(
     code: Exclude<SubmitResult['code'], 'accepted'>
   ): Promise<SubmitResult> {
-    if (reservationId) await rejectReservation(reservationId, reviewCost);
+    await release();
     await rejectTaskRequest(request, {
       stage: code === 'invalid_input' ? 'validation' : 'input_review',
       reason: code,
@@ -139,8 +155,25 @@ export async function submitModeratedTask(
     )
       throw Error('Invalid guest offer');
     reservationId = getUuid();
+    const charge = input.guest.paid
+      ? await planConsume({
+          userId: input.userId,
+          credits: input.costCredits!,
+          scene: 'ai_task',
+          description: 'AI ' + input.mediaType + ' generation',
+          metadata: JSON.stringify({ taskId: reservationId }),
+        })
+      : undefined;
+    if (charge === null) {
+      await rejectTaskRequest(request, {
+        stage: 'credits',
+        reason: 'insufficient_credits',
+      }).catch(() => {});
+      throw Error('Insufficient credits');
+    }
     try {
-      reviewCost = await admit(reservationId, input.guest);
+      reviewLimit = await admit(reservationId, input.guest, charge?.steps);
+      reservedCreditId = charge?.consumedCredit.id;
     } catch (e) {
       await rejectTaskRequest(request, {
         stage: 'validation',
@@ -165,7 +198,9 @@ export async function submitModeratedTask(
   let inputRequestIds: string[] | undefined;
   if (policy !== 'off') {
     if (!moderation) return reject('moderation_unavailable');
-    const review = await reviewInput(moderation, content, getUuid());
+    const review = await reviewInput(moderation, content, getUuid(), () => {
+      reviewCost = reviewLimit;
+    });
     if (review.decision === 'block') return reject('input_blocked');
     if (review.pending) return reject('moderation_pending');
     if (review.unsupported) return reject('moderation_unsupported');
@@ -175,6 +210,7 @@ export async function submitModeratedTask(
 
   const task = await createTask({
     reservationId,
+    reservedCreditId,
     request,
     options: input.options,
     source: input.source,
@@ -190,7 +226,8 @@ export async function submitModeratedTask(
     moderationPolicy: policy,
     moderationInputRequestIds: inputRequestIds,
   }).catch(async (e) => {
-    if (reservationId) await rejectReservation(reservationId, reviewCost);
+    // An uncertain read after a successful insert must never refund a live task.
+    if (!reservationId || !(await findTask(reservationId))) await release();
     throw e;
   });
 
@@ -277,6 +314,7 @@ export async function settleModeratedTask(
   }
   if (task.status === AITaskStatus.PROCESSING) {
     const info = moderationInfoSchema.safeParse(parseStoredJson(task.taskInfo));
+    if (info.success && info.data.costReview) return;
     const policy = info.success ? info.data.moderation.policy : undefined;
     let moderation: ModerationProvider | 'off' | undefined;
     if (policy === 'off') {
@@ -315,6 +353,7 @@ async function reviewAndFinish(
   generation: TerminalGeneration,
   moderation: ModerationProvider | 'off' | undefined
 ) {
+  if (await needsCostReview(task, generation.actualCost)) return;
   await trace(
     task.id,
     'generation',
@@ -405,6 +444,7 @@ const savedResultSchema = z.object({
 
 const fullProviderSchema = z.enum(['openai', 'apimart', 'seeapi']);
 const moderationInfoSchema = z.object({
+  costReview: z.boolean().optional(),
   moderation: z.object({
     input: z.enum(['allow', 'disabled']),
     output: z.enum(['allow', 'disabled']).optional(),

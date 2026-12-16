@@ -1310,3 +1310,19 @@ test('private task previews sign a short-lived R2 read without a public domain',
   assert.equal(url.searchParams.get('X-Amz-Expires'), '300');
   assert.ok(url.searchParams.get('X-Amz-Signature'));
 });
+
+test('analytics_funnel accepts source filters without changing its default or permissions', async () => {
+  const input = { groupBy: 'source', source: '', range: '7d' };
+  const response = await request('analytics_funnel', input);
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  assert.equal(data.groupBy, 'source');
+  assert.ok(data.totals.signups > 0);
+  assert.deepEqual(data.rows, [{ value: '', ...data.totals }]);
+  const original = await request('analytics_funnel', {});
+  assert.equal((await original.json()).data.groupBy, 'utm_source');
+  assert.equal(
+    (await request('analytics_funnel', input, readToken)).status,
+    403
+  );
+});

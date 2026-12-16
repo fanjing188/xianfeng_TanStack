@@ -14,7 +14,7 @@ import {
 
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
-import { settlement } from '@/core/guest-ledger';
+import { campaignCost, row, settlement } from '@/core/guest-ledger';
 import type { ModerationImageType } from '@/core/moderation';
 import {
   beginTaskRequest,
@@ -23,7 +23,12 @@ import {
   planTaskTransition,
   rejectTaskRequest,
 } from '@/core/tasks';
-import { aiTask, taskRun } from '@/config/db/schema';
+import {
+  aiTask,
+  credit,
+  promotionReservation,
+  taskRun,
+} from '@/config/db/schema';
 import type { ModerationPlan } from '@/config/moderation';
 import { getTaskType, validProviderTaskId } from '@/config/tasks';
 import { planConsume, planRevoke } from '@/modules/credits/service';
@@ -58,6 +63,8 @@ export type TaskModerationPolicy = ModerationPlan | 'off';
  */
 export async function createTask(params: {
   reservationId?: string;
+  // Charged atomically with the paid guest reservation before input review.
+  reservedCreditId?: string;
   userId: string;
   mediaType: string;
   provider: string;
@@ -101,6 +108,24 @@ export async function createTask(params: {
     }).catch(() => {});
     throw new Error('Insufficient credits');
   }
+  // No arbitrary credit ID may bypass consumption. A prior charge must be
+  // active and belong to this exact server-generated guest reservation.
+  const reservedId = params.reservedCreditId;
+  if (reservedId) {
+    if (!params.reservationId || !moderated || !costCredits || costCredits <= 0)
+      return insufficient();
+    const charge = await row(credit, reservedId);
+    if (
+      !charge ||
+      charge.userId !== userId ||
+      charge.status !== 'active' ||
+      charge.transactionType !== 'consume' ||
+      charge.transactionScene !== 'ai_task' ||
+      charge.credits !== -costCredits ||
+      charge.metadata !== JSON.stringify({ taskId: params.reservationId })
+    )
+      return insufficient();
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     const taskData: typeof aiTask.$inferInsert = {
       id: params.reservationId ?? getUuid(),
@@ -117,7 +142,7 @@ export async function createTask(params: {
     // Plan the credit charge first, then write the task and the charge in one
     // atomic step (D1-safe) — never a task without its charge or vice versa.
     const plan =
-      costCredits && costCredits > 0
+      !params.reservedCreditId && costCredits && costCredits > 0
         ? await planConsume({
             userId,
             credits: costCredits,
@@ -127,10 +152,10 @@ export async function createTask(params: {
           })
         : undefined;
     if (plan === null) return insufficient();
-    if (plan) taskData.creditId = plan.consumedCredit.id;
+    taskData.creditId = params.reservedCreditId ?? plan?.consumedCredit.id;
     if (plan || moderated) {
       taskData.taskInfo = JSON.stringify({
-        creditId: plan?.consumedCredit.id,
+        creditId: taskData.creditId,
         guestReservation: params.reservationId ? true : undefined,
         taskNotice: moderated ? 1 : undefined,
         pollingKey: moderated ? params.pollingKey : undefined,
@@ -173,7 +198,7 @@ export async function createTask(params: {
               },
             ]
           : []),
-        ...(plan
+        ...(taskData.creditId
           ? [
               {
                 kind: 'charged',
@@ -187,6 +212,14 @@ export async function createTask(params: {
     );
     try {
       await atomic((q) => [
+        reservedId &&
+          guard({
+            table: credit,
+            column: 'userId',
+            where: eq(credit.id, reservedId),
+            require: eq(credit.status, 'active'),
+            message: 'Inactive guest charge',
+          }),
         q.insert(aiTask).values(taskData),
         ...run.steps(q),
         ...(plan ? plan.steps(q) : []),
@@ -334,6 +367,41 @@ function moderatedTaskInProgress(providerTaskId: string | null) {
       ? isNull(aiTask.taskId)
       : eq(aiTask.taskId, providerTaskId)
   )!;
+}
+
+// Keep the hold intact. Persist the stop signal alongside the shared task
+// anomaly so a restart, manual refresh or duplicate callback cannot replay work.
+export async function needsCostReview(task: AITask, actual?: number) {
+  const info = JSON.parse(task.taskInfo ?? '{}');
+  if (info.costReview) return true;
+  if (!info.guestReservation || actual === undefined) return false;
+  const r = await row(promotionReservation, task.id);
+  if (!r || r.state !== 'held') return true;
+  if (campaignCost(r, actual) !== null) return false;
+  const run = await findTaskRun(task.id);
+  if (!run) throw Error('Missing task run');
+  const transition = planTaskTransition(run, {
+    status: 'waiting',
+    stage: 'credits',
+    kind: 'cost_review',
+    anomaly: 'cost_review',
+  });
+  const where = eq(aiTask.id, task.id);
+  await atomic((q) => [
+    guard({
+      table: aiTask,
+      column: 'userId',
+      where,
+      require: moderatedTaskInProgress(task.taskId),
+      message: 'Task changed',
+    }),
+    q
+      .update(aiTask)
+      .set({ taskInfo: JSON.stringify({ ...info, costReview: true }) })
+      .where(where),
+    ...transition(q),
+  ]);
+  return true;
 }
 
 /** Internal persistence step. Call only with a verdict from the server workflow. */

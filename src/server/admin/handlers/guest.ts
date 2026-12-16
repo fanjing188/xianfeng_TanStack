@@ -1,6 +1,6 @@
 import { capabilities } from '@/product/capabilities';
 import { available } from '@/server/guest/activity';
-import { policy } from '@/server/guest/shared';
+import { policy, trustedHeader } from '@/server/guest/shared';
 import {
   and,
   count,
@@ -9,6 +9,7 @@ import {
   eq,
   inArray,
   ne,
+  or,
   sql,
 } from 'drizzle-orm';
 
@@ -39,7 +40,13 @@ export async function GET() {
     .select()
     .from(promotionBudget)
     .where(
-      inArray(promotionBudget.id, ['site', ...campaigns.map((c) => c.id)])
+      or(
+        eq(promotionBudget.id, 'site'),
+        inArray(
+          promotionBudget.id,
+          db().select({ id: promotionCampaign.id }).from(promotionCampaign)
+        )
+      )
     );
   const events = await db()
     .select()
@@ -159,13 +166,7 @@ export async function configure({ request }: AdminHandlerContext) {
     (!c.siteKey.trim() || !process.env.TURNSTILE_SECRET_KEY)
   )
     return respErr('请配置 Turnstile 站点密钥和服务端密钥');
-  if (
-    !c.paused &&
-    c.submit &&
-    !['cf-connecting-ip', 'x-real-ip'].includes(
-      process.env.GUEST_IP_HEADER ?? ''
-    )
-  )
+  if ((c.purchase || c.submit) && !trustedHeader())
     return respErr('请先配置可信代理的 GUEST_IP_HEADER');
   return save(riskRule, 'site', revision, JSON.stringify(c), c.purchase);
 }

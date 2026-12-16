@@ -17,9 +17,11 @@ import {
 } from './lib/cookie';
 import { ADMIN_RETURN_PARAM } from './lib/redirect';
 import { respErr } from './lib/resp';
+import { locales } from './paraglide/runtime.js';
 import { paraglideMiddleware } from './paraglide/server.js';
 import { sitePathAccess } from './product/access';
 import { capabilities } from './product/capabilities';
+import { publicTools } from './product/tools';
 import {
   adminPageHeaders,
   getAdminPageAccess,
@@ -103,6 +105,35 @@ export default {
   },
 };
 
+// The homepage only serves HTML. Prefer the most specific media range,
+// including an explicit q=0 exclusion, before falling back to wildcards.
+function acceptsHomepage(accept: string) {
+  const ranges = accept
+    .toLowerCase()
+    .split(',')
+    .map((part) => part.split(';').map((v) => v.trim()));
+  for (const type of ['text/html', 'text/*', '*/*']) {
+    const match = ranges.find(([name]) => name === type);
+    if (match) {
+      const weight = match.slice(1).find((p) => /^q\s*=/.test(p));
+      return !weight || Number(weight.split('=')[1]) > 0;
+    }
+  }
+  return false;
+}
+// The index loader redirects a single-tool site's home to its only tool.
+// The browser sends its original Accept header again after that redirect.
+const homePaths = new Set<string>();
+for (const prefix of ['', ...locales.map((locale) => '/' + locale)]) {
+  homePaths.add(prefix || '/');
+  homePaths.add(prefix + '/');
+  if (!capabilities.legacy && publicTools.length === 1) {
+    const landing = prefix + publicTools[0].path;
+    homePaths.add(landing);
+    homePaths.add(landing + '/');
+  }
+}
+
 async function handleRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const panelPath = getAdminPanelPath();
@@ -137,6 +168,34 @@ async function handleRequest(req: Request): Promise<Response> {
     }
   }
 
+  const homepage =
+    homePaths.has(url.pathname) &&
+    (req.method === 'GET' || req.method === 'HEAD');
+  const accept = req.headers.get('accept');
+  if (homepage && accept) {
+    if (!acceptsHomepage(accept)) {
+      return new Response(null, {
+        status: 406,
+        headers: { Vary: 'Accept', 'Cache-Control': 'no-store' },
+      });
+    }
+    // Start only recognizes literal text/html and */* in its router.
+    if (
+      !accept
+        .split(',')
+        .some((part) =>
+          ['text/html', '*/*'].includes(part.split(';')[0].trim())
+        )
+    ) {
+      const headers = new Headers(req.headers);
+      headers.set('accept', 'text/html');
+      req = new Request(req.url, {
+        method: req.method,
+        headers,
+        signal: req.signal,
+      });
+    }
+  }
   const result = await paraglideMiddleware(req, () => handler.fetch(req), {
     effectiveRequestUrl: isPanel
       ? replacePathPrefix(url, panelPath, INTERNAL_ADMIN_PATH)
@@ -159,7 +218,25 @@ async function handleRequest(req: Request): Promise<Response> {
       headers,
     });
   }
+  if (homepage) {
+    const headers = new Headers(response.headers);
+    headers.append('Vary', 'Accept');
+    response = new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
   if (!capabilities.database || !capabilities.auth) return response;
+
+  // Filters in the panel and admin API can contain real UTM field names.
+  if (
+    isPanel ||
+    hasPathPrefix(url.pathname, '/api') ||
+    req.method !== 'GET' ||
+    !accept?.toLowerCase().includes('text/html')
+  )
+    return response;
 
   // First-touch attribution: remember UTM params for 30 days so sign-up can
   // stamp them onto the user row. Never overwrite an existing cookie.
@@ -179,12 +256,7 @@ async function handleRequest(req: Request): Promise<Response> {
   // First-touch referrer: only page navigations arriving from another site.
   // Browsers usually trim cross-site referrers to the origin, which is fine.
   const referer = req.headers.get('referer');
-  if (
-    referer &&
-    req.method === 'GET' &&
-    (req.headers.get('accept') || '').includes('text/html') &&
-    !getCookieFromHeader(cookieHeader, REFERRER_COOKIE)
-  ) {
+  if (referer && !getCookieFromHeader(cookieHeader, REFERRER_COOKIE)) {
     const sanitized = sanitizeReferrer(referer, [
       new URL(req.url).host,
       appHost(),

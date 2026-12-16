@@ -53,6 +53,7 @@ export function createModeratedTaskPoller(options: Options) {
       const info = JSON.parse(row.taskInfo ?? '{}');
       return (
         info?.pollingKey === key &&
+        !info.costReview &&
         (info.moderation?.input === 'allow' ||
           (info.moderation?.policy === 'off' &&
             info.moderation.input === 'disabled'))

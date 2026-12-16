@@ -15,7 +15,7 @@ import {
 } from '@/config/db/schema';
 import { getAllConfigs } from '@/modules/config/service';
 
-import { audit, digest, network, policy, sameOrigin } from './shared';
+import { audit, digest, policy, requireNetwork, sameOrigin } from './shared';
 
 const secure = envConfigs.app_url.startsWith('https:');
 const name = (secure ? '__Host-' : '') + getAuthCookiePrefix() + '-guest';
@@ -84,20 +84,16 @@ export async function businessSession(
     return account;
   if (!guest) return null;
   const cfg = await policy();
-  if (mode === 'purchase' && account?.user && !cfg.purchase) return account;
   if (mode === 'submit' && !cfg.submit && !account?.user) return null;
   if (!account?.user) guest.linkedUser = null;
   if (mode === 'post' && (!cfg.purchase || !guest.email)) return null;
   if (mode === 'purchase') {
     if (!cfg.purchase || !guest.email) return null;
     try {
+      const net = requireNetwork(request);
       await throttle('checkout-burst:' + guest.owner, 1, 3000);
       await throttle('checkout:' + guest.owner, 6, 600000);
-      await throttle(
-        'checkout-ip:' + (network(request) || 'unknown'),
-        40,
-        600000
-      );
+      await throttle('checkout-ip:' + net, 40, 600000);
     } catch {
       await audit(guest.owner, 'checkout_limit').catch(() => {});
       return null;
@@ -150,7 +146,7 @@ export async function initialize(request: Request) {
   const expires = iso(age * 1000);
   if (g) return renewSession(request, g, age);
   if (!cfg.submit && !cfg.purchase) throw Error('disabled');
-  await throttle('init:' + (network(request) || 'unknown'), 40, 3600000);
+  await throttle('init:' + requireNetwork(request), 40, 3600000);
   const raw = token(),
     owner = randomUUID();
   await atomic((q) => [
@@ -201,7 +197,7 @@ export async function verify(
   const bind = input.purpose === 'bind';
   const cfg = await policy();
   if (bind && (!cfg.purchase || !g || g.email)) throw Error('unavailable');
-  const net = network(request) || 'unknown';
+  const net = requireNetwork(request);
   if (g) await throttle('mail-owner:' + g.owner, 20, 600000);
   const id = digest(JSON.stringify([input.purpose, email, bind ? g?.id : '']));
   const where = eq(codes.id, id);

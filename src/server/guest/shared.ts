@@ -15,9 +15,19 @@ export function digest(v: string) {
     throw Error('missing_secret');
   return createHmac('sha256', envConfigs.auth_secret).update(v).digest('hex');
 }
-export function network(request: Request) {
+export function trustedHeader() {
   const key = process.env.GUEST_IP_HEADER;
-  if (key !== 'cf-connecting-ip' && key !== 'x-real-ip') return '';
+  return key === 'cf-connecting-ip' || key === 'x-real-ip' ? key : undefined;
+}
+export function requireNetwork(request: Request) {
+  const ip = network(request);
+  if (!ip) throw new GuestNetworkError('guest_network_unavailable');
+  return ip;
+}
+export class GuestNetworkError extends Error {}
+export function network(request: Request) {
+  const key = trustedHeader();
+  if (!key) return '';
   const ip = request.headers.get(key)?.trim() ?? '';
   if (!isIP(ip)) return '';
   if (isIP(ip) === 4) return digest('network:' + ip);

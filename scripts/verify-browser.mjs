@@ -140,6 +140,33 @@ async function runProfile(browser, profile, output) {
         break;
       await delay(100);
     }
+    for (const [path, accept, status] of [
+      ['/', 'application/json', 406],
+      ['/zh', 'application/json', 406],
+      ['/', 'text/html;q=0, */*', 406],
+      ['/', 'text/*', 200],
+      ['/', 'application/json, text/html;q=0.8', 200],
+      ['/', '*/*', 200],
+    ]) {
+      const response = await fetch(origin + path, { headers: { accept } });
+      assert.equal(response.status, status, path + ' ' + accept);
+      assert.match(response.headers.get('vary') ?? '', /\bAccept\b/i);
+      if (status === 200)
+        assert.match(response.headers.get('content-type') ?? '', /text\/html/);
+      await response.body?.cancel();
+    }
+    if (profile.name === 'mixed') {
+      const response = await fetch(origin + '/api/guest?utm_source=internal', {
+        headers: { accept: 'application/json' },
+      });
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).code, 0);
+      assert(
+        !response.headers
+          .getSetCookie()
+          .some((v) => v.startsWith('utm_source='))
+      );
+    }
     for (const path of ['/sitemap.xml', '/llms.txt', '/llms-full.txt']) {
       const response = await fetch(origin + path);
       assert.equal(response.status, 200, path);
@@ -538,10 +565,11 @@ async function verifyAi(page, context, origin, dbPath) {
   try {
     await expect(page.getByTestId('tool-sign-in')).toBeVisible();
     const email = randomBytes(10).toString('hex') + '@example.com';
+    const ip = '192.0.2.' + (1 + (page.viewportSize().width % 250));
     const response = await context.request.post(
       origin + '/api/auth/sign-up/email',
       {
-        headers: { origin },
+        headers: { origin, 'x-forwarded-for': ip },
         data: {
           email,
           name: 'Tool tester',
@@ -551,6 +579,15 @@ async function verifyAi(page, context, origin, dbPath) {
     );
     assert(response.ok(), 'Local signup failed: ' + response.status());
     const { user } = await response.json();
+    const sessions = await db.execute({
+      sql: 'SELECT ip_address FROM session WHERE user_id=?',
+      args: [user.id],
+    });
+    assert.equal(
+      sessions.rows[0]?.ip_address,
+      ip,
+      'signup must validate the proxy IP in the production bundle'
+    );
     const token = randomBytes(16).toString('hex');
     await db.execute({
       sql: "INSERT INTO credit (id,user_id,transaction_no,transaction_type,credits,remaining_credits,status) VALUES (?,?,?,'grant',2,2,'active')",

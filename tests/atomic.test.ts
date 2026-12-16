@@ -1061,3 +1061,111 @@ for (const mode of MODES) {
     assert.equal(row.usedCount, 2);
   });
 }
+
+test('guest dashboard includes site and 105 campaign budgets without binding every id', async () => {
+  const { GET } = await import('../src/server/admin/handlers/guest');
+  const campaign = {
+    name: 'history',
+    status: 'ended',
+    start: '2020-01-01T00:00:00.000Z',
+    end: '2021-01-01T00:00:00.000Z',
+    daily: false,
+    n: 1,
+    ip: 1,
+    tools: [],
+    models: [],
+    specs: [],
+    quantity: 1,
+    dayCount: 10,
+    budget: 10,
+    dayBudget: 10,
+    maxCost: 1,
+    alert: 80,
+  };
+  const ids = Array.from({ length: 105 }, (_, i) => 'archive-' + i);
+  for (let i = 0; i < ids.length; i += 15) {
+    const slice = ids.slice(i, i + 15);
+    await db()
+      .insert(schema.promotionCampaign)
+      .values(
+        slice.map((id) => ({ id, revision: 1, data: JSON.stringify(campaign) }))
+      );
+    await db()
+      .insert(schema.promotionBudget)
+      .values(slice.map((id) => ({ id, spent: 1, held: 0 })));
+  }
+  await db()
+    .insert(schema.promotionBudget)
+    .values(
+      ['site', 'archive-0:2020-01-01'].map((id) => ({ id, spent: 1, held: 0 }))
+    );
+  const body = await (await GET()).json();
+  assert.deepEqual(
+    body.data.budgets.map((b: { id: string }) => b.id).sort(),
+    ['site', ...ids].sort()
+  );
+});
+
+test('signup source falls back to the referrer host, preserving raw filters and distinct conversions', async () => {
+  const { getFunnelReport } = await import('../src/modules/analytics/service');
+  const add = async (
+    key: string,
+    referrer = '',
+    utmSource = '',
+    type = 'user'
+  ) => {
+    await db()
+      .insert(schema.user)
+      .values({
+        id: key,
+        name: key,
+        email: key + '@example.test',
+        country: 'ZZ',
+        referrer,
+        utmSource,
+        type,
+      });
+  };
+  await add('first-visit', 'https://www.google.com/search');
+  await add('second-visit', 'http://www.google.com');
+  await add('tagged', 'https://www.google.com', 'newsletter');
+  await add('unknown');
+  await add('robot', 'https://bot.test', '', 'api');
+  // Guest purchases belong to the trial dashboard, never the signup cohort.
+  await add('paid-guest', 'https://guest.test', 'guest-only', 'guest');
+  const guestOrder = await createdOrder('paid-guest');
+  await db()
+    .update(schema.order)
+    .set({ status: 'paid' })
+    .where(eq(schema.order.id, guestOrder.id));
+  await createdOrder('first-visit');
+  const order = await createdOrder('first-visit');
+  await db()
+    .update(schema.order)
+    .set({ status: 'paid' })
+    .where(eq(schema.order.id, order.id));
+  const report = (filters: Record<string, string> = {}) =>
+    getFunnelReport({
+      range: '7d',
+      groupBy: 'source',
+      filters: { country: 'ZZ', ...filters },
+    });
+  const result = await report();
+  assert.deepEqual(result.totals, { signups: 4, checkouts: 1, paid: 1 });
+  assert.deepEqual(result.rows[0], {
+    value: 'www.google.com',
+    signups: 2,
+    checkouts: 1,
+    paid: 1,
+  });
+  assert.ok(result.options.source.includes('newsletter'));
+  assert.ok(!result.options.source.includes('guest-only'));
+  assert.equal((await report({ source: 'guest-only' })).totals.paid, 0);
+  assert.equal((await report({ source: 'newsletter' })).totals.signups, 1);
+  assert.equal((await report({ source: '' })).totals.signups, 1);
+  assert.equal(
+    (await report({ source: 'www.google.com', utm_source: '' })).totals.signups,
+    2
+  );
+  assert.equal((await report({ utm_source: '' })).totals.signups, 3);
+});

@@ -1,7 +1,12 @@
 import { eq, sql } from 'drizzle-orm';
 
 import { db } from '@/core/db';
-import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
+import {
+  atomic,
+  AtomicGuardError,
+  guard,
+  type AtomicStep,
+} from '@/core/db/atomic';
 import {
   reserve,
   row,
@@ -19,7 +24,7 @@ import {
 import { campaignSchema, type Campaign } from '@/lib/guest-policy';
 
 import type { Visitor } from './identity';
-import { audit, network, policy } from './shared';
+import { audit, network, policy, requireNetwork } from './shared';
 
 export type Offer = {
   tool: string;
@@ -203,11 +208,16 @@ export async function quote(a: GuestAttempt) {
   }
   throw new Denied('trial_exhausted');
 }
-export async function admit(id: string, a: GuestAttempt) {
+export async function admit(
+  id: string,
+  a: GuestAttempt,
+  charge?: (q: any) => AtomicStep[]
+) {
   const owner = a.visitor.owner;
   try {
     await throttle('attempt:' + owner, 12, 60000);
-    if (!a.paid) await throttle('try-ip:' + network(a.request), 60, 60000);
+    if (!a.paid)
+      await throttle('try-ip:' + requireNetwork(a.request), 60, 60000);
     const x = await quote(a);
     if (x.verify && !(await challenge(a.token)))
       throw new Denied('challenge_required');
@@ -217,7 +227,7 @@ export async function admit(id: string, a: GuestAttempt) {
       (Date.parse(x.end) <= Date.now() || dayKey(x.zone) !== x.day)
     )
       throw new Denied('campaign_changed');
-    await reserve(id, owner, x.campaign, x.cost, x.limits, x.checks);
+    await reserve(id, owner, x.campaign, x.cost, x.limits, x.checks, charge);
     return x.limits.review;
   } catch (e) {
     const reason =
@@ -230,7 +240,14 @@ export async function admit(id: string, a: GuestAttempt) {
     throw new Denied(reason);
   }
 }
-export async function rejectReservation(id: string, cost: number) {
+export async function rejectReservation(
+  id: string,
+  cost: number,
+  refund?: (q: any) => AtomicStep[]
+) {
   const steps = await settlement(id, false, cost);
-  await atomic((q) => steps(q));
+  await atomic((q) => {
+    const release = steps(q);
+    return release.length ? [...release, ...(refund?.(q) ?? [])] : [];
+  });
 }

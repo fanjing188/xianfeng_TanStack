@@ -56,7 +56,8 @@ async function review(
   provider: ModerationProvider,
   phase: 'input' | 'output',
   content: ModerationContent,
-  requestKey?: string
+  requestKey?: string,
+  onDispatch?: () => void
 ): Promise<ModerationReview> {
   // Isolate the reviewed snapshot from SDKs that mutate input buffers.
   const copy = snapshotContent({
@@ -76,6 +77,7 @@ async function review(
       }, provider.timeoutMs ?? REVIEW_TIMEOUT_MS);
     });
 
+    onDispatch?.();
     const decisions = await Promise.race([
       provider.review(copy, { phase, signal: controller.signal, requestKey }),
       timeout,
@@ -115,9 +117,10 @@ async function review(
 export function reviewInput(
   provider: ModerationProvider,
   content: ModerationContent,
-  requestKey?: string
+  requestKey?: string,
+  onDispatch?: () => void
 ) {
-  return review(provider, 'input', content, requestKey);
+  return review(provider, 'input', content, requestKey, onDispatch);
 }
 
 export async function reviewOutput(

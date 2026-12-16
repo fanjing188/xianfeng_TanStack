@@ -7,7 +7,7 @@ import {
 } from '@/config/db/schema';
 
 import { db } from './db';
-import { atomic, guard } from './db/atomic';
+import { atomic, guard, type AtomicStep } from './db/atomic';
 
 export type Limits = {
   counters: [string, number][];
@@ -59,7 +59,8 @@ export async function reserve(
   campaign: string,
   cost: number,
   limits: Limits,
-  checks: ReturnType<typeof guard>[] = []
+  checks: ReturnType<typeof guard>[] = [],
+  charge?: (q: any) => AtomicStep[]
 ) {
   if (
     !Number.isSafeInteger(cost) ||
@@ -91,6 +92,7 @@ export async function reserve(
           .where(where),
       ];
     }),
+    ...(charge?.(q) ?? []),
     q.insert(reservation).values({
       id,
       owner,
@@ -102,6 +104,17 @@ export async function reserve(
     }),
   ]);
 }
+// Paid tasks use credits. Their provider invoice never spends a trial budget.
+export function campaignCost(
+  r: typeof reservation.$inferSelect,
+  actual?: number
+) {
+  if (r.campaign === 'paid') return 0;
+  const spent = actual === undefined ? r.cost : actual;
+  return Number.isSafeInteger(spent) && spent >= 0 && spent <= r.cost
+    ? spent
+    : null;
+}
 // Run in the same atomic write as the terminal task transition. Unknown
 // supplier outcomes never enter this path. Without an invoice keep the cap.
 export async function settlement(
@@ -112,9 +125,8 @@ export async function settlement(
   const r = await row(reservation, id);
   if (!r || r.state !== 'held') return () => [];
   const limits: Limits = JSON.parse(r.data);
-  const spent = actual ?? r.cost;
-  if (!Number.isSafeInteger(spent) || spent < 0 || spent > r.cost)
-    throw Error('invalid_cost');
+  const spent = campaignCost(r, actual);
+  if (spent === null) throw Error('invalid_cost');
   const where = eq(reservation.id, id);
   return (q: any) => [
     guard({

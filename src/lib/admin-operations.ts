@@ -39,6 +39,7 @@ const permissionFields = { code: id, resource: id, action: id, title: id };
 const strings = z.record(z.string().min(1).max(191), text);
 const empty = z.object({}).strict();
 const funnelDimensions = [
+  'source',
   'utm_source',
   'utm_medium',
   'utm_campaign',
@@ -250,7 +251,7 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'analytics_funnel',
-    'Signup → checkout → paid conversion (distinct users, renewals excluded) for users who signed up in the window. Filter by first-touch utm_*/referrer/country (empty string = untagged); groupBy picks the breakdown dimension.',
+    'Signup → checkout → paid conversion (distinct users, renewals excluded) for users who signed up in the window. Filter by source (utm_source or referring host), utm_*, referrer or country (empty string = untagged); groupBy picks the breakdown dimension.',
     'payments.read',
     'GET',
     'analytics/funnel',

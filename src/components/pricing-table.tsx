@@ -57,7 +57,7 @@ export function PricingTable({
   onCheckout?: (plan: PricingPlan) => void;
 }) {
   const account = useSession();
-  const visitor = useVisitor(!onCheckout && !account.data?.user);
+  const visitor = useVisitor(!onCheckout);
   const router = useRouter();
   const [activeGroup, setActiveGroup] = useState(groups[0]?.key || '');
   const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -107,9 +107,8 @@ export function PricingTable({
 
     if (!plan.productId || !plan.priceInCents) return;
     if (
-      !account.data?.user &&
-      visitor.data?.purchase &&
-      !visitor.data.verified
+      (visitor.data?.linked && !visitor.data.purchase) ||
+      (!account.data?.user && visitor.data?.purchase && !visitor.data.verified)
     ) {
       router.push('/settings/guest');
       return;

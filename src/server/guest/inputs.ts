@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { isCloudflareWorker } from '@/core/db/runtime';
 import { throttle } from '@/core/guest-ledger';
 
-import { network } from './shared';
+import { requireNetwork } from './shared';
 
 const format = {
   jpg: 'image/jpeg',
@@ -20,7 +20,7 @@ function directory(owner: string) {
 }
 export async function uploadLimit(request: Request, owner: string) {
   await throttle('upload-owner:' + owner, 12, 3600000);
-  await throttle('upload-ip:' + (network(request) || 'unknown'), 30, 3600000);
+  await throttle('upload-ip:' + requireNetwork(request), 30, 3600000);
 }
 export function validRaster(ext: string, body: Uint8Array) {
   const b = Buffer.from(body);

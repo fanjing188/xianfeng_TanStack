@@ -12,6 +12,7 @@ import {
   visitor,
 } from '@/server/guest/identity';
 import {
+  GuestNetworkError,
   guestRecoveryEnabled,
   policy,
   sameOrigin,
@@ -154,7 +155,9 @@ async function POST({ request }: { request: Request }) {
       { ok: true },
       { headers: cookie ? { ...headers, 'Set-Cookie': cookie } : headers }
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof GuestNetworkError)
+      return respErr(error.message, { status: 503, headers });
     return respErr('guest_request_failed', { status: 400, headers });
   }
 }
