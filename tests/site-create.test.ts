@@ -511,3 +511,42 @@ test('doctor reports stale task schema without modifying local definitions', (t)
   ]);
   assert.equal(readFileSync(path, 'utf8'), original);
 });
+
+test('doctor identifies missing guest tables independently of task tables', (t) => {
+  const f = fixture(t);
+  const target = join(f.root, 'guest-schema');
+  f.success('create', '--name', 'guest-schema', '--dir', target, '--no-start');
+  mkdirSync(join(target, 'src/config/db'), { recursive: true });
+  const path = join(target, 'src/config/db/schema.ts');
+  const current = readFileSync('src/config/db/schema.sqlite.ts', 'utf8');
+  const guestTables = [
+    'guestSession',
+    'guestIdentity',
+    'guestVerification',
+    'promotionCampaign',
+    'promotionUsage',
+    'promotionReservation',
+    'promotionBudget',
+    'riskEvent',
+    'riskRule',
+  ];
+  const stale = guestTables.reduce(
+    (schema, name) =>
+      schema.replace(`export const ${name} =`, `const ${name} =`),
+    current
+  );
+  writeFileSync(path, stale);
+  const result = f.run('doctor', '--dir', target);
+  assert.equal(result.status, 1);
+  const { checks, ready } = JSON.parse(result.stdout);
+  assert.equal(ready, false);
+  assert.equal(checks.workingSchema, 'review');
+  assert.deepEqual(checks.missingSchemaExports, []);
+  assert.deepEqual(checks.missingGuestSchemaExports, guestTables);
+  assert.equal(readFileSync(path, 'utf8'), stale);
+  writeFileSync(path, current);
+  assert.deepEqual(
+    f.success('doctor', '--dir', target).checks.missingGuestSchemaExports,
+    []
+  );
+});

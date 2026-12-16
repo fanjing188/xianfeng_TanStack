@@ -750,27 +750,42 @@ export async function inspectSite(source, path, command) {
   }
   if (command === 'info') return info;
   const schema = localFile(target, 'src/config/db/schema.ts')?.toString();
-  const missingSchemaExports =
+  const missingExports = (names) =>
     schema === undefined
       ? []
-      : ['taskRun', 'taskEvent', 'taskRequest'].filter(
+      : names.filter(
           (name) =>
             !new RegExp('^\\s*export\\s+const\\s+' + name + '\\s*=', 'm').test(
               schema
             )
         );
+  const missingSchemaExports = missingExports([
+    'taskRun',
+    'taskEvent',
+    'taskRequest',
+  ]);
+  const missingGuestSchemaExports = missingExports([
+    'guestSession',
+    'guestIdentity',
+    'guestVerification',
+    'promotionCampaign',
+    'promotionUsage',
+    'promotionReservation',
+    'promotionBudget',
+    'riskEvent',
+    'riskRule',
+  ]);
+  const staleSchema =
+    missingSchemaExports.length > 0 || missingGuestSchemaExports.length > 0;
   const checks = {
     node: process.version,
     workingSchema:
-      schema === undefined
-        ? 'missing'
-        : missingSchemaExports.length
-          ? 'review'
-          : 'present',
+      schema === undefined ? 'missing' : staleSchema ? 'review' : 'present',
     missingSchemaExports,
-    ...(missingSchemaExports.length && {
+    missingGuestSchemaExports,
+    ...(staleSchema && {
       schemaAdvice:
-        '工作副本缺少任务表导出，请按 UPGRADING.md 对照方言模板并保留站点定制。此检查未连接数据库。',
+        '工作副本缺少任务或访客相关表导出，请按 UPGRADING.md 对照方言模板并保留站点定制。此检查未连接数据库。',
     }),
     config: !!product,
     exampleRoutes: info.examples.every(
@@ -793,7 +808,7 @@ export async function inspectSite(source, path, command) {
       checks.dependencies &&
       checks.config &&
       checks.exampleRoutes &&
-      !missingSchemaExports.length,
+      !staleSchema,
     checks,
   };
 }

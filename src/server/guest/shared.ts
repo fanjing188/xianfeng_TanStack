@@ -50,6 +50,9 @@ export async function policy() {
     ...(r ? policySchema.parse(JSON.parse(r.data)) : defaults),
   };
 }
+export async function guestRecoveryEnabled() {
+  return !!(await row(riskRule, 'recovery'));
+}
 export async function audit(owner: string, reason: string) {
   await db().insert(riskEvent).values({
     id: randomUUID(),

@@ -147,7 +147,6 @@ test('explicit SaaS capability overrides protect their pages and API aliases', (
     '/settings/billing',
     '/pricing',
     '/zh/settings/credits',
-    '/admin/ai-tasks',
     '/admin/subscriptions',
     '/admin/tickets',
     '/zh/guest-post',
@@ -170,6 +169,55 @@ test('explicit SaaS capability overrides protect their pages and API aliases', (
   assert.equal(sitePathAccess('/api/admin/tasks', flags), 'allowed');
   assert.equal(sitePathAccess('/api/user/profile', flags), 'allowed');
   assert.equal(sitePathAccess('/settings/profile', flags), 'allowed');
+});
+
+test('tasks-only admin can open the task center but cannot call the AI API', () => {
+  const tasksOnly = resolveCapabilities({
+    preset: 'saas',
+    overrides: { ai: false },
+  });
+  const noTasks = resolveCapabilities({
+    preset: 'saas',
+    overrides: { ai: false, tasks: false },
+  });
+  for (const [adminPath, flags] of [
+    ['/admin', tasksOnly],
+    ['/operator', tasksOnly],
+  ] as const) {
+    assert.equal(
+      sitePathAccess(adminPath + '/ai-tasks', flags, adminPath),
+      'allowed'
+    );
+    assert.equal(
+      sitePathAccess('/api/admin/tasks', flags, adminPath),
+      'allowed'
+    );
+    assert.equal(
+      sitePathAccess('/api/admin/ai-tasks', flags, adminPath),
+      'api'
+    );
+    assert.equal(
+      sitePathAccess(adminPath + '/ai-tasks', noTasks, adminPath),
+      'page'
+    );
+  }
+});
+
+test('private guest input requires auth capability independently of object storage', () => {
+  const noStorage = resolveCapabilities({
+    preset: 'saas',
+    overrides: { storage: false },
+  });
+  assert.equal(
+    sitePathAccess('/api/storage/guest-input', noStorage),
+    'allowed'
+  );
+  assert.equal(sitePathAccess('/api/storage/upload', noStorage), 'api');
+  assert.equal(
+    sitePathAccess('/api/storage/guest-input-other', noStorage),
+    'api'
+  );
+  assert.equal(sitePathAccess('/api/storage/guest-input', server), 'api');
 });
 
 test('Agent, MCP and HTTP share the same feature gates before privileged work', async () => {

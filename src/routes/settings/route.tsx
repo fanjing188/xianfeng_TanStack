@@ -9,11 +9,13 @@ import {
   PenLine,
   Receipt,
   User,
+  Users,
 } from 'lucide-react';
 
 import { useSession } from '@/core/auth/client';
 import { Link, usePathname } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
+import { guestCenterAvailable } from '@/lib/guest-policy';
 import { m } from '@/paraglide/messages.js';
 import { useGuestPostInfo } from '@/hooks/use-guest-posts';
 import { useUserFeatures } from '@/hooks/use-user-features';
@@ -31,7 +33,7 @@ function SettingsLayout() {
     session = useSession();
   const features = useUserFeatures();
   const postsEnabled = useGuestPostInfo().data?.enabled;
-  const guest = useVisitor(!session.data?.user);
+  const guest = useVisitor(!session.isPending);
   const g = guest.data;
   if (
     !session.data?.user &&
@@ -81,7 +83,11 @@ function SettingsLayout() {
       );
     }
   }
-  return <AccountLayout />;
+  return (
+    <AccountLayout
+      showGuestCenter={!!session.data?.user && guestCenterAvailable(g)}
+    />
+  );
 }
 function navItemsForGuest() {
   return ['credits', 'payments', 'billing', 'guest-posts'].map((v, i) => ({
@@ -94,7 +100,7 @@ function navItemsForGuest() {
     ][i],
   }));
 }
-function AccountLayout() {
+function AccountLayout({ showGuestCenter }: { showGuestCenter: boolean }) {
   const accountGroup = m['settings.nav.group_account']();
   const contentGroup = m['settings.nav.group_content']();
   // Optional pages an admin switches in Settings → Users → User Features.
@@ -110,6 +116,13 @@ function AccountLayout() {
       label: m['settings.nav.profile'](),
       icon: User,
       group: accountGroup,
+    },
+    {
+      href: '/settings/guest',
+      label: m['guest.title'](),
+      icon: Users,
+      group: accountGroup,
+      show: showGuestCenter,
     },
     {
       href: '/settings/credits',

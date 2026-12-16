@@ -14,7 +14,6 @@ import { and, eq } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 
 import * as schema from '../src/config/db/schema';
-import { adminScopes } from '../src/lib/admin-operations';
 
 // ─── Create DB connection based on provider ─────────────────────────────────
 async function createScriptDb() {
@@ -126,6 +125,35 @@ const defaultPermissions = [
     description: 'Reject paid guest posts and refund them (moves money)',
   },
 
+  {
+    code: 'admin.guest.read',
+    resource: 'guest',
+    action: 'read',
+    title: 'Read Guest Activity',
+    description: 'View guest settings, activity, budgets and risk diagnostics',
+  },
+  {
+    code: 'admin.guest.configure',
+    resource: 'guest',
+    action: 'configure',
+    title: 'Configure Guest Access',
+    description: 'Change site guest access and budget settings',
+  },
+  {
+    code: 'admin.promotions.write',
+    resource: 'promotions',
+    action: 'write',
+    title: 'Manage Promotions',
+    description: 'Create and change free trial campaigns and budgets',
+  },
+  {
+    code: 'admin.risk.restrict',
+    resource: 'risk',
+    action: 'restrict',
+    title: 'Restrict Guest Access',
+    description: 'Apply or remove guest risk restrictions',
+  },
+
   // Categories management
   {
     code: 'admin.categories.read',
@@ -174,6 +202,14 @@ const defaultPermissions = [
     title: 'Refund Payments',
     description:
       'Refund orders through the payment provider and deduct credits',
+  },
+
+  {
+    code: 'admin.payments.write',
+    resource: 'payments',
+    action: 'write',
+    title: 'Update Payments',
+    description: 'Edit permitted order metadata and non-financial states',
   },
 
   // Subscriptions management
@@ -309,12 +345,70 @@ const defaultPermissions = [
     description: 'Delete AI tasks',
   },
   {
+    code: 'admin.tasks.read',
+    resource: 'tasks',
+    action: 'read',
+    title: 'Read Tasks',
+    description: 'View shared task statistics, runs and details',
+  },
+  {
+    code: 'admin.tasks.rejections',
+    resource: 'tasks',
+    action: 'rejections',
+    title: 'Read Task Rejections',
+    description: 'View unaccepted task request diagnostics',
+  },
+  {
+    code: 'admin.tasks.logs',
+    resource: 'tasks',
+    action: 'logs',
+    title: 'Read Task Logs',
+    description: 'View task execution events and logs',
+  },
+
+  {
     code: 'admin.tasks.content',
     resource: 'tasks',
     action: 'content',
     title: 'View Private Task Content',
     description:
       'View private task prompts and results in a signed-in browser session',
+  },
+
+  {
+    code: 'admin.invite_codes.read',
+    resource: 'invite_codes',
+    action: 'read',
+    title: 'Read Invite Codes',
+    description: 'View invite codes and their usage',
+  },
+  {
+    code: 'admin.invite_codes.write',
+    resource: 'invite_codes',
+    action: 'write',
+    title: 'Write Invite Codes',
+    description: 'Create and update invite codes',
+  },
+  {
+    code: 'admin.invite_codes.delete',
+    resource: 'invite_codes',
+    action: 'delete',
+    title: 'Delete Invite Codes',
+    description: 'Delete invite codes',
+  },
+  {
+    code: 'admin.tickets.read',
+    resource: 'tickets',
+    action: 'read',
+    title: 'Read Tickets',
+    description: 'View support tickets and messages',
+  },
+  {
+    code: 'admin.tickets.write',
+    resource: 'tickets',
+    action: 'write',
+    title: 'Write Tickets',
+    description: 'Reply to and update support tickets',
   },
 
   // Wildcard permission for super admin
@@ -326,20 +420,6 @@ const defaultPermissions = [
     description: 'All permissions (super admin only)',
   },
 ];
-
-// Keep every exported management capability selectable in the RBAC editor.
-for (const code of adminScopes) {
-  if (defaultPermissions.some((permission) => permission.code === code))
-    continue;
-  const [, resource, action] = code.split('.');
-  defaultPermissions.push({
-    code,
-    resource,
-    action,
-    title: `${resource}: ${action}`,
-    description: `Admin API permission: ${code}`,
-  });
-}
 
 const defaultRoles = [
   {

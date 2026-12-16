@@ -4,22 +4,21 @@ import { toTaskView } from '@/server/ai-tasks/moderation';
 import { getPrivateTaskReadUrl } from '@/server/ai-tasks/private-preview';
 import {
   businessSession,
-  credential,
-  guestCookie,
   initialize,
   linkAccount,
   logout,
+  refreshGuestSession,
   verify,
   visitor,
 } from '@/server/guest/identity';
-import { policy, sameOrigin } from '@/server/guest/shared';
-import { eq } from 'drizzle-orm';
+import {
+  guestRecoveryEnabled,
+  policy,
+  sameOrigin,
+} from '@/server/guest/shared';
 import { z } from 'zod';
 
 import { getAuth } from '@/core/auth';
-import { db } from '@/core/db';
-import { row } from '@/core/guest-ledger';
-import { guestSession, riskRule } from '@/config/db/schema';
 import { getTasks } from '@/modules/ai-tasks/service';
 import { getBalance } from '@/modules/credits/service';
 import { findTaskRun } from '@/modules/tasks/service';
@@ -28,6 +27,10 @@ import { respData, respErr } from '@/lib/resp';
 import { readToolJson } from '@/components/tools/tool-api.server';
 
 const headers = { 'Cache-Control': 'private, no-store' };
+async function canRecoverGuest(purchase: boolean) {
+  return purchase || (await guestRecoveryEnabled());
+}
+
 async function GET({ request }: { request: Request }) {
   try {
     const g = await visitor(request);
@@ -72,14 +75,8 @@ async function GET({ request }: { request: Request }) {
       );
     }
     const reply = new Headers(headers);
-    const ttl = cfg.days * 86400;
-    if (g && Date.parse(g.expires) < Date.now() + ttl * 750) {
-      await db()
-        .update(guestSession)
-        .set({ expires: new Date(Date.now() + ttl * 1000).toISOString() })
-        .where(eq(guestSession.id, g.id));
-      reply.set('Set-Cookie', guestCookie(credential(request), ttl));
-    }
+    const cookie = g && (await refreshGuestSession(request, g, cfg.days));
+    if (cookie) reply.set('Set-Cookie', cookie);
     const account = g?.email
       ? await getAuth().api.getSession({ headers: request.headers })
       : null;
@@ -100,7 +97,7 @@ async function GET({ request }: { request: Request }) {
         challenge: cfg.challenge,
         siteKey: cfg.siteKey,
         balance: g && capabilities.credits ? await getBalance(g.owner) : 0,
-        recoverable: cfg.purchase || !!(await row(riskRule, 'recovery')),
+        recoverable: await canRecoverGuest(cfg.purchase),
       },
       { headers: reply }
     );
@@ -138,7 +135,10 @@ async function POST({ request }: { request: Request }) {
     let cookie: string | undefined;
     if (data.action === 'initialize') cookie = await initialize(request);
     else if (data.action === 'email') {
-      if (data.purpose === 'recover' && !(await row(riskRule, 'recovery')))
+      if (
+        data.purpose === 'recover' &&
+        !(await canRecoverGuest((await policy()).purchase))
+      )
         throw Error();
       const out = await verify(request, data);
       if (out.choices) return respData({ choices: out.choices }, { headers });

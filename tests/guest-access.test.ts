@@ -34,7 +34,8 @@ const { initialize, visitor, verify, businessSession, logout } =
   await import('../src/server/guest/identity');
 const { quote, admit, dayKey, rejectReservation } =
   await import('../src/server/guest/activity');
-const { defaults } = await import('../src/lib/guest-policy');
+const { defaults, guestCenterAvailable } =
+  await import('../src/lib/guest-policy');
 const { submitModeratedTask, SubmissionUnknownError } =
   await import('../src/server/ai-tasks/moderation');
 const { findTask, finishModeratedTask } =
@@ -124,6 +125,112 @@ test('default deny, trusted proxy only, IPv6 /64 and site timezone', async () =>
     .insert(promotionCampaign)
     .values({ id: 'trial', revision: 1, data: JSON.stringify(campaign) });
 });
+
+test('guest API renews near-expiry sessions and agrees on recovery availability', async () => {
+  const { Route } = await import('../src/routes/api/guest');
+  const { GET, POST } = (Route.options as any).server.handlers;
+  const get = (cookie?: string) =>
+    GET({
+      request: new Request('http://localhost:3000/api/guest', {
+        headers: cookie ? { cookie } : undefined,
+      }),
+    }) as Promise<Response>;
+
+  const guest = await attempt('192.0.2.211');
+  const cookie = guest.request.headers.get('cookie')!;
+  const current = await get(cookie);
+  assert.equal(current.headers.get('set-cookie'), null);
+  const shortExpiry = new Date(Date.now() + 60_000).toISOString();
+  await db()
+    .update(schema.guestSession)
+    .set({ expires: shortExpiry })
+    .where(eq(schema.guestSession.id, guest.visitor.id));
+  const renewed = await get(cookie);
+  assert.match(renewed.headers.get('set-cookie')!, /HttpOnly; SameSite=Lax/);
+  assert.equal(renewed.headers.get('cache-control'), 'private, no-store');
+  assert.ok((await visitor(guest.request))!.expires > shortExpiry);
+
+  await configure({ ...cfg, submit: false, purchase: false });
+  try {
+    const disabled = await (await get()).json();
+    assert.equal(disabled.data.recoverable, false);
+    assert.equal(guestCenterAvailable(disabled.data), false);
+    assert.equal(
+      guestCenterAvailable((await (await get(cookie)).json()).data),
+      true
+    );
+    await configure({ ...cfg, submit: true, purchase: false });
+    const submitOnly = await (await get()).json();
+    assert.equal(submitOnly.data.submit, true);
+    assert.equal(submitOnly.data.active, false);
+    assert.equal(submitOnly.data.recoverable, false);
+    assert.equal(guestCenterAvailable(submitOnly.data), false);
+
+    const email = 'recovery-policy@example.com';
+    const code = '381627';
+    const id = digest(JSON.stringify(['recover', email, '']));
+    await db().insert(schema.guestIdentity).values({
+      id: guest.visitor.owner,
+      email,
+      created: new Date().toISOString(),
+    });
+    await db()
+      .insert(guestVerification)
+      .values({
+        id,
+        digest: digest(id + code),
+        expires: new Date(Date.now() + 60000).toISOString(),
+        attempts: 0,
+      });
+    const post = (ip: string) => {
+      const request = req('', ip);
+      const headers = new Headers(request.headers);
+      headers.set('Content-Type', 'application/json');
+      return POST({
+        request: new Request(request, {
+          headers,
+          body: JSON.stringify({
+            action: 'email',
+            purpose: 'recover',
+            email,
+            code,
+          }),
+        }),
+      }) as Promise<Response>;
+    };
+    assert.equal((await post('192.0.2.212')).status, 400);
+
+    await configure({ ...cfg, submit: false, purchase: true });
+    const purchaseOnly = await (await get()).json();
+    assert.equal(purchaseOnly.data.active, false);
+    assert.equal(purchaseOnly.data.recoverable, true);
+    assert.equal(guestCenterAvailable(purchaseOnly.data), true);
+    const purchaseRecovery = await post('192.0.2.213');
+    assert.equal(purchaseRecovery.status, 200);
+    assert.equal(
+      (await purchaseRecovery.json()).data.choices[0].id,
+      guest.visitor.owner
+    );
+
+    await configure({ ...cfg, submit: false, purchase: false });
+    await db()
+      .insert(riskRule)
+      .values({ id: 'recovery', revision: 1, data: 'true' });
+    const recovery = await (await get()).json();
+    assert.equal(recovery.data.recoverable, true);
+    assert.equal(guestCenterAvailable(recovery.data), true);
+    const storedRecovery = await post('192.0.2.214');
+    assert.equal(storedRecovery.status, 200);
+    assert.equal(
+      (await storedRecovery.json()).data.choices[0].id,
+      guest.visitor.owner
+    );
+  } finally {
+    await db().delete(riskRule).where(eq(riskRule.id, 'recovery'));
+    await configure(cfg);
+  }
+});
+
 test('20 requests race for one final use or one remaining budget unit', async () => {
   for (const [key, max, cap] of [
     ['count', 1, 1000],

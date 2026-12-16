@@ -113,6 +113,7 @@ function classifyPath(
       ],
       [credits, ['/api/credits', '/api/user/credits']],
       [tickets, ['/api/tickets']],
+      [auth, ['/api/storage/guest-input']],
       [enabled.storage && auth, ['/api/storage']],
       [guestPosts, ['/api/guest-posts']],
       [auth, ['/api/guest', '/api/invite-codes']],
@@ -130,7 +131,7 @@ function classifyPath(
       (hasPathPrefix(path, adminPath) ? adminPath : INTERNAL_ADMIN_PATH).length
     );
     const sections: [boolean, string[]][] = [
-      [enabled.ai, ['/ai-tasks']],
+      [enabled.tasks || enabled.ai, ['/ai-tasks']],
       [enabled.tasks, ['/tasks']],
       [tickets, ['/tickets']],
       [credits, ['/credits']],

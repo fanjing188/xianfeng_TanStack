@@ -70,3 +70,7 @@ export type GuestInfo = {
   siteKey: string;
   challenge: Policy['challenge'];
 };
+
+export function guestCenterAvailable(info: GuestInfo | undefined) {
+  return !!(info && (info.active || info.purchase || info.recoverable));
+}

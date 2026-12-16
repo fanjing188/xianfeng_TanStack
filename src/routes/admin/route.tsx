@@ -108,9 +108,9 @@ function AdminLayout() {
     },
   ];
 
+  const allowed = (href: string) =>
+    sitePathAccess(href, capabilities) === 'allowed';
   const visibleItems = navItems.flatMap<(typeof navItems)[number]>((item) => {
-    const allowed = (href: string) =>
-      sitePathAccess(href, capabilities) === 'allowed';
     if (!item.items) return allowed(item.href) ? [item] : [];
     const items = item.items.filter((child) => allowed(child.href));
     return items.length ? [{ ...item, href: items[0].href, items }] : [];
@@ -132,7 +132,7 @@ function AdminLayout() {
       icon: Settings,
     },
     { href: '/', label: m['common.systems.home'](), icon: Home, newTab: true },
-  ];
+  ].filter(({ href }) => href === '/' || allowed(href));
 
   return (
     <AppLayout

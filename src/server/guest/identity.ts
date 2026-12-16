@@ -109,6 +109,25 @@ export async function businessSession(
   };
 }
 export type Visitor = NonNullable<Awaited<ReturnType<typeof visitor>>>;
+
+async function renewSession(request: Request, guest: Visitor, age: number) {
+  await db()
+    .update(sessions)
+    .set({ expires: iso(age * 1000) })
+    .where(eq(sessions.id, guest.id));
+  return guestCookie(credential(request), age);
+}
+
+export async function refreshGuestSession(
+  request: Request,
+  guest: Visitor,
+  days: number
+) {
+  const age = days * 86400;
+  if (Date.parse(guest.expires) < Date.now() + age * 750)
+    return renewSession(request, guest, age);
+}
+
 // Link only this browser. Balances and ownership remain separate and reversible.
 export async function linkAccount(request: Request, g: Visitor, link: boolean) {
   const account = await getAuth().api.getSession({ headers: request.headers });
@@ -129,10 +148,7 @@ export async function initialize(request: Request) {
   const [cfg, g] = await Promise.all([policy(), visitor(request)]);
   const age = cfg.days * 86400;
   const expires = iso(age * 1000);
-  if (g) {
-    await db().update(sessions).set({ expires }).where(eq(sessions.id, g.id));
-    return guestCookie(credential(request), age);
-  }
+  if (g) return renewSession(request, g, age);
   if (!cfg.submit && !cfg.purchase) throw Error('disabled');
   await throttle('init:' + (network(request) || 'unknown'), 40, 3600000);
   const raw = token(),
