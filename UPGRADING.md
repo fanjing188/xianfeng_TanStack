@@ -46,6 +46,11 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-16 · 生图工具注册与共享模型
+
+- 既有站保留 `src/config/ai-tools.ts` 中的站点定义并按[接入说明](docs/ai-product.md#注册生图工具)补齐工具、双语名称和服务端模型解析。与设置组件、保存校验、任务检查和产品测试一并移植。正式产品目录中 AI 图片工具的 ID 须已注册。
+- 共享键为 `studio_shared_<mode>_model`，独立键为 `studio_<key>_<mode>_model`。接入前核对同名自定义设置。无需增加权限、环境变量或数据库结构。模板默认注册表为空，原模拟示例继续独立运行。
+
 ## 2026-12-16 · 补齐访客与统一任务中心入口
 
 - 既有站点可用 `pnpm admin:token sync-permissions` 补齐管理权限记录，再按职责分配。保留现有角色。新站种子显式声明任务日志、访客配置、活动预算、风控、邀请码和工单等权限。

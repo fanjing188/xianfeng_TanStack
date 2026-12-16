@@ -84,7 +84,7 @@ const examples = [
     }
   ),
 ];
-const productTools: Tool[] = [];
+export const productTools: Tool[] = [];
 export function validateTools(tools: Tool[], flags = capabilities) {
   const ids = new Set<string>(),
     paths = new Set<string>();

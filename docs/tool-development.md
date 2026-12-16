@@ -73,6 +73,8 @@ pnpm site:create --name word-counter --resume
 
 ## 新增工具
 
+生图工具同时按[注册生图工具](ai-product.md#注册生图工具)登记，核对后台有效模型、提交 ID、使用档位与历史。仅新增展示入口时复用原功能 ID。
+
 1. 在 [工具登记表](../src/product/tools.ts) 的 `productTools` 中添加产品条目。工具 ID 和路径必须唯一，提供中英文标题和简介、分类、执行方式、能力依赖和公开收录状态。算法与业务服务留在子站产品目录。仅在选择样例时复制 [示例](../examples/) 路由。
 2. 在 `src/routes/tools/` 新增对应文件路由并设置 `head: () => toolHead('工具标识')`。按需复用 [工具框架](../src/components/tools/tool-frame.tsx)。服务端操作走对应的 API，按业务验证用户身份、归属和参数。单个公开工具从首页跳转直达，多个工具从首页目录进入。
 3. `public` 控制目录可见性，私有数据仍需服务端授权。`indexable` 控制站点地图、llms 发现文件、结构化数据和 noindex。样例默认不收录。将样例改为产品时从 examples 列表移除，改用正式条目并复核路由和 API。

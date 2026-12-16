@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 
+import { imageTools } from '../src/config/ai-tools';
 import { defineTaskType, taskTypes } from '../src/config/tasks';
+import { productTools } from '../src/product/tools';
+
+// Built-in examples are simulated. Only product image generators require models.
+for (const tool of productTools) {
+  if (tool.execution === 'ai' && tool.category === 'image') {
+    assert(
+      imageTools.byId.has(tool.id),
+      'Missing image generation registration for ' +
+        tool.id +
+        ' in src/config/ai-tools.ts'
+    );
+  }
+}
 
 const keys = new Set<string>();
 for (const type of taskTypes) {

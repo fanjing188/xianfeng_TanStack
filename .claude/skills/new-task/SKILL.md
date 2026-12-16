@@ -9,6 +9,8 @@ user-invocable: true
 
 AI 生成按[AI 专项](../../../docs/ai-product.md)复用受审提交、结算和私有结果。普通 CRUD 无需登记任务。
 
+新增生图功能先按[注册生图工具](../../../docs/ai-product.md#注册生图工具)分配功能 ID，登记模型、双语名称和继承关系。复用 AI 任务类型，验证后台和服务端解析一致。执行 `pnpm check:tasks` 与 `pnpm test:product`。
+
 Read the [task system guide](../../../docs/task-system.md) and the repository's `AGENTS.md`. Use the guide as the contract for service APIs, lifecycle, diagnostic fields, and acceptance checks.
 
 1. Identify what makes the request eligible for acceptance, how work executes, how the caller reads it, and what makes it finish. Decide the authoritative path for status, business results, retries, and cancellation.

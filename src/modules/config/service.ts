@@ -4,6 +4,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { db, hasDatabaseConfigured, isCloudflareWorker } from '@/core/db';
 import { atomic } from '@/core/db/atomic';
 import { envConfigs } from '@/config';
+import { imageTools } from '@/config/ai-tools';
 import { config } from '@/config/db/schema';
 import { validateModerationSettings } from '@/config/moderation';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from '@/lib/crypto';
@@ -229,6 +230,7 @@ export async function saveConfigs(configs: ConfigMap) {
     ([name, value]) =>
       !PROTECTED_CONFIG_KEYS.has(name) && !isMaskedConfigValue(value)
   );
+  for (const [name, value] of changes) imageTools.validate(name, value);
   if (changes.some(([name]) => MODERATION_RUNTIME_KEYS.includes(name))) {
     const moderation = await readModerationSettings();
     const updated = { ...moderation, ...Object.fromEntries(changes) };
@@ -315,6 +317,10 @@ const CUSTOM_KEY_PATTERN = /^[A-Za-z0-9_.:-]+$/;
  * Keys that are "known" to the system — predefined settings plus every env
  * config key — and therefore not user-managed custom keys.
  */
+function reservedModelKey(name: string) {
+  return imageTools.tools.length > 0 && /^studio_.*_model$/.test(name);
+}
+
 function reservedConfigKeys(): Set<string> {
   return new Set<string>([
     ...getSettings().map((s) => s.name),
@@ -337,7 +343,7 @@ export async function getCustomConfigs(): Promise<CustomConfig[]> {
   const reserved = reservedConfigKeys();
   const dbConfigs = await getDbConfigs();
   return Object.entries(dbConfigs)
-    .filter(([name]) => !reserved.has(name))
+    .filter(([name]) => !reserved.has(name) && !reservedModelKey(name))
     .map(([key, value]) => ({
       key,
       value: isSecretConfigKey(key) && value ? maskConfigValue(value) : value,
@@ -360,7 +366,8 @@ export async function replaceCustomConfigs(
   for (const pair of pairs) {
     const key = (pair?.key ?? '').trim();
     if (!key) continue; // skip blank rows
-    if (reserved.has(key)) throw new Error(`Reserved key not allowed: ${key}`);
+    if (reserved.has(key) || reservedModelKey(key))
+      throw new Error(`Reserved key not allowed: ${key}`);
     if (!CUSTOM_KEY_PATTERN.test(key)) throw new Error(`Invalid key: ${key}`);
     if (seen.has(key)) throw new Error(`Duplicate key: ${key}`);
     seen.add(key);
@@ -368,7 +375,9 @@ export async function replaceCustomConfigs(
   }
 
   const dbConfigs = await getDbConfigs();
-  const existingCustom = Object.keys(dbConfigs).filter((n) => !reserved.has(n));
+  const existingCustom = Object.keys(dbConfigs).filter(
+    (n) => !reserved.has(n) && !reservedModelKey(n)
+  );
   const keep = new Set(clean.map(([k]) => k));
   const toDelete = existingCustom.filter((k) => !keep.has(k));
 

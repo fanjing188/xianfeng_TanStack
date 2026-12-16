@@ -5,6 +5,7 @@
  * and they'll automatically appear in the admin panel.
  */
 
+import { imageTools } from '@/config/ai-tools';
 import {
   APPEARANCE_ENABLED_KEY,
   COLOR_MODE_CONFIG_KEY,
@@ -206,6 +207,7 @@ export function getSettingGroups(): SettingGroup[] {
     },
 
     // AI
+    { name: 'image_tools', title: 'AI Image Tools', tab: 'ai' },
     { name: 'moderation', title: 'Content Moderation', tab: 'ai' },
     {
       name: 'openai',
@@ -1191,6 +1193,8 @@ export function getSettings(): Setting[] {
       group: 'kie',
       tab: 'ai',
     },
+
+    ...imageTools.settings,
 
     // ─── Analytics / Google Analytics ────────────────────────────────
     {

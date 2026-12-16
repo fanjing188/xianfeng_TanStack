@@ -32,6 +32,7 @@ import {
   type TestResult,
 } from '@/modules/config/settings-test-specs';
 import { adminErrorMessage } from '@/lib/admin-error-message';
+import { validModel } from '@/lib/ai-tools';
 import { apiGet, apiPost } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
@@ -40,6 +41,7 @@ import {
   colorModeOptions,
   useAppearance,
 } from '@/hooks/use-appearance';
+import { ImageToolSettings } from '@/components/admin/image-tool-settings';
 import { SettingsTestDialog } from '@/components/admin/settings-test-dialog';
 import { AppearanceOptions } from '@/components/appearance-options';
 import { Button } from '@/components/ui/button';
@@ -219,6 +221,14 @@ function AdminSettingsPage() {
     const tabSettings = settings.filter((s) => s.tab === activeTab);
     const toSave: Record<string, string> = {};
     for (const s of tabSettings) {
+      if (s.group === 'image_tools') {
+        const value = configs[s.name] ?? '';
+        if (!validModel(value)) {
+          toast.error(m['admin.aiTools.invalid']());
+          return;
+        }
+        if (value === (loadedConfigs?.[s.name] ?? '')) continue;
+      }
       if (configs[s.name] !== undefined) {
         toSave[s.name] = configs[s.name];
       }
@@ -377,27 +387,37 @@ function AdminSettingsPage() {
                   </CardHeader>
                   {!collapsed.has(group.name) && (
                     <CardContent className="space-y-4">
-                      {groupSettings.map((setting) => (
-                        <SettingField
-                          key={setting.name}
-                          setting={setting}
-                          label={tDynamic(
-                            `admin.settings.fields.${setting.name}`
-                          )}
-                          placeholder={
-                            placeholders[setting.name] ?? setting.placeholder
-                          }
-                          tip={
-                            moderationFieldTip(setting.name, configs) ??
-                            fieldTip(setting.name)
-                          }
-                          extra={fieldExtra(setting.name, configs)}
-                          value={
-                            configs[setting.name] ?? setting.defaultValue ?? ''
-                          }
-                          onChange={(v) => handleChange(setting.name, v)}
+                      {group.name === 'image_tools' ? (
+                        <ImageToolSettings
+                          configs={configs}
+                          saved={loadedConfigs ?? {}}
+                          onChange={handleChange}
                         />
-                      ))}
+                      ) : (
+                        groupSettings.map((setting) => (
+                          <SettingField
+                            key={setting.name}
+                            setting={setting}
+                            label={tDynamic(
+                              `admin.settings.fields.${setting.name}`
+                            )}
+                            placeholder={
+                              placeholders[setting.name] ?? setting.placeholder
+                            }
+                            tip={
+                              moderationFieldTip(setting.name, configs) ??
+                              fieldTip(setting.name)
+                            }
+                            extra={fieldExtra(setting.name, configs)}
+                            value={
+                              configs[setting.name] ??
+                              setting.defaultValue ??
+                              ''
+                            }
+                            onChange={(v) => handleChange(setting.name, v)}
+                          />
+                        ))
+                      )}
                     </CardContent>
                   )}
                 </Card>
