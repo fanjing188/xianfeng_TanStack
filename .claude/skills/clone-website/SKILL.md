@@ -543,7 +543,7 @@ favicon → `/favicon.svg`. There is no committed `logo.png`/`favicon.ico`.
   placeholder files (no code change needed):
   1. **Letter** = first character of the product name, uppercased (`Acme` → `A`; CJK-only
      name → first character, or its English initial if one exists).
-  2. **Color** = the theme's primary color (read `--primary` from `src/app/globals.css`),
+  2. **Color** = the theme's primary color (read `--primary` from `src/product/design.css` or `src/styles/globals.css`),
      falling back to `#0a0a0a` bg + `#ffffff` letter. Ensure the letter contrasts.
   3. Write `public/logo.svg` + `public/favicon.svg` (favicon uses a larger `font-size` so
      the glyph reads at 16px):

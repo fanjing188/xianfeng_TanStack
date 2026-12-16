@@ -26,7 +26,7 @@ From "$ARGUMENTS", figure out:
 
 ## Step 2: Create API Route (if needed)
 
-If the page needs data from the server, create or verify the API server route exists.
+If the page needs data from the server, create or verify the API server route exists. On non-`legacy` sites (`saas`/`server`/`light`), remember to register any new top-level `/api/<feature>` prefix in `src/product/access.ts` (otherwise `sitePathAccess` returns 404). For admin pages, use `runAdminRoute` + `src/lib/admin-operations.ts` + `src/server/admin/handlers/`.
 
 **Pattern:** `src/routes/api/<feature>.ts`
 
@@ -131,18 +131,18 @@ If the page has an empty state, a hero header, or a section that would feel spar
 - **Empty state** (no data yet): `flat_design` illustration, 600×400, slug like `empty-projects`. Reference it from the empty-state placeholder.
 - **Page hero** (above the table/grid): wide background image, 1280×400 or 1600×500, slug like `<feature>-hero`.
 
-The skill saves to `public/imgs/generated/` and returns a `/imgs/generated/<file>.png` URL ready for `<Image src=...>`. Always include `"no text"` in the prompt — Pollinations otherwise bakes garbled fake captions into the image. Skip image generation entirely for pages that are purely tabular or form-driven.
+The skill saves to `public/imgs/generated/` and returns a `/imgs/generated/<file>.png` URL ready for `<img src=...>`. Always include `"no text"` in the prompt — Pollinations otherwise bakes garbled fake captions into the image. Skip image generation entirely for pages that are purely tabular or form-driven.
 
 ## Step 8: Verify
 
-Run `pnpm build` to verify the page compiles.
+Run `pnpm build` and `pnpm exec tsc --noEmit` to verify the page compiles.
 For task-backed pages, verify submission rejection, the terminal result, and private result visibility at desktop and mobile sizes with the repository's Playwright setup.
 
 ## Rules
 
-- **Fetch with TanStack Query + `@/lib/api-client`** (`apiGet`/`apiPost`/…) — no raw `fetch`, and don't import server-only modules (`@/modules/*`, `@/core/db`) in components.
+- **Fetch with TanStack Query + `@/lib/api-client`** (`apiGet`/`apiPost`/…) — no raw `fetch`, and don't import server-only modules (`@/modules/*`, `@/core/db`, `@/server/*`) in components.
 - **Route paths are locale-free** — `createFileRoute("/settings/<feature>")`, no `{-$locale}` segment.
-- **Page layout is inherited** from `AppLayout` via the `settings/route.tsx` layout — sidebar, header, auth guard are automatic.
+- **Page layout is inherited** from `AppLayout` via the `settings/route.tsx` layout — sidebar, header, auth guard are automatic. For optional user-center pages, wrap in `<FeatureGate feature="...">` (`src/routes/settings/-feature-gate.tsx`) and gate the API with `userFeatureEnabled()`.
 - **Use `m["...key"]()`** from `@/paraglide/messages.js` for all user-facing text (add keys to both `messages/en.json` and `messages/zh.json`).
 - **Use `Link` from `@/core/i18n/navigation`** — locale-aware navigation.
 - **Use semantic Tailwind classes** — `bg-card`, `text-muted-foreground`, `border-border`, not raw colors.

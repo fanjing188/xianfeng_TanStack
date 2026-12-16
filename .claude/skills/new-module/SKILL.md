@@ -30,7 +30,7 @@ Check if the existing schema can be reused:
 - `taskRun`, `taskEvent`, `taskRequest` — shared lifecycle and submission diagnostics through the [task system](../../../docs/task-system.md)
 - `aiTask` — AI-specific data attached to its shared run by ID through the AI workflow
 
-If a new table is needed, add it to `src/config/db/schema.ts` under the "Custom tables" section, using the same dialect already in the file. Follow the schema workflow in [database rules](../../../docs/database.md).
+If a new table is needed, add it to `src/config/db/schema.ts` under the "Custom tables" section, using the same dialect already in the file. For shared template schema changes, update `schema.sqlite.ts`, `schema.postgres.ts`, and `schema.mysql.ts` in lockstep (`pnpm check:contracts`). Follow the schema workflow in [database rules](../../../docs/database.md).
 
 ## Step 3: Create Service
 
@@ -108,7 +108,7 @@ export async function remove(params: { userId: string; id: string }) {
 ### Module Rules
 
 1. **Only import from:** `@/core/`, `@/config/`, `@/lib/`, `drizzle-orm`
-2. **Never import from** other modules — unless this module genuinely needs to trigger another module's logic (document why)
+2. **Never import from** other modules — put cross-module orchestration in `src/server/<name>/` (documented exceptions are listed in [backend rules](../../../docs/backend.md))
 3. **Export pure functions** — no React, no route handlers, no middleware
 4. **Use `getUuid()`** for IDs, `getSnowId()`/`getUniSeq()` for order-like sequential IDs
 5. **Soft delete** via `deletedAt` field — don't hard-delete user data
@@ -167,11 +167,16 @@ export const Route = createFileRoute('/api/<name>')({
 
 For dynamic params, use `$param.ts` (read via `params.param` in the handler context); for catch-all, use `$.ts`.
 
+- **Non-`legacy` path gate (`src/product/access.ts`):** on `saas`/`server`/`light` sites, `sitePathAccess()` blocks unregistered top-level `/api/*` prefixes with 404. Put product tool endpoints under `/api/tools/*`, or register your new `/api/<name>` prefix and its capability gate in `src/product/access.ts`.
+- **Admin routes (`src/routes/api/admin/*`):** use the standard `runAdminRoute('<op>', context)` wrapper, register the operation & explicit permission (`admin.<resource>.<action>`) in `src/lib/admin-operations.ts`, and implement the handler in `src/server/admin/handlers/<name>.ts` wired in `src/server/admin/handlers.ts` (`pnpm check:contracts`).
+- **Cross-module orchestration:** if the endpoint coordinates credits, tasks, moderation, or multiple modules, place that workflow in `src/server/<name>/` and keep the API route thin.
+
 ## Step 5: Verify
 
-1. Run `pnpm build` — must pass
-2. Test with `pnpm dev` — verify the API responds correctly
-3. For tracked work, run `pnpm check:tasks` and `pnpm test:tasks` and verify the feature's acceptance, lifecycle, and settlement cases in the task guide.
+1. Run `pnpm build` and `pnpm exec tsc --noEmit` — both must pass
+2. Run `pnpm verify:fast` (and `pnpm check:contracts` if touching admin routes or shared schema templates)
+3. Test with `pnpm dev` — verify the API responds correctly (including `sitePathAccess` on non-`legacy` sites)
+4. For tracked work, run `pnpm check:tasks` and `pnpm test:tasks` and verify the feature's acceptance, lifecycle, and settlement cases in the task guide.
 
 ## Step 6: Report
 

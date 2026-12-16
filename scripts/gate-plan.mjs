@@ -1,6 +1,6 @@
 const rules = [
   [
-    /guest-access|guest-ledger|guest-policy|server\/guest\//i,
+    /guest-access|guest-ledger|guest-policy|server\/guest\/|api\/guest|use-visitor|promotionCampaign|promotionBudget|promotionReservation|riskEvent|riskRule/i,
     ['tasks', 'admin', 'payment', 'atomic'],
   ],
   [
@@ -24,7 +24,7 @@ export function gatePlan(changes, all = false) {
   const suites = new Set();
   for (const { file, source } of changes) {
     if (
-      /^(src\/config\/db\/schema\.|src\/core\/db\/|scripts\/(gate-plan|check-gates|contracts|check-contracts)|\.husky\/|package\.json$|pnpm-lock\.yaml$)/.test(
+      /^(src\/config\/db\/schema\.|src\/core\/db\/|scripts\/(gate-plan|check-gates|contracts|check-contracts|arch|check-arch)|\.husky\/|package\.json$|pnpm-lock\.yaml$)/.test(
         file
       )
     )
@@ -43,6 +43,7 @@ export function gateCommands(suites) {
     'check:guides',
     'check:tasks',
     'check:contracts',
+    'check:arch',
     'design:check',
     'test:gates',
     'test:product',

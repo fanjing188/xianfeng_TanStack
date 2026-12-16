@@ -2,11 +2,11 @@
 
 ## Engine overview
 
-This is a **headless SaaS engine** — pre-wired business logic (payments, credits, subscriptions, auth, RBAC) with minimal UI. Users build their product pages on top of it.
+This is a **headless SaaS & tool-site engine** — pre-wired business logic (payments, credits, subscriptions, auth, RBAC, shared tasks, AI moderation/polling, guest access, tool workspace) with minimal UI. Products build their own pages, tools, and branding on top of it.
 
 ## Tech Stack
 
-- **Framework:** TanStack Start (RC, Vite 8 + nitro, React 19, TypeScript strict). File-based routing under `src/routes/`. No React Server Components, no `"use client"` directives — all components are regular React; loaders and server functions handle server-side work.
+- **Framework:** TanStack Start (RC, Vite 8 + nitro, React 19, TypeScript strict). File-based routing under `src/routes/`. No React Server Components, no `"use client"` directives — all components are regular React; loaders, server functions, and API routes handle server-side work.
 - **UI:** shadcn/ui v4 (Base Nova style, Tailwind CSS 4, oklch colors)
 - **Data fetching:** TanStack Query (react-query) v5 over a typed `@/lib/api-client` — no raw `fetch` in components.
 - **Forms:** TanStack Form v1 + zod v4 validation, via the `TextField` helper in `@/components/form-field`.
@@ -14,99 +14,143 @@ This is a **headless SaaS engine** — pre-wired business logic (payments, credi
 - **i18n:** Paraglide JS (`@inlang/paraglide-js` 2.x) — compiled message functions, flat dot-keyed JSON.
 - **Auth:** better-auth with Drizzle adapter
 - **Database:** Drizzle ORM — supports PostgreSQL, MySQL, SQLite, Turso, Cloudflare D1
-- **All code is self-contained** — no external packages for business logic. Payment, email, storage, AI, auth, and utils are inlined in `src/core/` and `src/lib/`.
+- **All code is self-contained** — no external packages for business logic. Payment, email, storage, AI, moderation, notify, auth, and utils are inlined in `src/core/` and `src/lib/`.
 
 ## Architecture
 
 ```
 src/
-├── core/                        # Infrastructure — every project uses this
-│   ├── db/                      # Multi-DB (PostgreSQL, MySQL, SQLite, D1)
-│   ├── auth/                    # better-auth (server + client) + RBAC
+├── core/                        # Infrastructure adapters — no business rules
+│   ├── db/                      # Multi-DB (PostgreSQL, MySQL, SQLite, Turso, D1) + atomic() & guard()
+│   ├── auth/                    # better-auth (server + client) + RBAC matching helpers
 │   ├── i18n/                    # navigation.tsx (locale-aware Link/router) + dynamic.ts (tDynamic)
-│   ├── payment/                 # Payment providers (Stripe, PayPal, Creem)
-│   ├── email/                   # Email providers (Resend)
-│   ├── storage/                 # Storage providers (S3, R2)
-│   └── ai/                     # AI providers (Replicate, Gemini, Fal, Kie)
+│   ├── payment/                 # Stripe, PayPal, Creem, Waffo, Alipay, WeChat
+│   ├── email/                   # Resend, Cloudflare Email
+│   ├── storage/                 # S3, R2
+│   ├── ai/                      # Replicate, Gemini, Fal, Kie, APIMart
+│   ├── moderation/              # Text/image moderation providers + webp review
+│   ├── notify/                  # Bot notification senders (Telegram/Feishu/WeCom/Webhook)
+│   ├── tasks/                   # Low-level shared task persistence primitives
+│   └── guest-ledger.ts          # Guest free-trial budget & reservation ledger
 │
-├── modules/                     # Business logic — independently removable
-│   ├── payment/service.ts       # Checkout, webhook, order + subscription + credit atomicity
-│   ├── subscriptions/service.ts # Subscription lifecycle (CRUD, status transitions)
+├── modules/                     # Single-domain business logic — independently removable (19 modules)
+│   ├── admin-access/service.ts  # Admin access & account helpers
+│   ├── ai-tasks/service.ts      # AI task persistence + credit deduction/revocation
+│   ├── analytics/service.ts     # Dashboard stats & metrics
+│   ├── apikeys/service.ts       # User API key CRUD + validation
+│   ├── config/                  # DB key-value config (1h cache) + settings.ts + settings-test.ts
 │   ├── credits/service.ts       # FIFO consumption, expiration, revocation, auto-grant
-│   ├── apikeys/service.ts       # API key CRUD + validation
-│   ├── rbac/service.ts          # Role/permission checks, wildcard matching
-│   ├── config/service.ts        # DB key-value config with 1h cache
-│   ├── tasks/service.ts         # Shared task runs, lifecycle events, and rejected requests
-│   ├── ai-tasks/service.ts      # AI task tracking with credit deduction/revocation
-│   ├── notify/service.ts        # Bot notifications (paid orders) + client-safe templates.ts
+│   ├── events/service.ts        # Product events (recordEvent) for admin user timeline
 │   ├── guest-posts/service.ts   # Paid guest posts: pay → review → publish (refund on reject)
-│   └── events/service.ts        # Product events (recordEvent) shown in the admin user timeline
+│   ├── invite-codes/service.ts  # Invite code generation & redemption
+│   ├── moderation/service.ts    # Content moderation orchestration & records
+│   ├── notify/                  # Order/event notifications (service.ts) + client-safe templates.ts
+│   ├── payment/service.ts       # Checkout, webhook, order + subscription + credit atomicity
+│   ├── posts/service.ts         # Blog & content CRUD
+│   ├── rbac/service.ts          # Role/permission checks, wildcard matching
+│   ├── storage/service.ts       # Upload policy, storage access & records
+│   ├── subscriptions/service.ts # Subscription lifecycle (CRUD, status transitions)
+│   ├── tasks/service.ts         # Shared task runs, lifecycle events, and rejected requests
+│   ├── taxonomy/service.ts      # Categories & tags
+│   └── tickets/service.ts       # Support tickets & messages
+│
+├── server/                      # Cross-module server orchestration (never imported by client)
+│   ├── admin/                   # runAdminRoute (execute.ts), handlers.ts + handlers/*.ts, auth.ts,
+│   │                            # ceiling.ts, operation-access.ts, page-access.ts, timeline-sources.ts, mcp.ts
+│   ├── ai-tasks/                # submitModeratedTask (moderation.ts), image-providers.server.ts,
+│   │                            # createModeratedTaskPoller (polling.ts), private-preview.ts
+│   ├── guest/                   # businessSession (identity.ts), quote/admit/settlement (activity.ts),
+│   │                            # guest inputs (inputs.ts) & shared helpers
+│   ├── guest-posts/             # api.ts, settings.ts
+│   ├── payment/charge.ts        # Payment charge helpers
+│   └── user-features.ts         # userFeatureEnabled() server-side feature gate
+│
+├── product/                     # Site-specific product layer (preserved across template upgrades)
+│   ├── site.json                # Preset (legacy | saas | server | light), examples, overrides
+│   ├── capabilities.ts          # Capability flags & dependency validation
+│   ├── access.ts                # sitePathAccess() — route & /api/* allowlist gate for non-legacy sites
+│   ├── tools.ts                 # productTools registry, validation, bilingual tool metadata
+│   ├── head.ts                  # toolHead(id) — SEO meta, canonical, hreflang, JSON-LD
+│   ├── navigation.ts            # Product navigation entries
+│   └── design.css               # Site design tokens (:root / .dark, pairs with root DESIGN.md)
 │
 ├── config/
-│   ├── index.ts                 # All env vars (app, db, auth, stripe, resend, storage, ai, locale)
-│   ├── db/schema.ts             # All table definitions (built-in + custom tables)
-│   └── locale/index.ts          # localeNames map for the language-switcher UI (locales live in project.inlang)
+│   ├── index.ts                 # All env vars exposed via envConfigs
+│   ├── db/schema.ts             # Active DB schema working copy (gitignored; templates in schema.*.ts)
+│   ├── pricing.ts               # Server-side pricing catalog (plans, credits, guest posts)
+│   ├── tasks.ts                 # Task type registry (defineTaskType)
+│   ├── events.ts                # Product event kinds & client reporting allowlist
+│   ├── moderation.ts            # Moderation provider combinations
+│   ├── payment-providers.ts     # Payment provider metadata & currencies
+│   ├── user-features.ts         # USER_FEATURES defaults (user-center switches)
+│   ├── appearance.ts            # Theme/font/sidebar presets & defaults
+│   ├── admin-panel.ts           # Admin path & panel config
+│   ├── waffo.ts                 # Waffo provider config
+│   └── locale/index.ts          # localeNames map for language switcher (locales in project.inlang)
 │
-├── messages/{en,zh}.json        # Translation source — flat dot-keyed (e.g. "landing.hero.headline")
+├── messages/{en,zh}.json        # Translation source — flat dot-keyed JSON
 ├── project.inlang/settings.json # Inlang project config (locales, baseLocale, plugins)
-├── paraglide/  (src/paraglide/) # Generated message fns + runtime — gitignored, rebuilt by the vite plugin
+├── paraglide/  (src/paraglide/) # Generated message fns + runtime — gitignored, rebuilt by Vite
 │
-├── server.ts                    # Nitro entry — wraps the handler in paraglideMiddleware (locale via AsyncLocalStorage)
-├── router.tsx                   # getRouter — creates the router instance + rewrite (deLocalizeUrl/localizeUrl)
+├── server.ts                    # Nitro entry — enforces sitePathAccess + paraglideMiddleware
+├── router.tsx                   # getRouter — Paraglide deLocalizeUrl/localizeUrl rewrite
 ├── routeTree.gen.ts             # Generated route tree (do not edit by hand)
-├── routes/                      # File-based routes (pages + API) — locale-free paths; URL prefix handled by rewrite
-│   ├── __root.tsx               # HTML shell: QueryClientProvider, fonts, ThemeProvider, Toaster, Analytics, hreflang, notFound
+├── routes/                      # File-based routes (pages + API) — locale-free paths
+│   ├── __root.tsx               # HTML shell: QueryClientProvider, fonts, ThemeProvider, Toaster, Analytics, hreflang
 │   ├── index.tsx                # Homepage
+│   ├── tools/                   # Product tool pages (/tools/<id>)
 │   ├── pricing.tsx              # e.g. createFileRoute('/pricing') — no locale segment
-│   ├── (auth)/                  # Sign-in, sign-up (route group)
+│   ├── (auth)/                  # Sign-in, sign-up, verify-email, password reset, redeem-invite
 │   ├── (pages)/                 # MDX static pages: <slug>.tsx routes + -static-page.tsx factory
-│   ├── settings/                # User dashboard pages (route.tsx = layout + nav)
+│   ├── settings/                # User dashboard pages (route.tsx = layout + nav, -feature-gate.tsx)
 │   ├── admin/                   # Admin panel pages (route.tsx = layout + nav)
-│   └── api/                     # Server routes — REST endpoints
+│   └── api/                     # Thin HTTP routes: tools/, admin/, auth/, payment/, user/, guest.ts, <feature>.ts
 │
 ├── content/pages/               # MDX content for static pages (<slug>.{en,zh}.mdx)
-├── hooks/                       # Shared react-query hooks (use-public-config, use-user-permissions, use-mobile)
+├── hooks/                       # Shared client hooks (use-public-config, use-user-permissions,
+│                                # use-user-features, use-visitor, use-appearance, use-confirm, use-mobile)
 ├── blocks/                      # Zero-config page sections: read i18n, wire data into components
-│                                # e.g. hero, features, pricing-section, header, footer
 ├── components/                  # Reusable UI: all content via props, no i18n reads
-│   │                            # e.g. site-header, site-footer, pricing, app-sidebar
+│   ├── tools/                   # Shared tool workspace (ToolFrame, ToolWorkspace, ParameterPanel,
+│   │                            # FileUploader, ResultPanel, ResultActions, states, tool-api.server.ts)
+│   ├── guest-challenge.tsx      # Optional Turnstile challenge widget for guest free trials
 │   ├── data-table.tsx           # Paginated table (TanStack Table, manual pagination, `loading` prop)
 │   ├── form-field.tsx           # TextField — TanStack Form field wired to a labeled Input
-│   ├── mdx-components.tsx        # MDX element styling (mdxComponents for MDXProvider)
+│   ├── mdx-components.tsx       # MDX element styling (mdxComponents for MDXProvider)
 │   └── ui/                      # shadcn/ui primitives (add via `npx shadcn add`)
-├── styles/globals.css           # Theme tokens (oklch CSS variables)
-└── lib/                         # Utilities (api-client, query-client, hash, resp, cookie, cache, rate-limit, time, env, cn)
+├── styles/globals.css           # Base theme tokens (oklch CSS variables)
+└── lib/                         # Pure utilities (api-client, query-client, resp, hash, rate-limit,
+                                 # cache, cookie, crypto, time, track, admin-operations, guest-policy, etc.)
 ```
 
 Key entry files:
 
 - `vite.config.ts` — plugins: mdx → tailwindcss → **paraglideVitePlugin** (outdir `./src/paraglide`, `strategy: ['url','cookie','baseLocale']`, `urlPatterns` for the `/zh` prefix) → tanstackStart → viteReact → nitro. Calls `loadEnvFiles()` so server-side `process.env` is populated from `.env.{NODE_ENV}`.
-- `src/server.ts` — Nitro fetch entry; wraps the request in `paraglideMiddleware` so `getLocale()` resolves server-side.
+- `src/server.ts` — Nitro fetch entry; enforces `sitePathAccess` and wraps the request in `paraglideMiddleware` so `getLocale()` resolves server-side.
 - `src/router.tsx` — exports `getRouter`; its `rewrite` runs Paraglide `deLocalizeUrl`/`localizeUrl` so routes stay locale-free while URLs gain the `/zh` prefix.
-- `src/routes/__root.tsx` — HTML shell (`QueryClientProvider` + `ReactQueryDevtools` in dev, fonts via `@fontsource` + a Google Fonts `<link>` for Noto Serif SC, `ThemeProvider`/`Toaster`/`GoogleOneTap`/`Analytics`, hreflang `<link>`s, `notFoundComponent`).
+- `src/routes/__root.tsx` — HTML shell (`QueryClientProvider` + `ReactQueryDevtools` in dev, fonts via `@fontsource`, `ThemeProvider`/`Toaster`/`GoogleOneTap`/`Analytics`, hreflang `<link>`s, `notFoundComponent`).
 - `src/routeTree.gen.ts` — generated; never edit by hand.
 
-## Inlined Modules (src/core/ and src/lib/)
+## Inlined Modules (`src/core/` and `src/lib/`)
 
 All functionality is self-contained — no external packages needed.
 
-| Location                  | Key Exports                                                                                   |
-| ------------------------- | --------------------------------------------------------------------------------------------- |
-| `@/core/payment`          | `PaymentManager`, `StripeProvider`, `PayPalProvider`, `CreemProvider`                         |
-| `@/core/email`            | `EmailManager`, `ResendProvider`                                                              |
-| `@/core/storage`          | `StorageManager`, `S3Provider`, `R2Provider`                                                  |
-| `@/core/ai`               | `AIManager`, `ReplicateProvider`, `GeminiProvider`, `FalProvider`, `KieProvider`              |
-| `@/core/auth/rbac`        | `matchPermission`, `matchAnyPermission`, `ROLES`                                              |
-| `@/core/db`               | `db()` singleton, `createDb` (multi-dialect)                                                  |
-| `@/lib/hash`              | `getUuid`, `getSnowId`, `getUniSeq`, `getNonceStr`, `md5`                                     |
-| `@/lib/resp`              | `respData`, `respOk`, `respErr`                                                               |
-| `@/lib/cookie`            | `getCookie`, `setCookie`, `getCookieFromCtx`                                                  |
-| `@/lib/rate-limit`        | `enforceMinIntervalRateLimit`                                                                 |
-| `@/lib/cache`             | `cacheGet`, `cacheSet`, `cacheRemove`                                                         |
-| `@/lib/time`              | `getTimestamp`, `getIsoTimestr`                                                               |
-| `@/lib/api-client`        | `apiGet`, `apiPost`, `apiPut`, `apiPatch`, `apiDelete`, `pageQuery`, `PageResult`, `ApiError` |
-| `@/lib/query-client`      | `getQueryClient`, `makeQueryClient`                                                           |
-| `@/paraglide/messages.js` | `m` — compiled message functions (`m['ns.key']()`)                                            |
-| `@/paraglide/runtime.js`  | `getLocale`, `setLocale`, `localizeHref`, `localizeUrl`, `locales`, `baseLocale`              |
-| `@/core/i18n/navigation`  | `Link`, `useRouter`, `usePathname` (locale-aware)                                             |
-| `@/core/i18n/dynamic`     | `tDynamic` (runtime-built message keys)                                                       |
+| Location                                           | Key Exports                                                                                                                                                                  |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@/core/db` & `@/core/db/atomic`                   | `db()`, `createDb`, `atomic`, `guard`, `AtomicGuardError`                                                                                                                    |
+| `@/core/auth` & `@/core/auth/rbac`                 | `getAuth`, `useSession`, `matchPermission`, `matchAnyPermission`, `ROLES`                                                                                                    |
+| `@/core/payment`                                   | `PaymentManager`, `StripeProvider`, `PayPalProvider`, `CreemProvider`, `WaffoProvider`, `AlipayProvider`, `WechatPayProvider`                                                |
+| `@/core/email`                                     | `EmailManager`, `ResendProvider`, `CloudflareEmailProvider`                                                                                                                  |
+| `@/core/storage`                                   | `StorageManager`, `S3Provider`, `R2Provider`                                                                                                                                 |
+| `@/core/ai`                                        | `AIManager`, `ReplicateProvider`, `GeminiProvider`, `FalProvider`, `KieProvider`, `APIMartProvider`                                                                          |
+| `@/core/moderation`                                | Moderation adapters & image/text review helpers                                                                                                                              |
+| `@/core/notify`                                    | `sendTelegram`, `sendFeishu`, `sendWecom`, `sendWebhook`, `sendToChannels`                                                                                                   |
+| `@/core/tasks`                                     | `beginTaskRequest`, `rejectTaskRequest`, `createTaskRun`, `findTaskRun`, `transitionTask`, `recordTaskEvent`, `reportTaskProgress`, `completeTask`, `failTask`, `cancelTask` |
+| `@/core/i18n/navigation` & `dynamic`               | `Link`, `useRouter`, `usePathname`, `tDynamic`                                                                                                                               |
+| `@/paraglide/messages.js` & `runtime.js`           | `m`, `getLocale`, `setLocale`, `localizeHref`, `localizeUrl`, `locales`, `baseLocale`                                                                                        |
+| `@/lib/api-client` & `query-client`                | `apiGet`, `apiPost`, `apiPut`, `apiPatch`, `apiDelete`, `apiGetAll`, `uploadImageFile`, `pageQuery`, `PageResult`, `ApiError`, `getQueryClient`                              |
+| `@/lib/resp`                                       | `respData`, `respOk`, `respErr`, `respPage`, `respJson`                                                                                                                      |
+| `@/lib/hash`                                       | `getUuid`, `getSnowId`, `getUniSeq`, `getNonceStr`, `md5`                                                                                                                    |
+| `@/lib/rate-limit`                                 | `enforceMinIntervalRateLimit`                                                                                                                                                |
+| `@/lib/cache`, `cookie`, `crypto`, `time`, `track` | `cacheGet`/`Set`/`Remove`, `getCookie`/`setCookie`, `track`, timestamp helpers                                                                                               |
+| `@/components/tools/tool-api.server`               | `toolRateLimit`, `readToolJson`, `toolError`                                                                                                                                 |

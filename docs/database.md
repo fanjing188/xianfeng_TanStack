@@ -32,13 +32,13 @@ Three dialect templates are committed to git:
 
 Each template exports **strong types** for all tables (`User`, `NewUser`, `Order`, `NewOrder`, etc.) via `$inferSelect` / `$inferInsert`. Use these in service functions instead of `any`.
 
-**Auth:** user, session, account, verification
-**Business:** order, subscription, credit, apikey
-**RBAC:** role, permission, rolePermission, userRole
-**Content:** post, taxonomy, config
-**AI:** aiTask, chat, chatMessage
-**Shared tasks:** taskRun, taskEvent, taskRequest
-**Support:** ticket, ticketMessage
+**Auth:** `user`, `session`, `account`, `verification`
+**Business:** `order`, `subscription`, `credit`, `apikey`, `inviteCode`, `userInvite`
+**RBAC & Admin:** `role`, `permission`, `rolePermission`, `userRole`, `adminExecution`
+**Content & Events:** `post`, `guestPost`, `taxonomy`, `config`, `userEvent`
+**AI & Shared tasks:** `aiTask`, `chat`, `chatMessage`, `taskRun`, `taskEvent`, `taskRequest`
+**Guest & Promotions:** `guestSession`, `guestIdentity`, `guestVerification`, `promotionCampaign`, `promotionUsage`, `promotionReservation`, `promotionBudget`, `riskEvent`, `riskRule`
+**Support:** `ticket`, `ticketMessage`
 
 ### Database queries
 

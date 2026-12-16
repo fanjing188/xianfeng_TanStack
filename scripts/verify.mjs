@@ -28,6 +28,7 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
 try {
   if (mode === 'product') {
     await run('check:guides');
+    await run('check:arch');
     await run('design:check');
     await run('test:product');
   }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // generate-image — Pollinations.ai backend (free, no API key).
 // Reads JSON args from stdin, writes a PNG into public/imgs/generated/,
-// prints JSON with both the on-disk path and the Next.js public URL.
+// prints JSON with both the on-disk path and the public URL.
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";

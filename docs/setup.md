@@ -20,7 +20,8 @@
 - `pnpm db:generate` — Generate SQL migration files (production — safe, reviewable)
 - `pnpm db:migrate` — Run pending migrations
 - `pnpm db:studio` — Drizzle Studio GUI
-- `pnpm check:tasks` / `pnpm test:tasks` — check task integration and run task lifecycle tests
+- `pnpm check:tasks` / `pnpm test:tasks` — check task integration and run task & guest-access tests
+- 更多验证与门禁命令见[最短验证路径](README.md#最短验证路径)（`pnpm verify:fast`、`pnpm verify:product`、`pnpm check:guides`、`pnpm check:contracts`、`pnpm design:check`）。
 
 ### 手动初始化全新本地 SaaS 演示
 
@@ -65,8 +66,8 @@ CONFIG_ENCRYPTION_KEY=
 ```
 
 **For database-backed sites, configure supported providers in the admin panel.** Payments (Stripe/
-Creem/PayPal/Alipay/WeChat), OAuth (Google/GitHub/One-Tap), email (Resend),
-storage (R2), AI (Replicate/Gemini/Fal), and analytics are configured at
+Creem/PayPal/Waffo/Alipay/WeChat), OAuth (Google/GitHub/One-Tap), email (Resend/Cloudflare Email),
+storage (R2/S3), AI (Replicate/Gemini/Fal/Kie/APIMart), content moderation, bot notifications, and analytics are configured at
 `/admin/settings` and stored in the `config` table (encrypted when
 `CONFIG_ENCRYPTION_KEY` is set). Resolution is `{ ...envConfigs, ...dbConfigs }`
 — same-named env vars still work as fallbacks, but database values win.
