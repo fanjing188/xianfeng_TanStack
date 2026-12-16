@@ -14,6 +14,7 @@ import {
 } from 'drizzle-orm';
 
 import { db } from '@/core/db';
+import { envConfigs } from '@/config';
 import { order, subscription, ticket, user } from '@/config/db/schema';
 
 /**
@@ -31,7 +32,23 @@ export const FUNNEL_RANGES = {
 } as const;
 export type FunnelRange = keyof typeof FUNNEL_RANGES;
 
+// Registration stores a sanitized HTTP(S) origin plus an optional path.
+// Group before applying result limits, and use the same key for drill-down.
+function signupSource() {
+  const ref = user.referrer;
+  const rest = sql`case when ${ref} like 'https://%' then substr(${ref}, 9)
+    when ${ref} like 'http://%' then substr(${ref}, 8) else '' end`;
+  const host =
+    envConfigs.database_provider === 'postgresql'
+      ? sql`split_part(${rest}, '/', 1)`
+      : envConfigs.database_provider === 'mysql'
+        ? sql`substring_index(${rest}, '/', 1)`
+        : sql`substr(${rest}, 1, instr(${rest} || '/', '/') - 1)`;
+  return sql<string>`coalesce(nullif(trim(${user.utmSource}), ''), lower(${host}))`;
+}
+
 const DIMENSIONS = {
+  source: signupSource(),
   utm_source: user.utmSource,
   utm_medium: user.utmMedium,
   utm_campaign: user.utmCampaign,
@@ -107,7 +124,8 @@ export async function getFunnelReport({
   for (const dim of FUNNEL_DIMENSIONS) {
     const value = filters[dim];
     // '' is a real value (direct / untagged), so only undefined means "any".
-    if (value !== undefined) conditions.push(eq(DIMENSIONS[dim], value));
+    if (value !== undefined)
+      conditions.push(sql`${DIMENSIONS[dim]} = ${value}`);
   }
   const where = and(...conditions);
   const groupCol = DIMENSIONS[groupBy];

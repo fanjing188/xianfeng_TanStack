@@ -1061,3 +1061,58 @@ for (const mode of MODES) {
     assert.equal(row.usedCount, 2);
   });
 }
+
+test('signup source falls back to the referrer host, preserving raw filters and distinct conversions', async () => {
+  const { getFunnelReport } = await import('../src/modules/analytics/service');
+  const add = async (
+    key: string,
+    referrer = '',
+    utmSource = '',
+    type = 'user'
+  ) => {
+    await db()
+      .insert(schema.user)
+      .values({
+        id: key,
+        name: key,
+        email: key + '@example.test',
+        country: 'ZZ',
+        referrer,
+        utmSource,
+        type,
+      });
+  };
+  await add('first-visit', 'https://www.google.com/search');
+  await add('second-visit', 'http://www.google.com');
+  await add('tagged', 'https://www.google.com', 'newsletter');
+  await add('unknown');
+  await add('robot', 'https://bot.test', '', 'api');
+  await createdOrder('first-visit');
+  const order = await createdOrder('first-visit');
+  await db()
+    .update(schema.order)
+    .set({ status: 'paid' })
+    .where(eq(schema.order.id, order.id));
+  const report = (filters: Record<string, string> = {}) =>
+    getFunnelReport({
+      range: '7d',
+      groupBy: 'source',
+      filters: { country: 'ZZ', ...filters },
+    });
+  const result = await report();
+  assert.deepEqual(result.totals, { signups: 4, checkouts: 1, paid: 1 });
+  assert.deepEqual(result.rows[0], {
+    value: 'www.google.com',
+    signups: 2,
+    checkouts: 1,
+    paid: 1,
+  });
+  assert.ok(result.options.source.includes('newsletter'));
+  assert.equal((await report({ source: 'newsletter' })).totals.signups, 1);
+  assert.equal((await report({ source: '' })).totals.signups, 1);
+  assert.equal(
+    (await report({ source: 'www.google.com', utm_source: '' })).totals.signups,
+    2
+  );
+  assert.equal((await report({ utm_source: '' })).totals.signups, 3);
+});

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { CreditCard, RefreshCw, ShoppingCart, UserPlus, X } from 'lucide-react';
 
 import { apiGet } from '@/lib/api-client';
@@ -27,6 +27,7 @@ const RANGES = ['24h', '7d', '30d'] as const;
 type Range = (typeof RANGES)[number];
 
 const DIMENSIONS = [
+  'source',
   'utm_source',
   'utm_medium',
   'utm_campaign',
@@ -53,6 +54,8 @@ interface FunnelReport {
 // Select values can't be '' — sentinels for "no filter" and "untagged".
 const ANY = '__any__';
 const NONE = '__none__';
+// Campaign labels may themselves be '__any__' or '__none__'.
+const optionValue = (value: string) => (value ? 'value:' + value : NONE);
 
 function rate(part: number, whole: number) {
   if (!whole) return '—';
@@ -62,7 +65,7 @@ function rate(part: number, whole: number) {
 /** Signup → checkout → paid funnel section for the admin overview. */
 export function ConversionFunnel() {
   const [range, setRange] = useState<Range>('7d');
-  const [groupBy, setGroupBy] = useState<Dimension>('utm_source');
+  const [groupBy, setGroupBy] = useState<Dimension>('source');
   const [filters, setFilters] = useState<Partial<Record<Dimension, string>>>(
     {}
   );
@@ -76,15 +79,44 @@ export function ConversionFunnel() {
       }
       return apiGet<FunnelReport>(`/api/admin/analytics/funnel?${params}`);
     },
-    placeholderData: keepPreviousData,
+    retry: 1,
   });
 
   const report = query.data;
-  const totals = report?.totals ?? { signups: 0, checkouts: 0, paid: 0 };
+  if (!report || query.isError) {
+    return (
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">
+          {m['admin.analytics.title']()}
+        </h2>
+        {query.isError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2">
+            <span>{m['admin.analytics.failed']()}</span>
+            <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+              {m['common.error.retry']()}
+            </Button>
+            {Object.keys(filters).length > 0 && (
+              <Button variant="ghost" size="sm" onClick={() => setFilters({})}>
+                {m['admin.analytics.clear_filters']()}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <p role="status">{m['admin.loading']()}</p>
+        )}
+      </section>
+    );
+  }
+  const totals = report.totals;
   const hasFilters = Object.keys(filters).length > 0;
-  const untagged = m['admin.analytics.untagged']();
+  function emptyLabel(dim: Dimension) {
+    return dim === 'source'
+      ? m['admin.analytics.unknown_source']()
+      : m['admin.analytics.untagged']();
+  }
 
   function dimLabel(dim: Dimension) {
+    if (dim === 'source') return m['admin.analytics.source']();
     return dim === 'referrer'
       ? m['admin.analytics.dim_referrer']()
       : dim === 'country'
@@ -175,7 +207,7 @@ export function ConversionFunnel() {
 
       <div className="flex flex-wrap items-center gap-2">
         {DIMENSIONS.map((dim) => {
-          const options = report?.options[dim] ?? [];
+          const options = report.options[dim];
           const current = filters[dim];
           // Keep the active value selectable even if it fell out of the top list.
           const values =
@@ -188,19 +220,23 @@ export function ConversionFunnel() {
               label: `${dimLabel(dim)}: ${m['admin.analytics.any']()}`,
             },
             ...values.map((v) => ({
-              value: v || NONE,
-              label: `${dimLabel(dim)}: ${v || untagged}`,
+              value: optionValue(v),
+              label: `${dimLabel(dim)}: ${v || emptyLabel(dim)}`,
             })),
           ];
           return (
             <Select
               key={dim}
               items={items}
-              value={current === undefined ? ANY : current || NONE}
+              value={current === undefined ? ANY : optionValue(current)}
               onValueChange={(v) =>
                 setFilter(
                   dim,
-                  !v || v === ANY ? undefined : v === NONE ? '' : String(v)
+                  !v || v === ANY
+                    ? undefined
+                    : v === NONE
+                      ? ''
+                      : String(v).slice('value:'.length)
                 )
               }
             >
@@ -306,7 +342,7 @@ export function ConversionFunnel() {
                   query.isFetching && 'opacity-60 transition-opacity'
                 )}
               >
-                {(report?.rows ?? []).map((row) => (
+                {report.rows.map((row) => (
                   <TableRow key={row.value}>
                     <TableCell className="max-w-80">
                       <button
@@ -316,7 +352,7 @@ export function ConversionFunnel() {
                       >
                         {row.value || (
                           <span className="text-muted-foreground">
-                            {untagged}
+                            {emptyLabel(groupBy)}
                           </span>
                         )}
                       </button>
@@ -338,13 +374,17 @@ export function ConversionFunnel() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {report && report.rows.length === 0 && (
+                {report.rows.length === 0 && (
                   <TableRow>
                     <TableCell
                       colSpan={6}
                       className="text-muted-foreground h-24 text-center"
                     >
-                      <p>{m['admin.analytics.empty']()}</p>
+                      <p>
+                        {hasFilters
+                          ? m['admin.analytics.no_matches']()
+                          : m['admin.analytics.empty']()}
+                      </p>
                       <p className="mt-1 text-xs">
                         {m['admin.analytics.empty_hint']()}
                       </p>

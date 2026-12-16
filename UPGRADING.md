@@ -46,6 +46,12 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-16 · 注册转化漏斗的综合来源
+
+- 后台默认按综合来源分组。优先用注册时保存的 `utm_source`，其次取来源网址的主机名，均缺失时显示来源未知。历史注册立即按相同规则统计，无需回填、迁移、增加权限或配置。
+- `analytics_funnel` 新增 `groupBy=source` 与 `source` 筛选，空字符串匹配未知来源。省略分组时 API 保持 `utm_source`。同步更新管理接口定义、统计服务、后台组件及中英文消息。
+- 仅在后台和 API 以外的 HTML 页面 GET 请求记录首次来源，避免后台筛选值进入归因 Cookie。
+
 ## 2026-12-16 · 访客身份、免登录支付及活动预算
 
 - 默认关闭。按[访客指南](docs/guest-access.md)核对旧站入口与数据保留。使用者只有明确选择后才将已验证的访客权益用于同邮箱的正式账号会话。

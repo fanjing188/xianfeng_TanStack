@@ -161,6 +161,15 @@ async function handleRequest(req: Request): Promise<Response> {
   }
   if (!capabilities.database || !capabilities.auth) return response;
 
+  // Filters in the panel and admin API can contain real UTM field names.
+  if (
+    isPanel ||
+    hasPathPrefix(url.pathname, '/api') ||
+    req.method !== 'GET' ||
+    !(req.headers.get('accept') || '').includes('text/html')
+  )
+    return response;
+
   // First-touch attribution: remember UTM params for 30 days so sign-up can
   // stamp them onto the user row. Never overwrite an existing cookie.
   const params = url.searchParams;
@@ -179,12 +188,7 @@ async function handleRequest(req: Request): Promise<Response> {
   // First-touch referrer: only page navigations arriving from another site.
   // Browsers usually trim cross-site referrers to the origin, which is fine.
   const referer = req.headers.get('referer');
-  if (
-    referer &&
-    req.method === 'GET' &&
-    (req.headers.get('accept') || '').includes('text/html') &&
-    !getCookieFromHeader(cookieHeader, REFERRER_COOKIE)
-  ) {
+  if (referer && !getCookieFromHeader(cookieHeader, REFERRER_COOKIE)) {
     const sanitized = sanitizeReferrer(referer, [
       new URL(req.url).host,
       appHost(),
