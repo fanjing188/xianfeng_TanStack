@@ -149,6 +149,7 @@ function classifyPath(
 
   const rules: [boolean, string[]][] = [
     [enabled.ai && credits, ['/tools/ai']],
+    [enabled.ai && auth, ['/settings/tasks']],
     [auth, ['/settings', ...authPages]],
     [billing, ['/pricing', '/settings/billing', '/settings/payments']],
     [credits, ['/settings/credits']],

@@ -1,7 +1,9 @@
 import { createFileRoute, Outlet } from '@tanstack/react-router';
+import { capabilities } from '@/product/capabilities';
 import {
   Coins,
   CreditCard,
+  History,
   Home,
   Key,
   LayoutDashboard,
@@ -37,7 +39,9 @@ function SettingsLayout() {
   const g = guest.data;
   if (
     !session.data?.user &&
-    /^\/settings\/(guest|guest-posts|payments|billing|credits)(\/|$)/.test(path)
+    /^\/settings\/(guest|guest-posts|payments|billing|credits|tasks)(\/|$)/.test(
+      path
+    )
   ) {
     if (session.isPending || guest.isPending) return null;
     if (
@@ -52,6 +56,9 @@ function SettingsLayout() {
           <nav className="flex flex-wrap gap-4 border-b pb-4 text-sm">
             <Link href="/">{envConfigs.app_name}</Link>
             <Link href="/settings/guest">{m['guest.title']()}</Link>
+            {g.active && capabilities.ai && (
+              <Link href="/settings/tasks">{m['jobs.history']()}</Link>
+            )}
             {g.active && (
               <>
                 {navItemsForGuest()
@@ -110,6 +117,13 @@ function AccountLayout({ showGuestCenter }: { showGuestCenter: boolean }) {
       href: '/settings',
       label: m['settings.nav.overview'](),
       icon: LayoutDashboard,
+    },
+    {
+      href: '/settings/tasks',
+      label: m['jobs.history'](),
+      icon: History,
+      group: accountGroup,
+      show: capabilities.ai,
     },
     {
       href: '/settings/profile',

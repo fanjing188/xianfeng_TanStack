@@ -7,6 +7,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  like,
   ne,
   or,
 } from 'drizzle-orm';
@@ -131,6 +132,7 @@ export async function createTask(params: {
       taskData.taskInfo = JSON.stringify({
         creditId: plan?.consumedCredit.id,
         guestReservation: params.reservationId ? true : undefined,
+        taskNotice: moderated ? 1 : undefined,
         pollingKey: moderated ? params.pollingKey : undefined,
         moderation: moderated
           ? {
@@ -468,6 +470,86 @@ export async function processingModeratedReceipts(
 /**
  * Get tasks for a user.
  */
+export async function ownerTaskRows(
+  userId: string,
+  filter: 'inbox' | 'active' | 'completed' | 'all',
+  page = 1,
+  id?: string
+): Promise<
+  Array<
+    Pick<AITask, 'id' | 'status' | 'mediaType' | 'createdAt'> &
+      Pick<
+        typeof taskRun.$inferSelect,
+        'stage' | 'anomaly' | 'progress' | 'finishedAt' | 'typeKey'
+      >
+  >
+> {
+  const active = inArray(aiTask.status, ['processing', 'pending']);
+  const query = db()
+    .select({
+      id: aiTask.id,
+      status: aiTask.status,
+      mediaType: aiTask.mediaType,
+      createdAt: aiTask.createdAt,
+      stage: taskRun.stage,
+      anomaly: taskRun.anomaly,
+      progress: taskRun.progress,
+      finishedAt: taskRun.finishedAt,
+      typeKey: taskRun.typeKey,
+    })
+    .from(aiTask)
+    .innerJoin(
+      taskRun,
+      and(eq(taskRun.id, aiTask.id), eq(taskRun.userId, aiTask.userId))
+    )
+    .where(
+      and(
+        eq(aiTask.userId, userId),
+        eq(aiTask.scene, MODERATED_AI_TASK_SCENE),
+        isNull(aiTask.deletedAt),
+        isNull(taskRun.deletedAt),
+        id ? eq(aiTask.id, id) : undefined,
+        filter === 'inbox'
+          ? or(active, like(aiTask.taskInfo, '%"taskNotice":1,%'))
+          : filter === 'active'
+            ? active
+            : filter === 'completed'
+              ? eq(aiTask.status, 'success')
+              : undefined
+      )
+    )
+    .orderBy(desc(aiTask.createdAt), desc(aiTask.id));
+  return filter === 'inbox' ? query : query.limit(21).offset((page - 1) * 20);
+}
+
+export async function readTaskNotice(userId: string, id: string) {
+  const task = await findTask(id, userId);
+  if (!task || task.scene !== MODERATED_AI_TASK_SCENE) return false;
+  if (
+    !task.taskInfo ||
+    !['success', 'failed', 'canceled'].includes(task.status)
+  )
+    return true;
+  const info = JSON.parse(task.taskInfo);
+  if (info.taskNotice === 1)
+    await db()
+      .update(aiTask)
+      .set({
+        taskInfo: JSON.stringify({ ...info, taskNotice: 0 }),
+        updatedAt: task.updatedAt,
+      })
+      .where(
+        and(
+          eq(aiTask.id, id),
+          eq(aiTask.userId, userId),
+          eq(aiTask.taskInfo, task.taskInfo),
+          eq(aiTask.status, task.status),
+          isNull(aiTask.deletedAt)
+        )
+      );
+  return true;
+}
+
 export async function getTasks(params: {
   userId: string;
   mediaType?: string;

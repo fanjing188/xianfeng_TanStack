@@ -46,6 +46,7 @@ import { Plausible } from '@/components/analytics/plausible';
 import { CustomerService } from '@/components/customer-service';
 import { GoogleOneTap } from '@/components/google-one-tap';
 import { SandboxPreviewBridge } from '@/components/sandbox-preview-bridge';
+import { TaskNotifications } from '@/components/task-notifications';
 import { Toaster } from '@/components/ui/sonner';
 
 import '@fontsource-variable/inter';
@@ -195,6 +196,7 @@ function RootComponent() {
         disableTransitionOnChange
       >
         <Outlet />
+        {!isPrivatePage && capabilities.ai && <TaskNotifications />}
         {!isPrivatePage && <SandboxPreviewBridge />}
         {/* Appearance on: toasts follow the theme (globals.css). */}
         <Toaster

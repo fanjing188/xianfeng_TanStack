@@ -4,10 +4,12 @@ import {
   toTaskView,
   type ModeratedResultStorage,
 } from '@/server/ai-tasks/moderation';
+import { createModeratedTaskPoller } from '@/server/ai-tasks/polling';
 import { Denied, quote } from '@/server/guest/activity';
 import { businessSession } from '@/server/guest/identity';
 import { z } from 'zod';
 
+import { isCloudflareWorker } from '@/core/db/runtime';
 import { findTask } from '@/modules/ai-tasks/service';
 import { beginTaskRequest, rejectTaskRequest } from '@/modules/tasks/service';
 import { respData } from '@/lib/resp';
@@ -53,6 +55,48 @@ const storage: ModeratedResultStorage = {
   },
 };
 
+// The fixture is deterministic: replaying a receipt never submits a second job.
+const mockDependencies = {
+  storage,
+  moderation: {
+    async review(content: import('@/core/moderation').ModerationContent) {
+      return [...content.texts, ...content.images].map(() => 'allow' as const);
+    },
+  },
+};
+function fixture(failed: boolean) {
+  return failed
+    ? { status: 'failed' as const }
+    : {
+        status: 'success' as const,
+        content: {
+          texts: [],
+          images: [{ mimeType: 'image/png' as const, bytes: mockImage }],
+        },
+      };
+}
+const poller = isCloudflareWorker
+  ? undefined
+  : createModeratedTaskPoller({
+      ...mockDependencies,
+      key: 'image_demo',
+      provider,
+      async query({ providerTaskId }) {
+        return {
+          providerTaskId,
+          generation: fixture(providerTaskId.startsWith('failure-')),
+        };
+      },
+    });
+let resumed = false;
+function resumeFixture() {
+  if (!poller || resumed) return;
+  resumed = true;
+  void poller.resume().catch(() => {
+    resumed = false;
+  });
+}
+
 async function POST({ request }: { request: Request }) {
   const limited = toolRateLimit(request, 300);
   if (limited) return limited;
@@ -72,49 +116,37 @@ async function POST({ request }: { request: Request }) {
       return toolError('invalid_input', 400);
     }
 
+    resumeFixture();
     const { prompt, outcome } = parsed.data;
-    const result = await submitModeratedTask(
-      {
-        storage,
-        // The bundled provider and its moderation are simulations. No network calls.
-        moderation: {
-          async review(content) {
-            return [...content.texts, ...content.images].map(
-              () => 'allow' as const
-            );
-          },
-        },
-      },
-      {
-        guest:
-          'guest' in session
-            ? {
-                visitor: session.guest,
-                request,
-                paid: parsed.data.paid,
-                token: parsed.data.token,
-                offer,
-              }
-            : undefined,
-        mediaType: 'image',
-        userId,
-        provider,
-        model,
-        prompt,
-        costCredits,
-        generate: async () =>
-          outcome === 'failure'
-            ? { status: 'failed' }
-            : {
-                status: 'success',
-                content: {
-                  texts: [],
-                  images: [{ mimeType: 'image/png', bytes: mockImage }],
-                },
-              },
-      }
-    );
+    const result = await submitModeratedTask(poller?.deps ?? mockDependencies, {
+      guest:
+        'guest' in session
+          ? {
+              visitor: session.guest,
+              request,
+              paid: parsed.data.paid,
+              token: parsed.data.token,
+              offer,
+            }
+          : undefined,
+      mediaType: 'image',
+      userId,
+      provider,
+      model,
+      prompt,
+      costCredits,
+      generate: async ({ taskId }) =>
+        poller
+          ? { status: 'processing', providerTaskId: outcome + '-' + taskId }
+          : fixture(outcome === 'failure'),
+    });
     if (result.code !== 'accepted') return toolError(result.code, 422);
+    if (poller) {
+      // Shorter wait for the local demo. Both paths use the same receipt and settlement.
+      setTimeout(() => {
+        void poller.refresh(userId, result.taskId).catch(() => {});
+      }, 1500).unref?.();
+    }
     return respData({ taskId: result.taskId }, { ...noStore, status: 202 });
   } catch (error) {
     if (error instanceof Denied) return toolError(error.message, 403);
@@ -156,6 +188,7 @@ async function GET({ request }: { request: Request }) {
     const id = z.uuid().safeParse(searchParams.get('id'));
     if (!id.success) return toolError('task_not_found', 404);
 
+    resumeFixture();
     const task = await findTask(id.data, userId);
     if (!task || task.provider !== provider || task.model !== model) {
       return toolError('task_not_found', 404);

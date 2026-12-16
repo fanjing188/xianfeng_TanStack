@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useForm } from '@tanstack/react-form';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { toolHead } from '@/product/head';
 import type { ModeratedTaskView } from '@/server/ai-tasks/moderation';
@@ -10,6 +10,7 @@ import { useSession } from '@/core/auth/client';
 import { Link, useCurrentLocale } from '@/core/i18n/navigation';
 import { ApiError, apiGet, apiPost } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
+import { announceTasks } from '@/hooks/use-owner-task';
 import { ensureVisitor, useVisitor } from '@/hooks/use-visitor';
 import { GuestChallenge } from '@/components/guest-challenge';
 import {
@@ -47,6 +48,7 @@ const notices: Record<string, [string, string]> = {
 };
 
 export function ToolPage() {
+  const client = useQueryClient();
   const zh = useCurrentLocale() === 'zh';
   const { data: session, isPending: sessionLoading } = useSession();
   const guest = useVisitor();
@@ -103,6 +105,11 @@ export function ToolPage() {
       ),
     refetchOnWindowFocus: false,
     retry: false,
+    refetchInterval: (q) =>
+      q.state.data?.status === 'processing' ||
+      q.state.data?.status === 'pending'
+        ? 2000
+        : false,
     staleTime: Infinity,
     gcTime: 0,
   });
@@ -115,12 +122,16 @@ export function ToolPage() {
       if (!userId) return;
       setTask(undefined);
       submit.mutate(value.prompt, {
-        onSuccess: (data) =>
-          setTask({ ...data, ownerId: userId, free: !!free }),
+        onSuccess: (data) => {
+          announceTasks(client);
+          setTask({ ...data, ownerId: userId, free: !!free });
+        },
       });
     },
   });
-  const busy = submit.isPending || result.isFetching;
+  const active =
+    result.data?.status === 'processing' || result.data?.status === 'pending';
+  const busy = submit.isPending || result.isFetching || active;
   const image = result.data?.result?.images[0];
   const failure = result.data?.status === 'failed';
   const error = submit.error ?? result.error;
@@ -170,6 +181,18 @@ export function ToolPage() {
                 <ProcessingState
                   title={zh ? '正在处理任务…' : 'Processing the task…'}
                 />
+              )}
+              {active && (
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={() => {
+                    setTask(undefined);
+                    announceTasks(client);
+                  }}
+                >
+                  {m['jobs.background']()}
+                </Button>
               )}
               {!busy && !error && !failure && !image && (
                 <EmptyState

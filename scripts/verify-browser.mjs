@@ -585,6 +585,48 @@ async function verifyAi(page, context, origin, dbPath) {
     await page.getByTestId('tool-submit').click();
     await expect(page.getByTestId('tool-error')).toContainText(/returned|返还/);
     assert.equal(await balance(), initial - 1);
+    // The accepted task must survive closing the originating page. Check the
+    // fixture database directly so no status request can advance the task.
+    await delay(1100);
+    const background = await context.newPage();
+    await background.goto(origin + '/tools/ai', { waitUntil: 'networkidle' });
+    await background.getByTestId('tool-input').fill('Background fixture');
+    await background.getByTestId('tool-submit').click();
+    await background
+      .getByText('Run in background & start another', { exact: true })
+      .click();
+    await expect(background.getByTestId('tool-input')).toHaveValue(
+      'Background fixture'
+    );
+    await expect(background.getByTestId('tool-submit')).toBeEnabled();
+    await background.close();
+    await expect
+      .poll(
+        async () =>
+          Number(
+            (
+              await db.execute({
+                sql: "select count(*) as n from ai_task where user_id=? and status='success'",
+                args: [user.id],
+              })
+            ).rows[0].n
+          ),
+        { timeout: 12000 }
+      )
+      .toBe(2);
+    assert.equal(await balance(), initial - 2);
+    const history = await context.newPage();
+    await history.goto(origin + '/settings/tasks');
+    await history.getByTestId('task-inbox').waitFor({ timeout: 6000 });
+    await history
+      .getByRole('button', { name: 'Completed', exact: true })
+      .click();
+    const rows = history.getByTestId('owner-task-row');
+    await expect(rows).toHaveCount(2);
+    await rows.first().click();
+    await expect(history.locator('[role=dialog] img')).toBeVisible();
+    await expect(history.locator('[role=dialog] a[download]')).toBeVisible();
+    await history.close();
     return { user, storageState: await context.storageState() };
   } finally {
     db.close();

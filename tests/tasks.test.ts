@@ -361,6 +361,15 @@ test('background checks survive disconnect, retry a failed read, and share owner
     },
   });
   assert.equal(result.code, 'accepted');
+  const inbox = await ai.ownerTaskRows(userId, 'inbox');
+  assert.ok(
+    inbox.some((row) => row.id === result.taskId && row.status === 'processing')
+  );
+  assert.ok(!('prompt' in inbox[0]) && !('taskInfo' in inbox[0]));
+  assert.equal(
+    (await ai.ownerTaskRows('someone-else', 'all', 1, result.taskId)).length,
+    0
+  );
   await poller.refresh('someone-else', result.taskId);
   assert.equal(reads, 0);
   t.mock.timers.tick(8000);
@@ -379,6 +388,25 @@ test('background checks survive disconnect, retry a failed read, and share owner
   assert.equal((await tasks.findTaskRun(result.taskId))?.status, 'success');
   t.mock.timers.tick(300000);
   await poller.refresh(userId, result.taskId);
+  assert.ok(
+    (await ai.ownerTaskRows(userId, 'inbox')).some(
+      (row) => row.id === result.taskId && row.status === 'success'
+    )
+  );
+  assert.equal(await ai.readTaskNotice('someone-else', result.taskId), false);
+  await Promise.all([
+    ai.readTaskNotice(userId, result.taskId),
+    ai.readTaskNotice(userId, result.taskId),
+  ]);
+  assert.ok(
+    !(await ai.ownerTaskRows(userId, 'inbox')).some(
+      (row) => row.id === result.taskId
+    )
+  );
+  assert.equal(
+    (await ai.ownerTaskRows(userId, 'completed', 1, result.taskId)).length,
+    1
+  );
   assert.equal(submissions, 1);
   assert.equal(reads, 2);
   assert.equal(await getBalance(userId), start + 1);
