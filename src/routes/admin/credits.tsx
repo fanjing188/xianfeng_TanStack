@@ -134,13 +134,11 @@ function CreditsPage() {
       cell: (c) => (
         <UserCell
           userId={c.userId}
-          name={
-            c.userType === 'guest'
-              ? m['admin.credits.identity_guest']()
-              : c.userName
-          }
-          email={c.guestEmail || c.userEmail}
+          name={c.userName}
+          email={c.userEmail}
           image={c.userImage}
+          userType={c.userType}
+          guestEmail={c.guestEmail}
         />
       ),
     },

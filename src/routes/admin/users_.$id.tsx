@@ -8,6 +8,7 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { adminErrorMessage } from '@/lib/admin-error-message';
 import { adminPaymentProvider, adminStatusLabel } from '@/lib/admin-labels';
 import { apiGet, type PageResult } from '@/lib/api-client';
+import { creditSceneLabel, type CreditFeature } from '@/lib/credit-labels';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
@@ -32,6 +33,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { GuestBadge, guestDisplayEmail } from '@/components/user-cell';
 
+import { AdminCreditFeature } from './-credit-feature';
 import { UserRoleBadges } from './-user-role-badges';
 import { UserSignupSource } from './-user-signup-source';
 import { UserTimeline } from './-user-timeline';
@@ -87,6 +89,7 @@ interface Credit {
   transactionNo: string;
   transactionType: string;
   transactionScene: string | null;
+  feature?: CreditFeature | null;
   credits: number;
   remainingCredits: number;
   description: string | null;
@@ -636,10 +639,11 @@ function UserCredits({ userId }: { userId: string }) {
     },
     {
       header: m['admin.credits.scene'](),
-      cell: (c) =>
-        c.transactionScene
-          ? adminStatusLabel('admin.credits.scene_', c.transactionScene)
-          : '—',
+      cell: (c) => creditSceneLabel(c.transactionScene),
+    },
+    {
+      header: m['admin.credits.feature'](),
+      cell: (c) => <AdminCreditFeature feature={c.feature} />,
     },
     {
       header: m['admin.credits.description'](),
