@@ -46,10 +46,12 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
-## 2026-12-17 · 积分记录筛选与关联功能
+## 2026-12-17 · 后台来源角色、匿名访客标识、积分功能关联与访客工作区升级
 
-- 后台积分列表新增场景、身份和状态筛选，并显示关联任务或订单。用户积分历史按站点语言显示日期、类型、场景和功能。现有积分账本写入与对账契约沿用，无数据库迁移或新增权限。
-- 一起同步新增的 `src/server/credits/enrich.ts`、`src/lib/credit-labels.ts`、`src/routes/admin/-credit-feature.tsx`，以及 `src/server/admin/handlers/credits.ts`、`src/lib/admin-operations.ts`、`src/routes/admin/credits.tsx`、`src/routes/api/user/credits.ts`、`src/routes/settings/credits.tsx` 和 `messages/{en,zh}.json`。已注册工具可用站点自己的 `admin.aiTools.tool.<key>` 词条命名，缺少词条时显示工具 ID。
+- 零数据库迁移、零新增权限，现有积分账本写入、对账与访客风控契约保持不变。
+- **用户来源角色与全后台匿名访客打标**：一起同步 `src/components/user-cell.tsx`、`src/routes/admin/-user-{role-badges,signup-source,type-filter}.tsx`、`src/modules/{analytics,rbac,tickets}/service.ts`、`src/server/admin/handlers/{users-index,users-id,users-sources,orders,subscriptions,tickets,ai-tasks}.ts` 及对应 `src/routes/admin/*` 页面，统一用 `userType` 与 `guestEmail` 展示「匿名访客」标识并隐藏 `@guest.invalid` 占位邮箱。
+- **积分记录筛选与关联功能**：一起同步新增的 `src/server/credits/enrich.ts`、`src/lib/credit-labels.ts`、`src/routes/admin/-credit-feature.tsx`，以及 `src/server/admin/handlers/credits.ts`、`src/lib/admin-operations.ts`、`src/routes/admin/credits.tsx`、`src/routes/admin/users_.$id.tsx`、`src/routes/api/user/credits.ts`、`src/routes/settings/credits.tsx`。已注册工具可用站点自己的 `admin.aiTools.tool.<key>` 词条命名，缺少词条时显示工具 ID。
+- **访客后台与前台访客工作区**：一起同步 `src/server/admin/handlers/guest.ts`、`src/routes/admin/guest.tsx` 与 `-guest-{campaigns,forms,shared,tables}.tsx`，以及 `src/routes/settings/{route,guest}.tsx` 和 `messages/{en,zh}.json`。子站如有自定义公开页头/页脚，合并 `src/routes/settings/route.tsx` 时保留站点自身的页头/页脚组件。
 
 ## 2026-12-16 · 认证依赖与首页响应
 
