@@ -12,7 +12,7 @@
   - 隔离工作树内完成 `DATABASE_PROVIDER=sqlite pnpm build`、`npx tsc --noEmit` 与 `npx tsc -p tests/tsconfig.pg.json --noEmit`（主工作区未跟踪旧版 `src/config/db/schema.ts` 保留未改）。
   - 隔离生产构建 + SQLite 实机 Playwright 验收 1440px 与 390px 共 16 个路由/尺寸组合（`/settings/guest` 原生页头页脚、`/admin/users`、`/admin/users/$guestId`、`/admin/payments`、`/admin/ai-tasks`、`/admin/credits`、`/admin/guest` 活动与任务成本标签、`/settings/credits`）全部通过，零横向溢出、零页面错误、零 `@guest.invalid` 泄露；报告与截图位于 `.verify/template-admin-guest-ux/`。
   - 暂存安全扫描 0 发现，已确认 diff 无子站硬编码词条或工具 ID 残留。
-- 未验证与边界：PostgreSQL/MySQL 实库运行、真实邮件/支付/Turnstile 及线上部署为 UNKNOWN；仅提交于本地 `feat/admin-guest-ux`，未合并 `main`、未推送远端。
+- 未验证与边界：PostgreSQL/MySQL 实库运行、真实邮件/支付/Turnstile 及线上部署为 UNKNOWN；本次仅合入 `main` 源码发布，不涉及生产环境或已有数据库迁移。
 
 ## 2026-12-16 认证代理地址与首页内容协商修复
 
