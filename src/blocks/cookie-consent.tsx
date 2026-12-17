@@ -13,13 +13,15 @@ import { CookieConsentBanner } from '@/components/cookie-consent-banner';
 /**
  * Cookie consent banner. Shown until the visitor accepts or rejects, and again
  * whenever something calls openCookieSettings() (the footer link does).
- * Clarity also requires the shared banner when enabled.
+ * When automatic display is off, only the footer can open this dialog.
  */
 export function CookieConsent({
   initial,
+  autoShow,
   clarity = false,
 }: {
   initial: CookieConsentValue;
+  autoShow: boolean;
   clarity?: boolean;
 }) {
   const consent = useCookieConsent(initial, clarity);
@@ -38,7 +40,8 @@ export function CookieConsent({
 
   // Admins run the site; they don't need the visitor-facing banner.
   const isAdmin = pathname === '/admin' || pathname.startsWith('/admin/');
-  if (isAdmin || dismissed || (consent && !reopened)) return null;
+  if (isAdmin || dismissed || (!reopened && (!autoShow || consent)))
+    return null;
 
   const choose = (value: 'accepted' | 'rejected') => {
     saveCookieConsent(value, clarity);

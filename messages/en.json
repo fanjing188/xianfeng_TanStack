@@ -1517,7 +1517,7 @@
   "admin.settings.groups.kie.title": "Kie",
   "admin.settings.groups.kie.description": "Kie image generation API",
   "admin.settings.groups.clarity.title": "Microsoft Clarity",
-  "admin.settings.groups.clarity.description": "Heatmaps and masked session recordings. Enabling this also turns on the consent banner.",
+  "admin.settings.groups.clarity.description": "Recording requires consent. Cookie Banner controls automatic display. Visitors can also choose in the footer.",
   "admin.settings.fields.clarity_enabled": "Enable Microsoft Clarity",
   "admin.settings.fields.clarity_project_id": "Project ID",
   "admin.settings.tips.clarity_project_id": "https://clarity.microsoft.com/ → Settings → Setup. Use Balanced masking with reviewed public sections and require consent. Enter only the project ID.",
