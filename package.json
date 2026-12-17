@@ -33,7 +33,7 @@
     "check:guides": "node scripts/check-guides.mjs",
     "check:tasks": "node --import tsx scripts/check-tasks.ts",
     "test:tasks": "node --import tsx --test tests/tasks.test.ts tests/guest-access.test.ts",
-    "test:admin": "node --import tsx --test tests/admin-agent.test.ts",
+    "test:admin": "node --import tsx --test tests/admin-agent.test.ts tests/admin-guest-dashboard.test.ts",
     "test:ai": "node --import tsx --test tests/image-providers.test.ts",
     "test:guest-posts": "node --import tsx --test tests/guest-posts.test.ts tests/guest-post-notify.test.ts",
     "test:moderation": "node --import tsx --test tests/moderation-providers.test.ts",
