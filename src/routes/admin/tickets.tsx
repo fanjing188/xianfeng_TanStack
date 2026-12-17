@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { MessageSquare } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -31,6 +31,8 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { UserCell } from '@/components/user-cell';
 
+import { UserTypeFilter } from './-user-type-filter';
+
 type TicketStatus = 'open' | 'replied' | 'closed';
 type Tab = 'all' | TicketStatus;
 const TABS: Tab[] = ['all', 'open', 'replied', 'closed'];
@@ -44,6 +46,8 @@ interface TicketRow {
   userId: string;
   userName: string | null;
   userEmail: string | null;
+  userType: string | null;
+  guestEmail: string | null;
   userAvatar: string | null;
   latestReply: string | null;
 }
@@ -103,6 +107,7 @@ function AdminTicketsPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState<Tab>('all');
+  const [userType, setUserType] = useState('');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
@@ -129,16 +134,17 @@ function AdminTicketsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, tab]);
+  }, [debouncedSearch, tab, userType]);
 
   const listQuery = useQuery({
-    queryKey: ['admin-tickets', page, tab, debouncedSearch],
+    queryKey: ['admin-tickets', page, tab, userType, debouncedSearch],
     queryFn: () => {
       const params = new URLSearchParams({
         page: String(page),
         pageSize: String(PAGE_SIZE),
       });
       if (tab !== 'all') params.set('status', tab);
+      if (userType) params.set('userType', userType);
       if (debouncedSearch) params.set('keyword', debouncedSearch);
       return apiGet<PageResult<TicketRow>>(`/api/admin/tickets?${params}`);
     },
@@ -223,6 +229,8 @@ function AdminTicketsPage() {
           userId={r.userId}
           name={r.userName}
           email={r.userEmail}
+          userType={r.userType}
+          guestEmail={r.guestEmail}
           image={r.userAvatar}
         />
       ),
@@ -309,6 +317,7 @@ function AdminTicketsPage() {
             search={search}
             onSearchChange={setSearch}
             searchPlaceholder={m['admin.tickets.search_placeholder']()}
+            toolbar={<UserTypeFilter value={userType} onChange={setUserType} />}
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching || listQuery.isPending}
           />
@@ -331,21 +340,14 @@ function AdminTicketsPage() {
               )}
             </DialogTitle>
             {activeTicket && (
-              <Link
-                to="/admin/users/$id"
-                params={{ id: activeTicket.userId }}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-muted-foreground flex w-fit items-center gap-1.5 text-sm hover:underline"
-              >
-                <Avatar className="size-5">
-                  <AvatarImage src={activeTicket.userAvatar || undefined} />
-                  <AvatarFallback className="text-[10px]">
-                    {(activeTicket.userName || 'U').charAt(0).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                {activeTicket.userName || '—'} · {activeTicket.userEmail}
-              </Link>
+              <UserCell
+                userId={activeTicket.userId}
+                name={activeTicket.userName}
+                email={activeTicket.userEmail}
+                image={activeTicket.userAvatar}
+                userType={activeTicket.userType}
+                guestEmail={activeTicket.guestEmail}
+              />
             )}
           </DialogHeader>
 

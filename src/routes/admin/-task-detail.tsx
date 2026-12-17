@@ -15,6 +15,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { GuestBadge, UserCell } from '@/components/user-cell';
 
 import { CopyButton } from './-copy-button';
 import {
@@ -374,7 +375,10 @@ function RunDetails({ data }: { data: TaskDetail }) {
     <div className="space-y-4">
       <DetailSection title={m['admin.tasks.info']()}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <TaskStatusBadge status={data.status} />
+          <div className="flex flex-wrap gap-2">
+            <TaskStatusBadge status={data.status} />
+            {data.userType === 'guest' && <GuestBadge />}
+          </div>
           <Button variant="outline" size="sm" onClick={copyDiagnostics}>
             <Copy aria-hidden="true" className="size-3.5" />
             {m['admin.tasks.copy_diagnostics']()}
@@ -393,7 +397,19 @@ function RunDetails({ data }: { data: TaskDetail }) {
             {taskCodeLabel(data.category)}
           </Field>
           <Field title={m['admin.tasks.user']()}>
-            {data.email || data.userId}
+            {data.userId &&
+            data.userType === 'guest' &&
+            data.guestEmail !== undefined ? (
+              <UserCell
+                userId={data.userId}
+                userType={data.userType}
+                email={data.email}
+                guestEmail={data.guestEmail}
+                name={data.name}
+              />
+            ) : (
+              data.email || data.userId
+            )}
           </Field>
           <Field title={m['admin.tasks.source']()}>
             {taskCodeLabel(data.source)}

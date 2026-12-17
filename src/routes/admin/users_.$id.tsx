@@ -7,7 +7,6 @@ import { toast } from 'sonner';
 import { tDynamic } from '@/core/i18n/dynamic';
 import { adminErrorMessage } from '@/lib/admin-error-message';
 import { adminPaymentProvider, adminStatusLabel } from '@/lib/admin-labels';
-import { adminRbacLabel } from '@/lib/admin-rbac-label';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
@@ -31,7 +30,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { GuestBadge, guestDisplayEmail } from '@/components/user-cell';
 
+import { UserRoleBadges } from './-user-role-badges';
+import { UserSignupSource } from './-user-signup-source';
 import { UserTimeline } from './-user-timeline';
 
 interface UserDetail {
@@ -39,9 +41,12 @@ interface UserDetail {
     id: string;
     name: string;
     email: string;
+    userType: string;
+    guestEmail: string | null;
     emailVerified: boolean;
     image: string | null;
     createdAt: string;
+    source: string;
     utmSource: string;
     utmMedium: string;
     utmCampaign: string;
@@ -193,6 +198,22 @@ function UserDetailPage() {
   }
 
   const { user, roles, stats } = detailQuery.data;
+  const guest = user.userType === 'guest';
+  const email = guest
+    ? guestDisplayEmail(user.guestEmail, user.email)
+    : user.email;
+  const name =
+    guest && (!user.name?.trim() || user.name === 'Guest')
+      ? undefined
+      : user.name;
+  const roleBadges = () =>
+    guest ? (
+      <GuestBadge />
+    ) : (
+      <UserRoleBadges
+        roles={roles.map((r) => ({ name: r.roleName, title: r.roleTitle }))}
+      />
+    );
   const utmFields = [
     ['utm_source', user.utmSource],
     ['utm_medium', user.utmMedium],
@@ -209,18 +230,30 @@ function UserDetailPage() {
         <Avatar className="size-14">
           <AvatarImage src={user.image || undefined} />
           <AvatarFallback>
-            {(user.name || user.email).charAt(0).toUpperCase()}
+            {(name || email || (guest ? m['admin.identity.guest']() : '?'))
+              .charAt(0)
+              .toUpperCase()}
           </AvatarFallback>
         </Avatar>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-2xl font-bold">{user.name || '—'}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="truncate text-2xl font-bold">
+              {name ||
+                (guest ? <GuestBadge className="px-2 py-1 text-base" /> : '—')}
+            </h1>
+            {(!guest || name) && roleBadges()}
+          </div>
           <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
-            <span className="truncate">{user.email}</span>
-            <Badge variant={user.emailVerified ? 'default' : 'secondary'}>
-              {user.emailVerified
-                ? m['admin.user_detail.email_verified']()
-                : m['admin.user_detail.email_unverified']()}
-            </Badge>
+            <span className="truncate">
+              {email || (guest ? m['admin.identity.unbound_email']() : '—')}
+            </span>
+            {!guest && (
+              <Badge variant={user.emailVerified ? 'default' : 'secondary'}>
+                {user.emailVerified
+                  ? m['admin.user_detail.email_verified']()
+                  : m['admin.user_detail.email_unverified']()}
+              </Badge>
+            )}
             <span>
               {m['admin.user_detail.joined']({
                 date: formatDateTime(user.createdAt),
@@ -228,18 +261,20 @@ function UserDetailPage() {
             </span>
           </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            navigator.clipboard
-              .writeText(user.email)
-              .then(() => toast.success(m['admin.user_detail.copied']()));
-          }}
-        >
-          <Copy className="size-4" />
-          {m['admin.user_detail.copy_email']()}
-        </Button>
+        {email && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              navigator.clipboard
+                .writeText(email)
+                .then(() => toast.success(m['admin.user_detail.copied']()));
+            }}
+          >
+            <Copy className="size-4" />
+            {m['admin.user_detail.copy_email']()}
+          </Button>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -281,6 +316,9 @@ function UserDetailPage() {
         <CardContent>
           <dl className="grid gap-x-8 md:grid-cols-2">
             <div className="divide-y">
+              <Field label={m['admin.users.source_col']()}>
+                <UserSignupSource {...user} />
+              </Field>
               <Field label={m['admin.user_detail.referrer']()}>
                 {user.referrer ? (
                   <a
@@ -328,19 +366,7 @@ function UserDetailPage() {
                 )}
               </Field>
               <Field label={m['admin.user_detail.roles']()}>
-                {roles.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {roles.map((r) => (
-                      <Badge key={r.roleId} variant="outline">
-                        {adminRbacLabel(r.roleTitle || r.roleName)}
-                      </Badge>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-muted-foreground">
-                    {m['admin.user_detail.no_roles']()}
-                  </span>
-                )}
+                {roleBadges()}
               </Field>
             </div>
           </dl>

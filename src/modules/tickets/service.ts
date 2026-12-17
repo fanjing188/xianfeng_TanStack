@@ -11,6 +11,7 @@ import {
 
 import { db } from '@/core/db';
 import {
+  guestIdentity,
   ticket,
   ticketMessage,
   user,
@@ -169,6 +170,11 @@ export async function listUserTickets(params: {
   return { items, total: totalResult.count };
 }
 
+const guestTicketOwner = and(
+  eq(user.id, guestIdentity.id),
+  eq(user.type, 'guest')
+);
+
 /**
  * Admin: list all tickets with submitter info, paginated.
  */
@@ -176,6 +182,7 @@ export async function listAllTickets(params: {
   page?: number;
   pageSize?: number;
   status?: TicketStatus;
+  userType?: string;
   search?: string;
 }): Promise<{
   items: Array<
@@ -183,6 +190,8 @@ export async function listAllTickets(params: {
       userName: string | null;
       userEmail: string | null;
       userAvatar: string | null;
+      userType: string | null;
+      guestEmail: string | null;
       latestReply: string | null;
     }
   >;
@@ -193,8 +202,9 @@ export async function listAllTickets(params: {
 
   const conditions: SQL[] = [];
   if (params.status) conditions.push(eq(ticket.status, params.status));
+  if (params.userType) conditions.push(eq(user.type, params.userType));
   const keyword = keywordMatch(params.search, {
-    contains: [ticket.title, user.email, user.name],
+    contains: [ticket.title, user.email, user.name, guestIdentity.email],
     exact: [ticket.id, ticket.userId],
   });
   if (keyword) conditions.push(keyword);
@@ -203,7 +213,8 @@ export async function listAllTickets(params: {
   const base = db()
     .select({ count: count() })
     .from(ticket)
-    .leftJoin(user, eq(ticket.userId, user.id));
+    .leftJoin(user, eq(ticket.userId, user.id))
+    .leftJoin(guestIdentity, guestTicketOwner);
   const [totalResult] = await (where ? base.where(where) : base);
 
   const query = db()
@@ -217,9 +228,12 @@ export async function listAllTickets(params: {
       userName: user.name,
       userEmail: user.email,
       userAvatar: user.image,
+      userType: user.type,
+      guestEmail: guestIdentity.email,
     })
     .from(ticket)
-    .leftJoin(user, eq(ticket.userId, user.id));
+    .leftJoin(user, eq(ticket.userId, user.id))
+    .leftJoin(guestIdentity, guestTicketOwner);
   const rows = await (where ? query.where(where) : query)
     .orderBy(desc(ticket.updatedAt))
     .limit(pageSize)
@@ -258,9 +272,12 @@ export async function getTicketWithUser(id: string) {
       userName: user.name,
       userEmail: user.email,
       userAvatar: user.image,
+      userType: user.type,
+      guestEmail: guestIdentity.email,
     })
     .from(ticket)
     .leftJoin(user, eq(ticket.userId, user.id))
+    .leftJoin(guestIdentity, guestTicketOwner)
     .where(eq(ticket.id, id))
     .limit(1);
   if (!row) return undefined;

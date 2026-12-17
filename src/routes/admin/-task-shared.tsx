@@ -37,6 +37,8 @@ export type TaskRow = {
   requestId?: string | null;
   userId: string | null;
   email?: string | null;
+  userType?: string | null;
+  guestEmail?: string | null;
   name?: string | null;
   typeKey: string;
   category: string;
@@ -61,6 +63,8 @@ export type TaskRejection = {
   id: string;
   userId: string | null;
   email?: string | null;
+  userType?: string | null;
+  guestEmail?: string | null;
   name?: string | null;
   typeKey: string;
   stage: string;

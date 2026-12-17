@@ -43,6 +43,7 @@ interface DataTableProps<T> {
   onSearchChange?: (search: string) => void;
   searchPlaceholder?: string;
   toolbar?: React.ReactNode;
+  stackToolbarOnMobile?: boolean;
   emptyText?: string;
   rowKey: (row: T) => string;
   onRefresh?: () => void | Promise<unknown>;
@@ -60,6 +61,7 @@ export function DataTable<T>({
   onSearchChange,
   searchPlaceholder,
   toolbar,
+  stackToolbarOnMobile,
   emptyText,
   rowKey,
   onRefresh,
@@ -110,9 +112,19 @@ export function DataTable<T>({
   return (
     <div className="space-y-4">
       {showHeader && (
-        <div className="flex items-center gap-2">
+        <div
+          className={cn(
+            'flex items-center gap-2',
+            stackToolbarOnMobile && 'max-sm:flex-wrap'
+          )}
+        >
           {onSearchChange && (
-            <div className="relative max-w-sm">
+            <div
+              className={cn(
+                'relative max-w-sm',
+                stackToolbarOnMobile && 'max-sm:flex-1'
+              )}
+            >
               <Search className="text-muted-foreground absolute top-2.5 left-2.5 size-4" />
               <Input
                 value={search || ''}
@@ -124,7 +136,13 @@ export function DataTable<T>({
               />
             </div>
           )}
-          {toolbar}
+          {stackToolbarOnMobile ? (
+            <div className="min-w-0 max-sm:order-last max-sm:basis-full">
+              {toolbar}
+            </div>
+          ) : (
+            toolbar
+          )}
           {onRefresh && (
             <Button
               variant="outline"

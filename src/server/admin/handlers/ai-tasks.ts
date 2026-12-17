@@ -22,6 +22,7 @@ import { db } from '@/core/db';
 import { envConfigs } from '@/config';
 import {
   credit,
+  guestIdentity,
   aiTask as t,
   taskEvent,
   taskRequest,
@@ -51,10 +52,23 @@ const columns = {
 const activeStatuses = ['accepted', 'pending', 'processing', 'waiting'];
 const creditRead = (actor: AdminActor) =>
   canOperate(actor, 'admin.credits.read');
-const userIdentity = (actor: AdminActor) =>
-  canOperate(actor, 'admin.users.read')
-    ? { email: user.email, name: user.name }
-    : {};
+const guestLink = and(eq(user.id, guestIdentity.id), eq(user.type, 'guest'));
+const userIdentity = (actor: AdminActor) => ({
+  userType: user.type,
+  ...(canOperate(actor, 'admin.users.read')
+    ? {
+        email: sql<string | null>`case
+          when ${user.type} = 'guest' then ${guestIdentity.email}
+          else ${user.email} end`,
+        name: user.name,
+        guestEmail: guestIdentity.email,
+      }
+    : {}),
+});
+function userTypeFilter(params: URLSearchParams) {
+  const type = params.get('userType');
+  return type ? eq(user.type, type) : undefined;
+}
 const runAndAiLink = and(
   eq(taskRun.id, t.id),
   eq(taskRun.category, 'ai'),
@@ -83,6 +97,7 @@ export async function list({ request, actor }: AdminHandlerContext) {
   const credits = creditRead(actor);
   const where = and(
     visibleAi,
+    userTypeFilter(p),
     status === 'stale' ? stale : status ? eq(t.status, status) : undefined,
     p.has('from')
       ? gte(t.createdAt, new Date(Number(p.get('from'))))
@@ -94,7 +109,7 @@ export async function list({ request, actor }: AdminHandlerContext) {
       p.has(k) ? eq(t[k], p.get(k)!) : undefined
     ),
     keywordMatch(p.get('search'), {
-      contains: email ? [user.email, user.name] : [],
+      contains: email ? [user.email, user.name, guestIdentity.email] : [],
       exact: [t.id, t.taskId, t.userId],
     })
   );
@@ -108,6 +123,7 @@ export async function list({ request, actor }: AdminHandlerContext) {
     .from(t)
     .leftJoin(taskRun, eq(taskRun.id, t.id))
     .leftJoin(user, eq(t.userId, user.id))
+    .leftJoin(guestIdentity, guestLink)
     .where(where)
     .orderBy(desc(t.createdAt), desc(t.id))
     .limit(size)
@@ -131,6 +147,7 @@ export async function list({ request, actor }: AdminHandlerContext) {
     .from(t)
     .leftJoin(taskRun, eq(taskRun.id, t.id))
     .leftJoin(user, eq(t.userId, user.id))
+    .leftJoin(guestIdentity, guestLink)
     .where(where)
     .groupBy(t.provider, t.model, t.mediaType)
     .orderBy(desc(count()));
@@ -264,17 +281,24 @@ async function creditSettlement(task: AiTask, creditId?: string | null) {
 
 export async function detail({ actor, params }: AdminHandlerContext) {
   const [row] = await db()
-    .select({ task: t, typeKey: taskRun.typeKey })
+    .select({
+      task: t,
+      typeKey: taskRun.typeKey,
+      ...userIdentity(actor),
+    })
     .from(t)
     .leftJoin(taskRun, eq(taskRun.id, t.id))
+    .leftJoin(user, eq(t.userId, user.id))
+    .leftJoin(guestIdentity, guestLink)
     .where(and(eq(t.id, params.id), visibleAi))
     .limit(1);
   if (!row) return respErr('Task not found', { status: 404 });
-  const { task, typeKey } = row as { task: AiTask; typeKey: string | null };
+  const { task, typeKey, ...identity } = row;
   return respData({
     id: task.id,
     status: task.status,
     updatedAt: task.updatedAt,
+    ...identity,
     ...(await aiDetail(actor, task, typeKey ?? 'ai')),
   });
 }
@@ -453,6 +477,7 @@ export async function listRuns({ request, actor }: AdminHandlerContext) {
   );
   const where = and(
     timeRange(params, runs.createdAt),
+    userTypeFilter(params),
     status === 'stale'
       ? eq(runs.stale, 1)
       : status
@@ -478,7 +503,9 @@ export async function listRuns({ request, actor }: AdminHandlerContext) {
       params.has(field) ? eq(runs[field], params.get(field)!) : undefined
     ),
     keywordMatch(params.get('search'), {
-      contains: identity.email ? [user.email, user.name] : [],
+      contains: identity.email
+        ? [user.email, user.name, guestIdentity.email]
+        : [],
       exact: [
         runs.id,
         runs.requestId,
@@ -533,6 +560,7 @@ export async function listRuns({ request, actor }: AdminHandlerContext) {
     })
     .from(runs)
     .leftJoin(user, eq(user.id, runs.userId))
+    .leftJoin(guestIdentity, guestLink)
     .where(where);
   const [items, [totals], groups] = await Promise.all([
     rows
@@ -543,11 +571,13 @@ export async function listRuns({ request, actor }: AdminHandlerContext) {
       .select(counters)
       .from(runs)
       .leftJoin(user, eq(user.id, runs.userId))
+      .leftJoin(guestIdentity, guestLink)
       .where(where),
     source
       .select({ ...groupBy, ...counters })
       .from(runs)
       .leftJoin(user, eq(user.id, runs.userId))
+      .leftJoin(guestIdentity, guestLink)
       .where(where)
       .groupBy(...Object.values(groupBy))
       .orderBy(desc(count()), ...Object.values(groupBy))
@@ -577,14 +607,15 @@ export async function runDetail({ actor, params }: AdminHandlerContext) {
   if (!found) return respErr('Task not found', { status: 404 });
   const { run, ai } = found;
   const credits = creditRead(actor);
-  const [identity] =
-    canOperate(actor, 'admin.users.read') && (run?.userId || ai?.userId)
-      ? await db()
-          .select(userIdentity(actor))
-          .from(user)
-          .where(eq(user.id, (run?.userId || ai?.userId)!))
-          .limit(1)
-      : [];
+  const userId = run?.userId || ai?.userId;
+  const [identity] = userId
+    ? await db()
+        .select(userIdentity(actor))
+        .from(user)
+        .leftJoin(guestIdentity, guestLink)
+        .where(eq(user.id, userId))
+        .limit(1)
+    : [];
   const aiFields = ai ? await aiDetail(actor, ai, run?.typeKey ?? 'ai') : {};
   if (run) {
     const { deletedAt: _deletedAt, parameters, ...record } = run;
@@ -643,11 +674,14 @@ export async function rejections({ request, actor }: AdminHandlerContext) {
   const identity = userIdentity(actor);
   const where = and(
     timeRange(params, taskRequest.createdAt),
+    userTypeFilter(params),
     ...(['typeKey', 'stage', 'reason'] as const).map((field) =>
       params.has(field) ? eq(taskRequest[field], params.get(field)!) : undefined
     ),
     keywordMatch(params.get('search'), {
-      contains: identity.email ? [user.email, user.name] : [],
+      contains: identity.email
+        ? [user.email, user.name, guestIdentity.email]
+        : [],
       exact: [taskRequest.id, taskRequest.userId],
     })
   );
@@ -656,6 +690,7 @@ export async function rejections({ request, actor }: AdminHandlerContext) {
       .select({ ...getTableColumns(taskRequest), ...identity })
       .from(taskRequest)
       .leftJoin(user, eq(taskRequest.userId, user.id))
+      .leftJoin(guestIdentity, guestLink)
       .where(where)
       .orderBy(desc(taskRequest.createdAt), desc(taskRequest.id))
       .limit(size)
@@ -669,6 +704,7 @@ export async function rejections({ request, actor }: AdminHandlerContext) {
       })
       .from(taskRequest)
       .leftJoin(user, eq(taskRequest.userId, user.id))
+      .leftJoin(guestIdentity, guestLink)
       .where(where),
   ]);
   return respData({ items, ...totals });

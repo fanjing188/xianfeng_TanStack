@@ -13,6 +13,8 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { UserCell } from '@/components/user-cell';
 
+import { UserTypeFilter } from './-user-type-filter';
+
 interface Subscription {
   id: string;
   subscriptionNo: string;
@@ -21,6 +23,8 @@ interface Subscription {
   userName: string | null;
   userImage: string | null;
   userAccountEmail: string | null;
+  userType: string | null;
+  guestEmail: string | null;
   status: string;
   amount: number | null;
   currency: string | null;
@@ -41,6 +45,7 @@ function SubscriptionsPage() {
   const initialSearch = Route.useSearch().search ?? '';
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState<Tab>('all');
+  const [userType, setUserType] = useState('');
   const [search, setSearch] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
 
@@ -51,10 +56,10 @@ function SubscriptionsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [tab, debouncedSearch]);
+  }, [tab, userType, debouncedSearch]);
 
   const query = useQuery({
-    queryKey: ['admin-subscriptions', page, tab, debouncedSearch],
+    queryKey: ['admin-subscriptions', page, tab, userType, debouncedSearch],
     queryFn: () => {
       const params = new URLSearchParams({
         page: String(page),
@@ -62,6 +67,7 @@ function SubscriptionsPage() {
       });
       if (tab === 'month') params.set('interval', 'month');
       if (tab === 'year') params.set('interval', 'year');
+      if (userType) params.set('userType', userType);
       if (debouncedSearch) params.set('search', debouncedSearch);
       return apiGet<PageResult<Subscription>>(
         `/api/admin/subscriptions?${params}`
@@ -107,6 +113,8 @@ function SubscriptionsPage() {
           userId={s.userId}
           name={s.userName}
           email={s.userAccountEmail || s.userEmail}
+          userType={s.userType}
+          guestEmail={s.guestEmail}
           image={s.userImage}
         />
       ),
@@ -203,6 +211,7 @@ function SubscriptionsPage() {
             search={search}
             onSearchChange={setSearch}
             searchPlaceholder={m['admin.subscriptions.search_placeholder']()}
+            toolbar={<UserTypeFilter value={userType} onChange={setUserType} />}
             onRefresh={() => query.refetch()}
             loading={query.isFetching || query.isPending}
           />

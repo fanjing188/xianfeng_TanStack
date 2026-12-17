@@ -153,7 +153,17 @@ export async function getRolePermissions(roleId: string) {
 
 // --- User-Role read ---
 
-export async function getUserRoles(userId: string) {
+export function effectiveUserRole(at: Date) {
+  return and(
+    eq(role.status, 'active'),
+    or(isNull(userRole.expiresAt), gt(userRole.expiresAt, at))
+  );
+}
+
+export async function getUserRoles(
+  userId: string,
+  { activeAt }: { activeAt?: Date } = {}
+) {
   return db()
     .select({
       id: userRole.id,
@@ -164,7 +174,12 @@ export async function getUserRoles(userId: string) {
     })
     .from(userRole)
     .innerJoin(role, eq(userRole.roleId, role.id))
-    .where(eq(userRole.userId, userId));
+    .where(
+      and(
+        eq(userRole.userId, userId),
+        activeAt ? effectiveUserRole(activeAt) : undefined
+      )
+    );
 }
 
 // --- Permission checks ---
@@ -179,13 +194,7 @@ export async function getUserPermissionCodes(
     .select({ roleId: userRole.roleId })
     .from(userRole)
     .innerJoin(role, eq(userRole.roleId, role.id))
-    .where(
-      and(
-        eq(role.status, 'active'),
-        eq(userRole.userId, userId),
-        or(isNull(userRole.expiresAt), gt(userRole.expiresAt, now))
-      )
-    );
+    .where(and(eq(userRole.userId, userId), effectiveUserRole(now)));
 
   if (roles.length === 0) return [];
 
