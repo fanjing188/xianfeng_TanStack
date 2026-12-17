@@ -8,12 +8,27 @@
  * To change pricing, edit this file and redeploy. Admin UI cannot alter prices.
  */
 
+import { z } from 'zod';
+
 import { PaymentInterval, PaymentType } from '@/core/payment/types';
 
 export type PricingPlanInfo = {
   name: string;
   interval: PaymentInterval;
   intervalCount: number;
+};
+
+const purchaseBonusSchema = z.object({
+  campaignId: z.string().trim().min(1).max(100),
+  startsAt: z.iso.datetime({ offset: true }),
+  endsAt: z.iso.datetime({ offset: true }),
+  bonusCredits: z.number().int().positive().max(2_147_483_647),
+});
+
+export type PurchaseBonusSnapshot = z.infer<typeof purchaseBonusSchema> & {
+  baseCredits: number;
+  totalCredits: number;
+  creditsValidDays: number | null;
 };
 
 export type PricingProduct = {
@@ -32,6 +47,7 @@ export type PricingProduct = {
   cnyPriceInCents?: number;
   credits: number;
   creditsValidDays?: number;
+  purchaseBonus?: z.infer<typeof purchaseBonusSchema>;
   plan?: PricingPlanInfo;
   /**
    * 'guest_post': a guest post package. Sold only through
@@ -198,4 +214,42 @@ export function listPricingProducts(): PricingProduct[] {
 
 export function listGuestPostPackages(): PricingProduct[] {
   return listPricingProducts().filter((p) => p.kind === 'guest_post');
+}
+
+export function checkoutCreditTerms(
+  product: PricingProduct,
+  now = Date.now()
+): {
+  credits: number;
+  creditsValidDays?: number;
+  purchaseBonus?: PurchaseBonusSnapshot;
+} {
+  const base = {
+    credits: product.credits,
+    creditsValidDays: product.creditsValidDays,
+  };
+  if (!product.purchaseBonus) return base;
+
+  const rule = purchaseBonusSchema.parse(product.purchaseBonus);
+  const start = Date.parse(rule.startsAt);
+  const end = Date.parse(rule.endsAt);
+  const totalCredits = product.credits + rule.bonusCredits;
+  if (
+    product.type !== PaymentType.ONE_TIME ||
+    product.kind === 'guest_post' ||
+    !Number.isInteger(product.credits) ||
+    product.credits <= 0 ||
+    start >= end ||
+    totalCredits > 2_147_483_647
+  )
+    throw new Error('Invalid purchase bonus for catalog product');
+  if (now < start || now >= end) return base;
+
+  const purchaseBonus: PurchaseBonusSnapshot = {
+    ...rule,
+    baseCredits: product.credits,
+    totalCredits,
+    creditsValidDays: product.creditsValidDays ?? null,
+  };
+  return { ...base, credits: totalCredits, purchaseBonus };
 }

@@ -239,3 +239,22 @@ test('an in-flight refund blocks a second one', async () => {
     /already in progress/
   );
 });
+
+test('default refund deducts the combined grant on a bonus order', async () => {
+  const orderNo = await paidOrder('u1', {
+    creditsAmount: 15,
+    checkoutInfo: JSON.stringify({
+      purchaseBonus: {
+        campaignId: 'holiday',
+        baseCredits: 10,
+        bonusCredits: 5,
+        totalCredits: 15,
+        creditsValidDays: null,
+      },
+    }),
+  });
+  await grant('u1', 15, orderNo);
+  const result = await refundOrder({ orderNo, operatorId: 'admin' });
+  assert.equal(result.creditsRequested, 15);
+  assert.equal(result.creditsDeducted, 15);
+});

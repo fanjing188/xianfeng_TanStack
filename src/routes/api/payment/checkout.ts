@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { businessSession } from '@/server/guest/identity';
 import { resolveCharge } from '@/server/payment/charge';
 
-import { getPricingProduct } from '@/config/pricing';
+import { checkoutCreditTerms, getPricingProduct } from '@/config/pricing';
 import { getAllConfigs } from '@/modules/config/service';
 import { createCheckout } from '@/modules/payment/service';
 import { localizedPath } from '@/lib/locale-path';
@@ -99,8 +99,7 @@ async function POST({ request }: { request: Request }) {
       userEmail: session.user.email,
       productName: product.productName,
       planName: product.planName,
-      credits: product.credits,
-      creditsValidDays: product.creditsValidDays,
+      ...checkoutCreditTerms(product),
       paymentOrder: {
         productId: product.productId,
         price: { amount: chargeAmount, currency },

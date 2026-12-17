@@ -321,3 +321,95 @@ test('the Plausible script must come from plausible.io or a deployment-listed ho
   );
   delete (globalThis as any).__CF_ENV__;
 });
+
+test('catalog bonus is time-limited and frozen for verified concurrent settlement', async (t) => {
+  const { checkoutCreditTerms, pricingCatalog } =
+    await import('../src/config/pricing');
+  const rule = {
+    campaignId: 'seasonal',
+    startsAt: '2026-12-01T00:00:00Z',
+    endsAt: '2026-12-20T00:00:00Z',
+    bonusCredits: 5,
+  };
+  const product = {
+    ...pricingCatalog.starter_lifetime,
+    credits: 10,
+    creditsValidDays: 12,
+    purchaseBonus: rule,
+  };
+  const start = Date.parse(rule.startsAt);
+  const end = Date.parse(rule.endsAt);
+  assert.equal(checkoutCreditTerms(product, start - 1).credits, 10);
+  assert.equal(checkoutCreditTerms(product, end).credits, 10);
+  assert.throws(() =>
+    checkoutCreditTerms(
+      { ...pricingCatalog.pro_monthly, purchaseBonus: rule },
+      start
+    )
+  );
+  assert.throws(() =>
+    checkoutCreditTerms(
+      { ...product, purchaseBonus: { ...rule, bonusCredits: -1 } },
+      start
+    )
+  );
+  const terms = checkoutCreditTerms(product, start);
+  assert.deepEqual(terms.purchaseBonus, {
+    ...rule,
+    baseCredits: 10,
+    totalCredits: 15,
+    creditsValidDays: 12,
+  });
+  const { PaymentManager } = await import('../src/core/payment');
+  const { createCheckout } = await import('../src/modules/payment/service');
+  t.mock.method(PaymentManager.prototype, 'createPayment', async () => ({
+    provider: 'alipay',
+    checkoutParams: {},
+    checkoutInfo: {
+      sessionId: 'bonus-session',
+      checkoutUrl: 'https://example.test/pay',
+    },
+    checkoutResult: {},
+    metadata: {},
+  }));
+  await createCheckout({
+    userId: 'u1',
+    provider: 'alipay',
+    ...terms,
+    paymentOrder: {
+      productId: product.productId,
+      type: product.type,
+      price: { amount: 9900, currency: 'cny' },
+    },
+  });
+  const [snapshot] = await db()
+    .select()
+    .from(schema.order)
+    .where(eq(schema.order.paymentSessionId, 'bonus-session'));
+  assert.deepEqual(
+    JSON.parse(snapshot.checkoutInfo).purchaseBonus,
+    terms.purchaseBonus
+  );
+  assert.equal(snapshot.creditsValidDays, 12);
+  assert.equal(snapshot.creditsAmount, 15);
+  const settle = (amount: number) =>
+    settleCheckoutOrder(snapshot, success(snapshot.orderNo, amount), 'alipay');
+  await assert.rejects(settle(1), /does not match/);
+  const race = await Promise.allSettled([settle(9900), settle(9900)]);
+  assert.ok(race.some((result) => result.status === 'fulfilled'));
+  for (const result of race)
+    if (result.status === 'rejected')
+      assert.match(
+        String(result.reason?.cause ?? result.reason),
+        /SQLITE_BUSY|locked/i
+      );
+  await settle(9900);
+  const grants = await db()
+    .select()
+    .from(schema.credit)
+    .where(eq(schema.credit.orderNo, snapshot.orderNo));
+  assert.equal(grants.length, 1);
+  assert.equal(grants[0].credits, 15);
+  assert.equal(grants[0].transactionNo, `grant_${snapshot.orderNo}`);
+  assert.ok(grants[0].expiresAt);
+});

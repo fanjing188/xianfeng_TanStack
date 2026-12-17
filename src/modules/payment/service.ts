@@ -25,6 +25,7 @@ import {
 } from '@/core/payment/types';
 import { WaffoProvider, type WaffoPaymentEvent } from '@/core/payment/waffo';
 import { credit, order, subscription } from '@/config/db/schema';
+import type { PurchaseBonusSnapshot } from '@/config/pricing';
 import { getWaffoCredentials, getWaffoProductId } from '@/config/waffo';
 import { getAllConfigs } from '@/modules/config/service';
 import {
@@ -237,6 +238,7 @@ export async function createCheckout(params: {
   planName?: string;
   credits?: number;
   creditsValidDays?: number;
+  purchaseBonus?: PurchaseBonusSnapshot;
   /** What the order buys beyond productId, `<kind>:<id>` (order.reference). */
   reference?: string;
 }): Promise<CheckoutSession> {
@@ -334,11 +336,13 @@ export async function createCheckout(params: {
       paymentInterval: paymentOrder.plan?.interval || null,
       paymentProvider: session.provider,
       paymentSessionId: session.checkoutInfo.sessionId,
-      checkoutInfo: JSON.stringify(
-        waffo
-          ? { ...session.checkoutInfo, waffo: waffoContext(waffo) }
-          : session.checkoutInfo
-      ),
+      checkoutInfo: JSON.stringify({
+        ...session.checkoutInfo,
+        ...(waffo ? { waffo: waffoContext(waffo) } : {}),
+        ...(params.purchaseBonus
+          ? { purchaseBonus: params.purchaseBonus }
+          : {}),
+      }),
       checkoutResult: JSON.stringify(session.checkoutResult),
       checkoutUrl: session.checkoutInfo.checkoutUrl,
       ...(waffo ? { paymentProductId: resolvedProductId } : {}),
