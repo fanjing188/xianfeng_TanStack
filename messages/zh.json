@@ -1443,7 +1443,7 @@
   "admin.settings.groups.kie.title": "Kie",
   "admin.settings.groups.kie.description": "Kie 图片生成接口",
   "admin.settings.groups.clarity.title": "Microsoft Clarity",
-  "admin.settings.groups.clarity.description": "热图与遮蔽内容的会话回放。启用后会同时开启 Cookie 同意横幅。",
+  "admin.settings.groups.clarity.description": "访客同意后才录制。是否自动弹出由 Cookie 横幅开关控制，访客也可在页脚主动设置。",
   "admin.settings.fields.clarity_enabled": "启用 Microsoft Clarity",
   "admin.settings.fields.clarity_project_id": "项目 ID",
   "admin.settings.tips.clarity_project_id": "在 https://clarity.microsoft.com/ 的设置 → 安装中查看项目 ID。请使用平衡模式，核对公开区域并开启同意要求，只填写 ID。",

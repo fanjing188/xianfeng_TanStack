@@ -30,7 +30,7 @@
 
 在授权范围内核对正式 HTTPS 域名及构建时的 `VITE_APP_URL`。进入 [Clarity](https://clarity.microsoft.com/) 选择本站项目，要求 Cookie 同意，启用[平衡模式](https://learn.microsoft.com/en-us/clarity/clarity-masking)，核对隐私声明与页脚撤回入口。在后台 Analytics 填写 Project ID 并保存，无需 API 令牌或粘贴脚本。确认后再开启开关。
 
-启用且 ID 有效时自动使用现有 Cookie 横幅。旧同意须重新选择，旧拒绝继续生效。接受后使用 [Consent V2](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2)，仅授权分析存储。撤回后刷新当前页面。关闭开关并在新文档验证无脚本即可停止后续加载，已打开的标签页需刷新。
+后台 Cookie 横幅开关独立控制自动展示，开启 Clarity 不改变该开关。关闭横幅时验证首屏和加载后均不自动弹出。保留页脚的 Cookie 设置，接受后才加载 Clarity，旧版同意不能授权录制，旧拒绝继续生效。接受后使用 [Consent V2](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2)，仅授权分析存储。撤回后刷新当前页面。关闭开关并在新文档验证无脚本即可停止后续加载，已打开的标签页需刷新。
 
 ## 5. 验收与复盘
 

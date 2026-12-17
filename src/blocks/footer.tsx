@@ -29,8 +29,9 @@ function XIcon(props: SVGProps<SVGSVGElement>) {
 const rootRoute = getRouteApi('__root__');
 
 export function Footer() {
-  const cookieConsentEnabled =
-    !!rootRoute.useLoaderData()?.cookieConsentEnabled;
+  const analytics = rootRoute.useLoaderData();
+  const cookieSettingsAvailable =
+    !!analytics?.cookieConsentEnabled || !!analytics?.clarityId;
   const columns: FooterColumn[] = [
     ...(capabilities.database && capabilities.auth
       ? [
@@ -72,7 +73,7 @@ export function Footer() {
       links: [
         { label: m['landing.footer.privacy'](), href: '/privacy-policy' },
         { label: m['landing.footer.terms'](), href: '/terms-of-service' },
-        ...(cookieConsentEnabled
+        ...(cookieSettingsAvailable
           ? [
               {
                 label: m['landing.footer.cookie_settings'](),

@@ -121,3 +121,18 @@ test('Clarity keeps unknown DOM private and allows only reviewed public sections
     /<div data-clarity-unmask="true"[^>]*>[\s\S]*<PricingTable[^>]*\/>\s*<\/div>\s*<PaymentProviderModal/
   );
 });
+
+test('Clarity cannot enable automatic consent prompts or treat hidden banners as consent', async () => {
+  const { readFileSync } = await import('node:fs');
+  const root = readFileSync('src/routes/__root.tsx', 'utf8');
+  const banner = readFileSync('src/blocks/cookie-consent.tsx', 'utf8');
+  assert.match(
+    root,
+    /const cookieConsentEnabled = configs\.cookie_consent_enabled === 'true';/
+  );
+  assert.match(root, /autoShow=\{consentEnabled\}/);
+  assert.match(banner, /!reopened && \(!autoShow \|\| consent\)/);
+  assert.equal(parseCookieConsent(undefined, true), null);
+  assert.equal(parseCookieConsent('accepted', true), null);
+  assert.equal(parseCookieConsent('rejected', true), 'rejected');
+});

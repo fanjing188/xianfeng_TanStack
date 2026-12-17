@@ -46,6 +46,10 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-17 · Cookie 横幅控制
+
+同步根路由、页脚和 Cookie 组件。启用 Clarity 不再强制弹出横幅。需要自动询问时，请在后台开启 Cookie 横幅。自定义页脚需保留主动选择及撤回入口。关闭横幅不会授权录制。
+
 ## 2026-12-17 · Clarity 局部遮蔽
 
 已有站先审查公开组件及子节点，按[埋点工作流](docs/analytics-tracking.md)验证后再切换微软平衡模式。显式放行会覆盖项目级遮蔽，回退时移除放行标记或关闭采集。不要把母模板标记直接套到子站动态内容上。无迁移。

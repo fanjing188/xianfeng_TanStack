@@ -77,8 +77,7 @@ const getAnalyticsConfigs = createServerFn().handler(async () => {
     import.meta.env.PROD && configs.clarity_enabled === 'true'
       ? safeEmbedSetting('clarity_project_id', configs.clarity_project_id)
       : '';
-  const cookieConsentEnabled =
-    !!clarityId || configs.cookie_consent_enabled === 'true';
+  const cookieConsentEnabled = configs.cookie_consent_enabled === 'true';
   // Appearance: off by default, and then the code's own styles apply
   // untouched. On: the admin's site settings; users may override only the
   // theme color (cookie) when allowed. Everything goes through the allow-list.
@@ -113,9 +112,7 @@ const getAnalyticsConfigs = createServerFn().handler(async () => {
     clarityId,
     cookieConsentEnabled,
     // The visitor's saved choice, so SSR can render consented scripts.
-    cookieConsent: cookieConsentEnabled
-      ? parseCookieConsent(getCookie('cookie_consent'), !!clarityId)
-      : null,
+    cookieConsent: parseCookieConsent(getCookie('cookie_consent'), !!clarityId),
     gaId: configs.google_analytics_id?.trim() || '',
     plausibleDomain: plausibleOff ? '' : configs.plausible_domain?.trim() || '',
     plausibleSrc,
@@ -192,7 +189,8 @@ function RootComponent() {
     search.get(ADMIN_RETURN_PARAM) === '1' ||
     (location.pathname.startsWith('/blog/') && search.has('preview'));
   // With the banner on, ad scripts wait for an explicit "accept".
-  const adsAllowed = !consentEnabled || consent === 'accepted';
+  const adsAllowed =
+    consent === 'accepted' || (!consentEnabled && consent !== 'rejected');
 
   return (
     <QueryClientProvider client={getQueryClient()}>
@@ -224,7 +222,11 @@ function RootComponent() {
         {!isPrivatePage && gaId ? (
           <GoogleAnalytics
             measurementId={gaId}
-            consentMode={analytics?.clarityId ? 'clarity' : consentEnabled}
+            consentMode={
+              consentEnabled && analytics?.clarityId
+                ? 'clarity'
+                : consentEnabled || consent === 'rejected'
+            }
           />
         ) : null}
         {!isPrivatePage &&
@@ -244,8 +246,9 @@ function RootComponent() {
             tawkWidgetId={analytics?.tawkWidgetId || undefined}
           />
         )}
-        {consentEnabled ? (
+        {consentEnabled || analytics?.clarityId ? (
           <CookieConsent
+            autoShow={consentEnabled}
             clarity={!!analytics?.clarityId}
             initial={analytics?.cookieConsent ?? null}
           />
