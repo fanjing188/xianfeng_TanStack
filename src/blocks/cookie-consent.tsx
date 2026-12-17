@@ -13,10 +13,16 @@ import { CookieConsentBanner } from '@/components/cookie-consent-banner';
 /**
  * Cookie consent banner. Shown until the visitor accepts or rejects, and again
  * whenever something calls openCookieSettings() (the footer link does).
- * Mounted in __root only when the admin enabled `cookie_consent_enabled`.
+ * Clarity also requires the shared banner when enabled.
  */
-export function CookieConsent({ initial }: { initial: CookieConsentValue }) {
-  const consent = useCookieConsent(initial);
+export function CookieConsent({
+  initial,
+  clarity = false,
+}: {
+  initial: CookieConsentValue;
+  clarity?: boolean;
+}) {
+  const consent = useCookieConsent(initial, clarity);
   const pathname = usePathname();
   const [reopened, setReopened] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -35,14 +41,19 @@ export function CookieConsent({ initial }: { initial: CookieConsentValue }) {
   if (isAdmin || dismissed || (consent && !reopened)) return null;
 
   const choose = (value: 'accepted' | 'rejected') => {
-    saveCookieConsent(value);
+    saveCookieConsent(value, clarity);
     setReopened(false);
   };
 
   return (
     <CookieConsentBanner
       title={m['common.cookie_consent.title']()}
-      description={m['common.cookie_consent.description']()}
+      description={[
+        m['common.cookie_consent.description'](),
+        clarity && m['common.cookie_consent.clarity'](),
+      ]
+        .filter(Boolean)
+        .join(' ')}
       acceptLabel={m['common.cookie_consent.accept']()}
       rejectLabel={m['common.cookie_consent.reject']()}
       closeLabel={m['common.cookie_consent.close']()}

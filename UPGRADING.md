@@ -46,6 +46,10 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-17 · Analytics 增加 Microsoft Clarity
+
+默认关闭，无数据库、权限或环境变量迁移。一起同步统计组件、根路由、设置、Cookie 读取和横幅、GA4 同意初始化与双语文案。保留子站的路径和事件清单，已有埋点在原分发处复用共享调用，避免重复发送。开启前按[统计与埋点工作流](docs/analytics-tracking.md)核对域名、页面、政策、严格遮蔽和撤回入口。旧同意在启用后需重新确认，新选择存于同一 Cookie 的 `accepted-v2` 值。
+
 ## 2026-12-17 · 后台来源角色、匿名访客标识、积分功能关联与访客工作区升级
 
 - 零数据库迁移、零新增权限，现有积分账本写入、对账与访客风控契约保持不变。

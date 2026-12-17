@@ -41,6 +41,7 @@ import { useAppearance } from '@/hooks/use-appearance';
 import { useCookieConsent } from '@/hooks/use-cookie-consent';
 import { CookieConsent } from '@/blocks/cookie-consent';
 import { Ads } from '@/components/analytics/ads';
+import { Clarity } from '@/components/analytics/clarity';
 import { GoogleAnalytics } from '@/components/analytics/google-analytics';
 import { Plausible } from '@/components/analytics/plausible';
 import { CustomerService } from '@/components/customer-service';
@@ -72,7 +73,12 @@ const getAnalyticsConfigs = createServerFn().handler(async () => {
   const rawPlausibleSrc = configs.plausible_src?.trim() || '';
   const plausibleSrc = safeEmbedSetting('plausible_src', rawPlausibleSrc);
   const plausibleOff = !!rawPlausibleSrc && !plausibleSrc;
-  const cookieConsentEnabled = configs.cookie_consent_enabled === 'true';
+  const clarityId =
+    import.meta.env.PROD && configs.clarity_enabled === 'true'
+      ? safeEmbedSetting('clarity_project_id', configs.clarity_project_id)
+      : '';
+  const cookieConsentEnabled =
+    !!clarityId || configs.cookie_consent_enabled === 'true';
   // Appearance: off by default, and then the code's own styles apply
   // untouched. On: the admin's site settings; users may override only the
   // theme color (cookie) when allowed. Everything goes through the allow-list.
@@ -104,10 +110,11 @@ const getAnalyticsConfigs = createServerFn().handler(async () => {
     siteAppearance,
     userTheme: user.theme,
     userThemeEnabled,
+    clarityId,
     cookieConsentEnabled,
     // The visitor's saved choice, so SSR can render consented scripts.
     cookieConsent: cookieConsentEnabled
-      ? parseCookieConsent(getCookie('cookie_consent'))
+      ? parseCookieConsent(getCookie('cookie_consent'), !!clarityId)
       : null,
     gaId: configs.google_analytics_id?.trim() || '',
     plausibleDomain: plausibleOff ? '' : configs.plausible_domain?.trim() || '',
@@ -174,7 +181,10 @@ function RootComponent() {
   const gaId = analytics?.gaId ?? envConfigs.public_tool_analytics_id;
   const consentEnabled =
     !!analytics?.cookieConsentEnabled || (!capabilities.database && !!gaId);
-  const consent = useCookieConsent(analytics?.cookieConsent ?? null);
+  const consent = useCookieConsent(
+    analytics?.cookieConsent ?? null,
+    !!analytics?.clarityId
+  );
   const location = useLocation();
   const search = new URLSearchParams(location.searchStr);
   const isPrivatePage =
@@ -207,8 +217,15 @@ function RootComponent() {
           capabilities.database &&
           capabilities.auth &&
           capabilities.serverApi && <GoogleOneTap />}
+        <Clarity
+          projectId={isPrivatePage ? '' : (analytics?.clarityId ?? '')}
+          consent={consent}
+        />
         {!isPrivatePage && gaId ? (
-          <GoogleAnalytics measurementId={gaId} consentMode={consentEnabled} />
+          <GoogleAnalytics
+            measurementId={gaId}
+            consentMode={analytics?.clarityId ? 'clarity' : consentEnabled}
+          />
         ) : null}
         {!isPrivatePage &&
         (analytics?.plausibleDomain || analytics?.plausibleSrc) ? (
@@ -228,7 +245,10 @@ function RootComponent() {
           />
         )}
         {consentEnabled ? (
-          <CookieConsent initial={analytics?.cookieConsent ?? null} />
+          <CookieConsent
+            clarity={!!analytics?.clarityId}
+            initial={analytics?.cookieConsent ?? null}
+          />
         ) : null}
       </ThemeProvider>
       {import.meta.env.DEV && location.pathname !== '/dev/design' && (
@@ -258,7 +278,7 @@ function RootDocument({ children }: { children: ReactNode }) {
           <link data-product-design="" rel="stylesheet" href={designUrl} />
         )}
       </head>
-      <body className="font-sans antialiased">
+      <body data-clarity-mask="true" className="font-sans antialiased">
         {children}
         <Scripts />
       </body>

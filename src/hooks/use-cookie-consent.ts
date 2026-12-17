@@ -8,10 +8,13 @@ import {
 
 // The visitor's cookie choice. `initial` is the value the server read from the
 // request cookie, so SSR and hydration render the same thing.
-export function useCookieConsent(initial: CookieConsent): CookieConsent {
+export function useCookieConsent(
+  initial: CookieConsent,
+  clarity = false
+): CookieConsent {
   return useSyncExternalStore(
     subscribeCookieConsent,
-    readCookieConsent,
+    () => readCookieConsent(clarity),
     () => initial
   );
 }

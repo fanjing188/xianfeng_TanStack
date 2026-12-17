@@ -14,13 +14,13 @@ export function GoogleAnalytics({
   consentMode = false,
 }: {
   measurementId: string;
-  consentMode?: boolean;
+  consentMode?: boolean | 'clarity';
 }) {
   // Interpolated into an inline script — only a well-formed ID gets through.
   const measurementId = safeEmbedSetting('google_analytics_id', raw);
   if (!measurementId) return null;
   const consentDefault = consentMode
-    ? `var s=/(?:^|; )cookie_consent=accepted(?:;|$)/.test(document.cookie)?'granted':'denied';gtag('consent','default',{ad_storage:s,ad_user_data:s,ad_personalization:s,analytics_storage:s,wait_for_update:500});`
+    ? `var s=/(?:^|; )cookie_consent=accepted${consentMode === 'clarity' ? '-v2' : '(?:-v2)?'}(?:;|$)/.test(document.cookie)?'granted':'denied';gtag('consent','default',{ad_storage:s,ad_user_data:s,ad_personalization:s,analytics_storage:s,wait_for_update:500});`
     : '';
   return (
     <>

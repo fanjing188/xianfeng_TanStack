@@ -243,6 +243,12 @@ export function getSettingGroups(): SettingGroup[] {
 
     // Analytics
     {
+      name: 'clarity',
+      title: 'Microsoft Clarity',
+      description: 'Heatmaps and masked session recordings require consent.',
+      tab: 'analytics',
+    },
+    {
       name: 'google_analytics',
       title: 'Google Analytics',
       description: 'Inject gtag.js with the configured Measurement ID',
@@ -1195,6 +1201,22 @@ export function getSettings(): Setting[] {
     },
 
     ...imageTools.settings,
+
+    {
+      name: 'clarity_enabled',
+      title: 'Enable Microsoft Clarity',
+      type: 'switch',
+      group: 'clarity',
+      tab: 'analytics',
+    },
+    {
+      name: 'clarity_project_id',
+      title: 'Project ID',
+      type: 'text',
+      tip: 'https://clarity.microsoft.com/ → Settings → Setup',
+      group: 'clarity',
+      tab: 'analytics',
+    },
 
     // ─── Analytics / Google Analytics ────────────────────────────────
     {

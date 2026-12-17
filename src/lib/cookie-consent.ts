@@ -13,19 +13,31 @@ export type CookieConsent = 'accepted' | 'rejected' | null;
 const CHANGE_EVENT = 'cookie-consent-change';
 const OPEN_EVENT = 'cookie-consent-open';
 
-export function parseCookieConsent(value: string | undefined): CookieConsent {
+export function parseCookieConsent(
+  value: string | undefined,
+  clarity = false
+): CookieConsent {
+  if (value === 'accepted-v2') return 'accepted';
+  if (clarity && value === 'accepted') return null;
   return value === 'accepted' || value === 'rejected' ? value : null;
 }
 
-export function readCookieConsent(): CookieConsent {
+export function readCookieConsent(clarity = false): CookieConsent {
   if (typeof document === 'undefined') return null;
-  return parseCookieConsent(getCookie(COOKIE_CONSENT_NAME));
+  return parseCookieConsent(getCookie(COOKIE_CONSENT_NAME), clarity);
 }
 
 type Gtag = (...args: unknown[]) => void;
 
-export function saveCookieConsent(value: 'accepted' | 'rejected') {
-  setCookie(COOKIE_CONSENT_NAME, value, COOKIE_CONSENT_DAYS);
+export function saveCookieConsent(
+  value: 'accepted' | 'rejected',
+  clarity = false
+) {
+  setCookie(
+    COOKIE_CONSENT_NAME,
+    clarity && value === 'accepted' ? 'accepted-v2' : value,
+    COOKIE_CONSENT_DAYS
+  );
 
   // GA Consent Mode v2: flip the defaults set by the ga-init script.
   const gtag = (window as unknown as { gtag?: Gtag }).gtag;
