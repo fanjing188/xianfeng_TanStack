@@ -394,7 +394,7 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'credits_list',
-    'List credit transactions. The default status filter is active; status=all includes expired and deleted records.',
+    'List credit transactions by scene, identity type, or status. The default status is active; status=all includes expired and deleted records.',
     'credits.read',
     'GET',
     'credits',
@@ -404,6 +404,8 @@ export const adminOperations: AdminOperation[] = [
         userId: id.optional(),
         status: short.optional(),
         transactionType: z.enum(['grant', 'consume']).optional(),
+        scene: short.optional(),
+        userType: z.enum(['user', 'guest']).optional(),
       })
       .strict()
   ),
