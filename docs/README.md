@@ -1,5 +1,7 @@
 # xianfeng_Tanstack 开发导航
 
+[每日签到与限时奖励](rewards.md) · 后台配置、领取上限、积分有效期与验收。
+
 这是面向 Agent 快速开发和持续迭代的 SaaS 模板。给 Agent 一个目标、验收条件和允许操作的范围，让它完整阅读 [AGENTS.md](../AGENTS.md)。仓库自带工作流程，支持直接阅读 Markdown，无需全局 Skill、特定编辑器或协同平台。
 
 ## 工具站开发入口

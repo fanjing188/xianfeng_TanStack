@@ -171,6 +171,11 @@ export async function enrichCredits(
         planName: purchase?.planName,
       });
     } else if (
+      row.transactionScene === 'daily_checkin' ||
+      row.transactionScene === 'campaign_reward'
+    ) {
+      features.set(row.id, { kind: 'campaign', title: row.description || '' });
+    } else if (
       row.transactionScene === 'admin_deduct' ||
       row.transactionScene === 'gift' ||
       row.transactionScene === 'reward'
@@ -188,6 +193,8 @@ export function userCreditFeature(
   feature?: CreditFeature
 ): UserCreditFeature | null {
   switch (feature?.kind) {
+    case 'campaign':
+      return feature;
     case 'ai_tool':
       return {
         kind: 'ai_tool',

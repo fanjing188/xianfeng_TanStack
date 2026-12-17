@@ -13,6 +13,8 @@ import { SiteUserMenu } from '@/components/site-user-menu';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { buttonVariants } from '@/components/ui/button';
 
+import { RewardsTrigger } from './rewards-trigger';
+
 export interface NavLink {
   href: string;
   label: string;
@@ -118,6 +120,7 @@ export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
         {/* Desktop actions */}
         <div className="hidden items-center gap-3 md:flex">
           <LocaleSelector />
+          {showAccount && capabilities.credits && <RewardsTrigger />}
           <ThemeToggle />
           {showAccount && <AccountAction />}
         </div>
@@ -164,6 +167,7 @@ export function SiteHeader({ navLinks }: { navLinks?: NavLink[] }) {
           </nav>
           <div className="border-border mt-3 flex items-center gap-2 border-t pt-3">
             <LocaleSelector />
+            {showAccount && capabilities.credits && <RewardsTrigger />}
             <ThemeToggle />
             <div className="flex-1" />
             {showAccount && (

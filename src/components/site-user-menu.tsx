@@ -1,5 +1,6 @@
 'use client';
 
+import { capabilities } from '@/product/capabilities';
 import { LogOutIcon, SettingsIcon, ShieldIcon } from 'lucide-react';
 
 import { signOut } from '@/core/auth/client';
@@ -65,6 +66,11 @@ export function SiteUserMenu({
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        {capabilities.credits && (
+          <DropdownMenuItem render={<Link href="/settings/rewards" />}>
+            {m['rewards.title']()}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem render={<Link href="/settings" />}>
           <SettingsIcon className="size-4" />
           {m['common.nav.settings']()}

@@ -14,6 +14,7 @@ import * as orders from './handlers/orders';
 import * as orders_refund from './handlers/orders-refund';
 import * as permissions from './handlers/permissions';
 import * as posts from './handlers/posts';
+import * as rewards from './handlers/rewards';
 import * as roles_assign from './handlers/roles-assign';
 import * as roles_index from './handlers/roles-index';
 import * as roles_permissions from './handlers/roles-permissions';
@@ -33,6 +34,12 @@ export const handlers: Record<
   string,
   (context: AdminHandlerContext) => Promise<Response>
 > = {
+  rewards_read: rewards.overview,
+  rewards_create: rewards.write('create'),
+  rewards_update: rewards.write('update'),
+  rewards_publish: rewards.write('publish'),
+  rewards_pause: rewards.write('pause'),
+  rewards_end: rewards.write('end'),
   guest_overview: guest.GET,
   guest_configure: guest.configure,
   guest_campaign: guest.campaign,

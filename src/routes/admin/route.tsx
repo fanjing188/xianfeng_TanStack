@@ -11,6 +11,7 @@ import {
   Bot,
   CreditCard,
   FolderOpen,
+  Gift,
   Home,
   LayoutDashboard,
   ListChecks,
@@ -122,10 +123,11 @@ function AdminLayout() {
       icon: Bot,
     },
     {
-      href: '/admin/guest',
-      label: m['guest.admin'](),
-      icon: Shield,
+      href: '/admin/rewards',
+      label: m['rewards.admin'](),
+      icon: Gift,
     },
+    { href: '/admin/guest', label: m['guest.admin'](), icon: Shield },
     {
       href: '/admin/settings',
       label: m['admin.nav.settings'](),

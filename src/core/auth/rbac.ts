@@ -16,6 +16,11 @@ export function matchPermission(
   permissionCodes: string[]
 ): boolean {
   if (permissionCodes.includes(permissionCode)) return true;
+  if (
+    permissionCode.startsWith('admin.rewards.') &&
+    permissionCode !== 'admin.rewards.read'
+  )
+    return permissionCodes.includes('*');
   const parts = permissionCode.split('.');
   for (let i = parts.length - 1; i > 0; i--) {
     const wildcard = parts.slice(0, i).join('.') + '.*';

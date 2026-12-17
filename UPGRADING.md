@@ -4,6 +4,14 @@ Read this when a project built from this template pulls newer template code.
 Entries are newest first. Apply **every entry dated after the template version
 the project last pulled**, oldest of those first.
 
+## 2026-12-17 活动中心与积分消费顺序
+
+- 启用积分的站点先备份数据库，核对数据库方言，手工把三张 reward 表及索引和所需导入移植到本地工作 schema。不要覆盖子站原有字段。更新代码前完成结构准备。自动部署不会执行本次迁移。
+- 已有站点在获准后按实际方言执行一次 drizzle/rewards/001.postgres.sql、001.sqlite.sql 或 001.mysql.sql 中的一份，先确认三张表都不存在。它们是独立审阅的增量脚本，不在 Drizzle 自动迁移日志中。PostgreSQL 在事务中执行，完成后核对三张表和唯一索引并在站点迁移记录中登记。已有自动迁移链的项目应将等价变更纳入原迁移链，不能重复执行两种方式。
+- 在已选定目标环境、数据库连接和对应 schema 后运行 node --import tsx scripts/upgrade-rewards-rbac.ts 预览六项权限。获准后追加 --apply 仅补缺失定义，不重置已有角色。按需显式授权活动写操作。不要重跑初始化脚本。
+- 默认不创建活动。积分消费统一优先即将过期的批次，永久有效最后。回退前暂停活动，确认停止领取，再回退应用，保留表、权限、已到账积分和历史。旧版应用可能无法显示新场景名称。
+- 详见[活动运营与验收](docs/rewards.md)。
+
 ## How to upgrade (every time)
 
 1. **Find the baseline.** The last template commit the project took. Check

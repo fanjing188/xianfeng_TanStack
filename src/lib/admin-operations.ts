@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { campaignSchema, policySchema } from './guest-policy';
+import { rewardConfig, rewardEdit, rewardRef } from './rewards';
 
 // The shared contract for REST, MCP, documentation, and permission discovery.
 const id = z.string().min(1).max(191);
@@ -81,6 +82,55 @@ function op(
 }
 
 export const adminOperations: AdminOperation[] = [
+  op(
+    'rewards_read',
+    'Read credit reward campaigns.',
+    'rewards.read',
+    'GET',
+    'rewards',
+    z.object({ ...page, campaign: z.uuid().optional() }).strict()
+  ),
+  op(
+    'rewards_create',
+    'Create credit reward campaigns.',
+    'rewards.create',
+    'POST',
+    'rewards',
+    z.object({ config: rewardConfig }).strict()
+  ),
+  op(
+    'rewards_update',
+    'Update credit reward campaigns.',
+    'rewards.update',
+    'PUT',
+    'rewards',
+    rewardEdit
+  ),
+  op(
+    'rewards_publish',
+    'Publish credit reward campaigns.',
+    'rewards.publish',
+    'POST',
+    'rewards/publish',
+    rewardRef
+  ),
+  op(
+    'rewards_pause',
+    'Pause credit reward campaigns.',
+    'rewards.pause',
+    'POST',
+    'rewards/pause',
+    rewardRef
+  ),
+  op(
+    'rewards_end',
+    'End credit reward campaigns.',
+    'rewards.end',
+    'POST',
+    'rewards/end',
+    rewardRef
+  ),
+
   op(
     'guest_overview',
     'Read visitor, campaign and budget statistics.',

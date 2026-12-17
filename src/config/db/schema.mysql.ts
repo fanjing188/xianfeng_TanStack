@@ -848,3 +848,49 @@ export const riskRule = table('risk_rule', {
   revision: int('revision').notNull(),
   data: longtext('data').notNull(),
 });
+
+export const rewardCampaign = table(
+  'reward_campaign',
+  {
+    id: varchar191('id').primaryKey(),
+    status: varchar191('status').notNull(),
+    revision: int('revision').notNull(),
+    config: text('config').notNull(),
+    issued: int('issued').notNull(),
+  },
+  (t) => [index('idx_reward_campaign_0').on(t.status)]
+);
+
+export const rewardDailyUsage = table(
+  'reward_daily_usage',
+  {
+    id: varchar191('id').primaryKey(),
+    campaignId: varchar191('campaign_id').notNull(),
+    day: varchar191('day').notNull(),
+    issued: int('issued').notNull(),
+    claims: int('claims').notNull(),
+  },
+  (t) => [uniqueIndex('idx_reward_daily_usage_0').on(t.campaignId, t.day)]
+);
+
+export const rewardClaim = table(
+  'reward_claim',
+  {
+    id: varchar191('id').primaryKey(),
+    campaignId: varchar191('campaign_id').notNull(),
+    userId: varchar191('user_id').notNull(),
+    period: varchar191('period').notNull(),
+    amount: int('amount').notNull(),
+    creditId: varchar191('credit_id').notNull(),
+    claimedAt: varchar191('claimed_at').notNull(),
+    expiresAt: varchar191('expires_at'),
+    title: text('title').notNull(),
+  },
+  (t) => [
+    uniqueIndex('idx_reward_claim_0').on(t.campaignId, t.userId, t.period),
+    uniqueIndex('idx_reward_claim_1').on(t.creditId),
+    index('idx_reward_claim_2').on(t.userId, t.claimedAt),
+    index('idx_reward_claim_3').on(t.campaignId, t.claimedAt),
+    index('idx_reward_claim_4').on(t.claimedAt),
+  ]
+);

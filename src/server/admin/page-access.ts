@@ -29,6 +29,11 @@ export async function getAdminPageAccess(request: Request, pathname: string) {
     return 'denied' as const;
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session?.user) return 'sign-in' as const;
+  if (
+    hasPathPrefix(pathname, panel + '/rewards') &&
+    !(await hasPermission(session.user.id, 'admin.rewards.read'))
+  )
+    return 'denied' as const;
   return (await hasPermission(session.user.id, 'admin.*'))
     ? ('allowed' as const)
     : ('denied' as const);

@@ -411,6 +411,48 @@ const defaultPermissions = [
     description: 'Reply to and update support tickets',
   },
 
+  {
+    code: 'admin.rewards.read',
+    resource: 'rewards',
+    action: 'read',
+    title: 'Read rewards',
+    description: 'Read credit rewards',
+  },
+  {
+    code: 'admin.rewards.create',
+    resource: 'rewards',
+    action: 'create',
+    title: 'Create rewards',
+    description: 'Create credit rewards',
+  },
+  {
+    code: 'admin.rewards.update',
+    resource: 'rewards',
+    action: 'update',
+    title: 'Update rewards',
+    description: 'Update credit rewards',
+  },
+  {
+    code: 'admin.rewards.publish',
+    resource: 'rewards',
+    action: 'publish',
+    title: 'Publish rewards',
+    description: 'Publish credit rewards',
+  },
+  {
+    code: 'admin.rewards.pause',
+    resource: 'rewards',
+    action: 'pause',
+    title: 'Pause rewards',
+    description: 'Pause credit rewards',
+  },
+  {
+    code: 'admin.rewards.end',
+    resource: 'rewards',
+    action: 'end',
+    title: 'End rewards',
+    description: 'End credit rewards',
+  },
   // Wildcard permission for super admin
   {
     code: '*',

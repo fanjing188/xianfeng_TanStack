@@ -950,3 +950,49 @@ export const riskRule = table('risk_rule', {
   revision: integer('revision').notNull(),
   data: text('data').notNull(),
 });
+
+export const rewardCampaign = table(
+  'reward_campaign',
+  {
+    id: text('id').primaryKey(),
+    status: text('status').notNull(),
+    revision: integer('revision').notNull(),
+    config: text('config').notNull(),
+    issued: integer('issued').notNull(),
+  },
+  (t) => [index('idx_reward_campaign_0').on(t.status)]
+);
+
+export const rewardDailyUsage = table(
+  'reward_daily_usage',
+  {
+    id: text('id').primaryKey(),
+    campaignId: text('campaign_id').notNull(),
+    day: text('day').notNull(),
+    issued: integer('issued').notNull(),
+    claims: integer('claims').notNull(),
+  },
+  (t) => [uniqueIndex('idx_reward_daily_usage_0').on(t.campaignId, t.day)]
+);
+
+export const rewardClaim = table(
+  'reward_claim',
+  {
+    id: text('id').primaryKey(),
+    campaignId: text('campaign_id').notNull(),
+    userId: text('user_id').notNull(),
+    period: text('period').notNull(),
+    amount: integer('amount').notNull(),
+    creditId: text('credit_id').notNull(),
+    claimedAt: text('claimed_at').notNull(),
+    expiresAt: text('expires_at'),
+    title: text('title').notNull(),
+  },
+  (t) => [
+    uniqueIndex('idx_reward_claim_0').on(t.campaignId, t.userId, t.period),
+    uniqueIndex('idx_reward_claim_1').on(t.creditId),
+    index('idx_reward_claim_2').on(t.userId, t.claimedAt),
+    index('idx_reward_claim_3').on(t.campaignId, t.claimedAt),
+    index('idx_reward_claim_4').on(t.claimedAt),
+  ]
+);

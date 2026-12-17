@@ -91,7 +91,8 @@ export async function getBalance(userId: string): Promise<number> {
 
 // --- Grant ---
 
-export async function grant(params: {
+export function planGrant(params: {
+  transactionNo?: string;
   userId: string;
   userEmail?: string;
   credits: number;
@@ -105,7 +106,7 @@ export async function grant(params: {
     id: getUuid(),
     userId: params.userId,
     userEmail: params.userEmail || '',
-    transactionNo: getSnowId(),
+    transactionNo: params.transactionNo ?? getSnowId(),
     transactionType: CreditTransactionType.GRANT,
     transactionScene: params.scene || CreditTransactionScene.GIFT,
     credits: params.credits,
@@ -117,7 +118,11 @@ export async function grant(params: {
     expiresAt: params.expiresAt !== undefined ? params.expiresAt : null,
   };
 
-  await db().insert(credit).values(newCredit);
+  return { newCredit, step: (q: any) => q.insert(credit).values(newCredit) };
+}
+export async function grant(params: Parameters<typeof planGrant>[0]) {
+  const { newCredit, step } = planGrant(params);
+  await step(db());
   return newCredit;
 }
 
@@ -175,7 +180,12 @@ export async function planConsume(params: {
     .select()
     .from(credit)
     .where(validCreditConditions(userId))
-    .orderBy(asc(credit.expiresAt))
+    .orderBy(
+      sql`case when ${credit.expiresAt} is null then 1 else 0 end`,
+      asc(credit.expiresAt),
+      asc(credit.createdAt),
+      asc(credit.id)
+    )
     .limit(10_000);
 
   let remainingToConsume = amount;

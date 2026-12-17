@@ -204,6 +204,13 @@ function AccountLayout({ showGuestCenter }: { showGuestCenter: boolean }) {
       show: showGuestCenter,
     },
     {
+      href: '/settings/rewards',
+      label: m['rewards.title'](),
+      icon: Coins,
+      group: accountGroup,
+      show: features.credits,
+    },
+    {
       href: '/settings/credits',
       label: m['settings.nav.credits'](),
       icon: Coins,

@@ -1169,3 +1169,80 @@ test('signup source falls back to the referrer host, preserving raw filters and 
   );
   assert.equal((await report({ utm_source: '' })).totals.signups, 3);
 });
+
+test('rewards: verified owners, 100 concurrent retries, cap race and reversible spending', async () => {
+  const { create, change, history, redeem, dashboard, list } =
+    await import('@/modules/rewards/service');
+  const { claimReward } = await import('@/server/rewards/claim');
+  const { grant } = await import('@/modules/credits/service');
+  const config = {
+    kind: 'daily' as const,
+    en: 'Test',
+    zh: '测试',
+    descriptionEn: '',
+    descriptionZh: '',
+    image: '',
+    start: new Date(Date.now() - 60000).toISOString(),
+    end: new Date(Date.now() + 86400000 * 5).toISOString(),
+    offset: 480,
+    amount: 1,
+    dailyCap: 10,
+    totalCap: 20,
+    sort: 0,
+    expiry: 'days' as const,
+    days: 2,
+    until: '',
+  };
+  const id = await create(config);
+  await change(id, 1, 'publish');
+  await assert.rejects(claimReward(id, 'u0'), /forbidden/);
+  for (let i = 0; i < 102; i++)
+    await db()
+      .insert(schema.user)
+      .values({
+        id: 'reward' + i,
+        name: 'R',
+        email: 'reward' + i + '@example.test',
+        emailVerified: true,
+        type: i === 101 ? 'guest' : 'user',
+      });
+  await assert.rejects(claimReward(id, 'reward101'), /forbidden/);
+  const race = await Promise.all(
+    Array.from({ length: 100 }, () => claimReward(id, 'reward0'))
+  );
+  assert.equal(race.filter((r) => !r.repeated).length, 1);
+  assert.equal(await getBalance('reward0'), 1);
+  assert.equal((await history('reward0')).length, 1);
+  assert.equal((await list('reward0')).offers[0].state, 'claimed');
+  await change(id, 2, 'pause');
+  await assert.rejects(claimReward(id, 'reward1'));
+  await assert.rejects(change(id, 2, 'publish'));
+  await change(id, 3, 'publish');
+  await assert.rejects(
+    redeem(id, 'reward1', () => ({
+      creditId: 'bad',
+      step: (q) => q.insert(schema.credit).values({ id: 'bad' }),
+    }))
+  );
+  assert.equal((await history('reward1')).length, 0);
+  assert.equal((await dashboard()).campaigns[0].issued, 1);
+  const once = await create({ ...config, kind: 'once', totalCap: 10 });
+  await change(once, 1, 'publish');
+  const many = await Promise.allSettled(
+    Array.from({ length: 100 }, (_, i) => claimReward(once, 'reward' + (i + 1)))
+  );
+  assert.equal(many.filter((r) => r.status === 'fulfilled').length, 10);
+  assert.equal((await history(undefined, once)).length, 10);
+  assert.equal(
+    (await dashboard()).campaigns.find((r) => r.id === once)?.issued,
+    10
+  );
+  await grant({ userId: 'reward0', credits: 2 });
+  const spend = await consume({ userId: 'reward0', credits: 2 });
+  assert.equal((await history('reward0'))[0].remaining, 0);
+  assert.ok(spend.consumedCredit);
+  await revoke(spend.consumedCredit.id);
+  assert.equal((await history('reward0'))[0].remaining, 1);
+  await change(id, 4, 'end');
+  await assert.rejects(claimReward(id, 'reward1'));
+});

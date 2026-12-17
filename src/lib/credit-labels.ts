@@ -25,11 +25,13 @@ type OrderFeature = {
 };
 
 export type UserCreditFeature =
+  | { kind: 'campaign'; title: string }
   | AiToolFeature
   | OrderFeature
   | { kind: 'system' };
 
 export type CreditFeature =
+  | { kind: 'campaign'; title: string }
   | (AiToolFeature & {
       model?: string;
       ratio?: string;
@@ -40,6 +42,8 @@ export type CreditFeature =
   | { kind: 'system'; detail?: string };
 
 const sceneLabels = {
+  daily_checkin: m['rewards.daily'],
+  campaign_reward: m['rewards.once'],
   ai_task: m['admin.credits.scene_ai_task'],
   payment: m['admin.credits.scene_payment'],
   subscription: m['admin.credits.scene_subscription'],
@@ -90,6 +94,8 @@ export function creditFeatureLabel(
   feature?: CreditFeature | UserCreditFeature | null
 ): string {
   switch (feature?.kind) {
+    case 'campaign':
+      return feature.title;
     case 'ai_tool': {
       const tool = creditToolLabel(feature);
       return feature.mode ? `${tool} · ${creditModeLabel(feature.mode)}` : tool;
