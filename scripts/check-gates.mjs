@@ -89,7 +89,7 @@ try {
       continue;
     }
     // Guest checkout tests also resolve the localized payment return URL.
-    if (!compiledMessages && ['test:admin', 'test:tasks'].includes(command)) {
+    if (!compiledMessages && ['test:admin', 'test:tasks', 'test:traffic'].includes(command)) {
       compiledMessages = true;
       execFileSync(
         process.execPath,

@@ -4,6 +4,13 @@ Read this when a project built from this template pulls newer template code.
 Entries are newest first. Apply **every entry dated after the template version
 the project last pulled**, oldest of those first.
 
+## 可选第一方流量分析
+
+- 默认关闭。先按站点方言审阅并迁移 traffic_hourly_stat、traffic_visit_log 及索引，手工同步工作 schema，再在 src/product/site.json 的 overrides 设置 trafficAnalytics 为 true。需要已有 admin、database 和 serverApi。
+- 新增脚本 drizzle/traffic/001.{sqlite,postgres,mysql}.sql；仅选当前方言在审阅后执行一次。src/product/traffic.ts 配置允许公开采集的页面路径与业务事件。
+- 为获准查看数据的管理员补充 admin.analytics.traffic.read。既有角色不要重新初始化。配置可信边缘头参见 docs/cloudflare-traffic-headers.md。启用前核实隐私声明与信标同意设置。
+- 回退时关闭开关，保留统计表及历史数据。数据库变更单独授权。
+
 ## 2026-12-17 活动运营后台
 
 - 统一入口为 `/admin/activities`，自定义后台请使用相应前缀。删除旧页面 `/admin/guest` 和 `/admin/rewards`，旧书签不再跳转。管理 API 未更名。升级时刷新已打开的后台标签页。

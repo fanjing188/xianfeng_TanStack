@@ -52,6 +52,7 @@
     "verify:product": "node scripts/verify.mjs product",
     "verify:ui": "node scripts/verify.mjs ui",
     "verify:full": "node scripts/verify.mjs full",
+    "test:traffic": "node --import tsx --test tests/admin-traffic-api.test.ts tests/client-traffic-probe.test.ts tests/traffic-classifier.test.ts tests/traffic-service.test.ts",
     "test:product": "node --import tsx --test tests/site*.test.ts tests/template.test.ts"
   },
   "lint-staged": {

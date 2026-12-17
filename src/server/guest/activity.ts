@@ -1,3 +1,5 @@
+import { capabilities } from '@/product/capabilities';
+import { getNetworkRiskSignal } from '@/server/traffic/collector';
 import { eq, sql } from 'drizzle-orm';
 
 import { db } from '@/core/db';
@@ -21,6 +23,7 @@ import {
   riskRule,
   promotionUsage as usage,
 } from '@/config/db/schema';
+import { markHumanVerified } from '@/modules/traffic/service';
 import { campaignSchema, type Campaign } from '@/lib/guest-policy';
 
 import type { Visitor } from './identity';
@@ -132,11 +135,14 @@ export async function quote(a: GuestAttempt) {
       campaign: 'paid',
       remaining: 0,
       verify: false,
+      trafficChallenge: false,
       cost: 0,
       limits,
       checks,
     };
   if (!ip || cfg.paused) throw new Denied('trial_unavailable');
+  const trafficChallenge =
+    capabilities.trafficAnalytics && getNetworkRiskSignal(ip).highRisk;
   for (const k of keys) {
     const rule = await row(riskRule, k);
     checks.push(
@@ -180,6 +186,7 @@ export async function quote(a: GuestAttempt) {
     }
     if (remaining < 1) continue;
     const verify =
+      trafficChallenge ||
       cfg.challenge === 'always' ||
       (cfg.challenge === 'first' && (!used[1] || used[2] > used[1]));
     checks.push(
@@ -201,6 +208,7 @@ export async function quote(a: GuestAttempt) {
       campaign: c.id,
       remaining,
       verify,
+      trafficChallenge,
       cost: a.offer.maxCost,
       limits,
       checks,
@@ -219,8 +227,13 @@ export async function admit(
     if (!a.paid)
       await throttle('try-ip:' + requireNetwork(a.request), 60, 60000);
     const x = await quote(a);
-    if (x.verify && !(await challenge(a.token)))
-      throw new Denied('challenge_required');
+    if (x.verify) {
+      if (x.trafficChallenge)
+        await audit(owner, 'traffic_automated_challenge').catch(() => {});
+      if (!(await challenge(a.token))) throw new Denied('challenge_required');
+      if (capabilities.trafficAnalytics)
+        await markHumanVerified(network(a.request));
+    }
     if (
       x.end &&
       x.zone &&

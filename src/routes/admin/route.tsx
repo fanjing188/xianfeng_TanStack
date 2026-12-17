@@ -8,6 +8,7 @@ import { createServerFn } from '@tanstack/react-start';
 import { sitePathAccess } from '@/product/access';
 import { capabilities } from '@/product/capabilities';
 import {
+  Activity,
   Bot,
   CreditCard,
   FolderOpen,
@@ -66,6 +67,12 @@ function AdminLayout() {
       href: '/admin',
       label: m['admin.nav.overview'](),
       icon: LayoutDashboard,
+      group,
+    },
+    {
+      href: '/admin/traffic',
+      label: m['admin.traffic.nav'](),
+      icon: Activity,
       group,
     },
     {

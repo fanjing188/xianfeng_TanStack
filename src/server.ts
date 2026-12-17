@@ -100,7 +100,15 @@ export default {
     // Wrap the whole request so anything before/after the handler shares
     // the same db client too.
     return capabilities.database
-      ? runWithDbScope(() => handleRequest(req))
+      ? runWithDbScope(async () => {
+          const response = await handleRequest(req);
+          if (capabilities.trafficAnalytics) {
+            const { observeServerRequest } =
+              await import('@/server/traffic/collector');
+            await observeServerRequest(req, response);
+          }
+          return response;
+        })
       : handleRequest(req);
   },
 };

@@ -51,6 +51,16 @@ const funnelDimensions = [
   'country',
 ] as const;
 const funnelDimension = z.enum(funnelDimensions);
+const trafficRange = z.enum(['24h', '7d', '30d']).optional();
+const trafficClass = z.enum([
+  'human_engaged',
+  'human_passive',
+  'bot_search',
+  'bot_ai',
+  'bot_preview',
+  'bot_automated',
+  'suspected_bot',
+]);
 const remove = z.object({ id }).strict();
 
 export interface AdminOperation {
@@ -321,6 +331,51 @@ export const adminOperations: AdminOperation[] = [
         ...Object.fromEntries(
           funnelDimensions.map((d) => [d, z.string().max(500).optional()])
         ),
+      })
+      .strict()
+  ),
+  op(
+    'analytics_traffic_overview',
+    'Read traffic composition and trends.',
+    'analytics.traffic.read',
+    'GET',
+    'analytics/traffic/overview',
+    z.object({ range: trafficRange }).strict()
+  ),
+  op(
+    'analytics_traffic_bots',
+    'Read crawler activity and suspicious network summaries.',
+    'analytics.traffic.read',
+    'GET',
+    'analytics/traffic/bots',
+    z.object({ range: trafficRange }).strict()
+  ),
+  op(
+    'analytics_traffic_funnel',
+    'Read the human traffic funnel with optional source, country and landing page filters.',
+    'analytics.traffic.read',
+    'GET',
+    'analytics/traffic/funnel',
+    z
+      .object({
+        range: trafficRange,
+        source: short.optional(),
+        country: short.optional(),
+        pathGroup: short.optional(),
+      })
+      .strict()
+  ),
+  op(
+    'analytics_traffic_samples',
+    'Read paginated traffic classification samples.',
+    'analytics.traffic.read',
+    'GET',
+    'analytics/traffic/samples',
+    z
+      .object({
+        ...search,
+        range: trafficRange,
+        trafficClass: trafficClass.optional(),
       })
       .strict()
   ),

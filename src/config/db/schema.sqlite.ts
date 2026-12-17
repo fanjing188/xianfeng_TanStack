@@ -996,3 +996,77 @@ export const rewardClaim = table(
     index('idx_reward_claim_4').on(t.claimedAt),
   ]
 );
+
+// ─── Traffic analytics ───────────────────────────────────────────────────────
+
+export const trafficHourlyStat = table(
+  'traffic_hourly_stat',
+  {
+    id: text('id').primaryKey(),
+    hourBucket: text('hour_bucket').notNull(),
+    pathGroup: text('path_group').notNull(),
+    trafficClass: text('traffic_class').notNull(),
+    botFamily: text('bot_family').notNull(),
+    country: text('country').notNull(),
+    sourceHost: text('source_host').notNull(),
+    deviceType: text('device_type').notNull(),
+    requests: integer('requests').notNull(),
+    uniqueVisitors: integer('unique_visitors').notNull(),
+    engagedVisitors: integer('engaged_visitors').notNull(),
+    status2xx: integer('status_2xx').notNull(),
+    status3xx: integer('status_3xx').notNull(),
+    status4xx: integer('status_4xx').notNull(),
+    status5xx: integer('status_5xx').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_traffic_hourly_dimension').on(
+      t.hourBucket,
+      t.pathGroup,
+      t.trafficClass,
+      t.botFamily,
+      t.country,
+      t.sourceHost,
+      t.deviceType
+    ),
+    index('idx_traffic_hourly_bucket').on(t.hourBucket),
+  ]
+);
+
+export const trafficVisitLog = table(
+  'traffic_visit_log',
+  {
+    id: text('id').primaryKey(),
+    networkHash: text('network_hash').notNull(),
+    path: text('path').notNull(),
+    pathGroup: text('path_group').notNull(),
+    statusCode: integer('status_code').notNull(),
+    trafficClass: text('traffic_class').notNull(),
+    botFamily: text('bot_family').notNull(),
+    score: integer('score').notNull(),
+    reasons: text('reasons').notNull(),
+    country: text('country').notNull(),
+    asn: text('asn').notNull(),
+    sourceHost: text('source_host').notNull(),
+    utmSource: text('utm_source').notNull(),
+    deviceType: text('device_type').notNull(),
+    jsVerified: integer('js_verified').notNull(),
+    humanEngaged: integer('human_engaged').notNull(),
+    dwellBucket: text('dwell_bucket').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_traffic_visit_created').on(t.createdAt),
+    index('idx_traffic_visit_network_path').on(
+      t.networkHash,
+      t.path,
+      t.createdAt
+    ),
+    index('idx_traffic_visit_class').on(t.trafficClass),
+  ]
+);
+
+export type TrafficHourlyStat = typeof trafficHourlyStat.$inferSelect;
+export type NewTrafficHourlyStat = typeof trafficHourlyStat.$inferInsert;
+export type TrafficVisitLog = typeof trafficVisitLog.$inferSelect;
+export type NewTrafficVisitLog = typeof trafficVisitLog.$inferInsert;

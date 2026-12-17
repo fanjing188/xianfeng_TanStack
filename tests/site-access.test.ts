@@ -236,7 +236,15 @@ test('Agent, MCP and HTTP share the same feature gates before privileged work', 
     },
   });
   for (const operation of adminOperations) {
-    assert(operationEnabled(operation, legacy), operation.name);
+    assert.equal(
+      operationEnabled(operation, legacy),
+      !operation.path.startsWith('/api/admin/analytics/traffic/'),
+      operation.name
+    );
+    assert(
+      operationEnabled(operation, { ...legacy, trafficAnalytics: true }),
+      operation.name
+    );
     assert(!operationEnabled(operation, server), operation.name);
     assert.equal(
       operationEnabled(operation, restricted),

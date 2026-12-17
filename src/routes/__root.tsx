@@ -44,6 +44,7 @@ import { Ads } from '@/components/analytics/ads';
 import { Clarity } from '@/components/analytics/clarity';
 import { GoogleAnalytics } from '@/components/analytics/google-analytics';
 import { Plausible } from '@/components/analytics/plausible';
+import { TrafficProbe } from '@/components/analytics/traffic-probe';
 import { CustomerService } from '@/components/customer-service';
 import { GoogleOneTap } from '@/components/google-one-tap';
 import { SandboxPreviewBridge } from '@/components/sandbox-preview-bridge';
@@ -204,6 +205,9 @@ function RootComponent() {
         disableTransitionOnChange
       >
         <Outlet />
+        {capabilities.trafficAnalytics && !isPrivatePage && adsAllowed && (
+          <TrafficProbe />
+        )}
         {!isPrivatePage && capabilities.ai && <TaskNotifications />}
         {!isPrivatePage && <SandboxPreviewBridge />}
         {/* Appearance on: toasts follow the theme (globals.css). */}

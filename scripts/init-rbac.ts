@@ -54,6 +54,15 @@ const defaultPermissions = [
     description: 'Access to admin area',
   },
 
+  {
+    code: 'admin.analytics.traffic.read',
+    resource: 'analytics.traffic',
+    action: 'read',
+    title: 'Read Traffic Analytics',
+    description:
+      'View traffic composition, crawler activity, funnels and classification samples',
+  },
+
   // Users management
   {
     code: 'admin.users.read',
@@ -490,6 +499,7 @@ const defaultRoles = [
       // code at seed time, which would silently hand out refunds (real money).
       // Refunds stay with super_admin or a dedicated role.
       'admin.payments.read',
+      'admin.analytics.traffic.read',
       'admin.payments.write',
       'admin.subscriptions.*',
       'admin.credits.*',
