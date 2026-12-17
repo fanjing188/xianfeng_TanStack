@@ -4,6 +4,7 @@ import {
   saveConfigs,
 } from '@/modules/config/service';
 import { getRoleByName, roleGrantsAdmin } from '@/modules/rbac/service';
+import { signupKeys, signupSchema, signupValues } from '@/lib/activity-admin';
 import { isValidEmbedSetting } from '@/lib/embed-ids';
 import { respData, respErr, respOk } from '@/lib/resp';
 
@@ -57,6 +58,12 @@ export async function POST({ request, actor }: AdminHandlerContext) {
       }
     }
 
+    const signupChanged = signupKeys.some((key) => Object.hasOwn(body, key));
+    if (
+      signupChanged &&
+      !signupSchema.safeParse(signupValues({ ...stored, ...body })).success
+    )
+      return respErr('Invalid signup bonus');
     await saveConfigs(body);
     return respOk(noStore);
   } catch (error: any) {

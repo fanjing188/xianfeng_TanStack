@@ -108,7 +108,11 @@ try {
       assert.ok(signup.ok(), String(signup.status()));
       const { user } = await signup.json();
       const get = async (url) => {
-        const res = await req.get(url);
+        let res = await req.get(url);
+        if (res.status() === 429) {
+          await delay(1100);
+          res = await req.get(url);
+        }
         const obj = await res.json();
         assert.equal(obj.code, 0, obj.message);
         return obj.data;
@@ -139,9 +143,56 @@ try {
       );
       const base = '/api/admin/rewards';
       const title = 'Daily ' + id.slice(0, 6);
-      await p.goto('/admin/rewards');
+      p.on('dialog', (d) => d.accept());
+      for (const old of ['guest', 'rewards'])
+        assert.equal(
+          (await req.get('/admin/' + old, { maxRedirects: 0 })).status(),
+          404
+        );
+      await p.goto('/admin/activities?kind=guest');
+      await expect(p).toHaveURL(/activities.*guest/);
+      await p.getByRole('button', { name: /Risk & budget|风控与预算/ }).click();
+      await expect(p.locator('form').first()).toBeVisible();
+      await p.goto('/admin/activities?kind=signup');
+      await p
+        .locator('[data-campaign=signup]')
+        .getByRole('button', { name: /Edit|编辑/ })
+        .click();
+      const form = p.getByRole('dialog');
+      await form.locator('[type=checkbox]').check();
+      await form.locator('[name=initial_credits_amount]').fill('1');
+      await form.locator('[name=initial_credits_valid_days]').fill('30');
+      await form.getByRole('button', { name: /Save|保存/ }).click();
+      await expect(form).toHaveCount(0);
+      assert.equal(
+        (await get('/api/admin/config')).initial_credits_amount,
+        '1'
+      );
+      await p.goto('/admin/settings');
+      await p
+        .locator('nav button')
+        .filter({ hasText: /^Users$|^用户$/ })
+        .click();
+      await expect(
+        p.locator('a[href*="activities?kind=signup"]')
+      ).toBeVisible();
+      await expect(p.locator('[name^="initial_credits_"]')).toHaveCount(0);
+      const saveRequest = p.waitForRequest(
+        (req) =>
+          req.url().endsWith('/api/admin/config') && req.method() === 'POST'
+      );
+      await p.getByRole('button', { name: /^Save$|^保存$/ }).click();
+      assert.ok(
+        !Object.keys((await saveRequest).postDataJSON()).some((k) =>
+          k.startsWith('initial_credits_')
+        )
+      );
+      await p.goto('/admin/activities');
+      await expect(p.locator('[data-campaign=signup]')).toBeVisible();
+      if (width === 390) assert.equal((await get('/api/credits')).balance, 1);
 
       await p.getByRole('button', { name: /New campaign|新建活动/ }).click();
+      await p.locator('[data-create=daily]').click();
       await p.locator('[name=en]').fill(title);
       await p.locator('[name=zh]').fill(title);
       await p.getByRole('button', { name: /^Save$|^保存$/ }).click();
@@ -162,6 +213,10 @@ try {
           name + ' overflow'
         );
       };
+      await p.goto('/admin/activities?tab=overview');
+      await expect(p.getByText(/Guest cost today|今日访客成本/)).toBeVisible();
+      await p.goto('/admin/activities');
+      await expect(p.getByText(title, { exact: true })).toBeVisible();
       await testLayout('admin');
       const report = await get(base),
         r = report.campaigns.find((c) => c.en === title);

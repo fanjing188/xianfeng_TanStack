@@ -28,7 +28,7 @@ const checkAdminPage = createServerFn()
   .handler(async ({ data }) => {
     const { getRequest, setResponseHeaders } =
       await import('@tanstack/react-start/server');
-    const { adminPageHeaders, getAdminPageAccess, getAdminSignInHref } =
+    const { adminPageHeaders, resolveAdminPage, getAdminSignInHref } =
       await import('@/server/admin/page-access');
     setResponseHeaders(new Headers(adminPageHeaders));
 
@@ -37,9 +37,10 @@ const checkAdminPage = createServerFn()
     if (url.origin !== new URL(request.url).origin) {
       return { access: 'denied' as const };
     }
-    const access = await getAdminPageAccess(request, url.pathname);
+    const { access, activity } = await resolveAdminPage(request, url.pathname);
     return {
       access,
+      activity,
       signInHref:
         access === 'sign-in' ? getAdminSignInHref(request, url) : null,
     };
@@ -47,10 +48,10 @@ const checkAdminPage = createServerFn()
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: async ({ location }) => {
-    const { access, signInHref } = await checkAdminPage({
+    const { access, signInHref, activity } = await checkAdminPage({
       data: location.publicHref,
     });
-    if (access === 'allowed') return;
+    if (access === 'allowed') return { activity: activity ?? [] };
     if (signInHref) throw redirect({ href: signInHref, reloadDocument: true });
     throw notFound();
   },
@@ -58,6 +59,7 @@ export const Route = createFileRoute('/admin')({
 });
 
 function AdminLayout() {
+  const { activity } = Route.useRouteContext();
   const group = m['common.systems.admin']();
   const navItems = [
     {
@@ -123,18 +125,24 @@ function AdminLayout() {
       icon: Bot,
     },
     {
-      href: '/admin/rewards',
-      label: m['rewards.admin'](),
+      href: '/admin/activities',
+      label: m['ops.title'](),
       icon: Gift,
     },
-    { href: '/admin/guest', label: m['guest.admin'](), icon: Shield },
+
     {
       href: '/admin/settings',
       label: m['admin.nav.settings'](),
       icon: Settings,
     },
     { href: '/', label: m['common.systems.home'](), icon: Home, newTab: true },
-  ].filter(({ href }) => href === '/' || allowed(href));
+  ].filter(
+    ({ href }) =>
+      href === '/' ||
+      (allowed(href) &&
+        (href !== '/admin/activities' ||
+          activity.some((code) => code.endsWith('.read'))))
+  );
 
   return (
     <AppLayout

@@ -1,21 +1,17 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
 
 import { tDynamic } from '@/core/i18n/dynamic';
 import { useCurrentLocale } from '@/core/i18n/navigation';
+import { rewardState } from '@/lib/activity-admin';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
 import type { Receipt, Reward, RewardConfig } from '@/lib/rewards';
 import { m } from '@/paraglide/messages.js';
 import { DataTable } from '@/components/data-table';
-import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
 import { RewardForm } from './-reward-form';
 
-export const Route = createFileRoute('/admin/rewards')({
-  component: Dashboard,
-});
 type Report = {
   campaigns: Reward[];
   todayPeople: number;
@@ -25,20 +21,24 @@ type Report = {
 const base = '/api/admin/rewards';
 const label = (key: string) => tDynamic('rewards.' + key);
 const date = (v: string) => new Date(v).toLocaleString();
-function status(r: Reward) {
-  if (r.status === 'draft') return 'draft';
-  if (Date.parse(r.end) <= Date.now()) return 'ended';
-  if (r.status === 'active' && Date.parse(r.start) > Date.now())
-    return 'scheduled';
-  return r.status;
-}
-function Dashboard() {
+export function useRewardAdmin(
+  can: (code: string) => boolean,
+  campaign: string,
+  filter: (id: string) => void,
+  done: (kind?: RewardConfig['kind']) => void
+) {
   const zh = useCurrentLocale() === 'zh',
     client = useQueryClient();
-  const [campaign, filter] = useState(''),
-    [page, setPage] = useState(1);
-  const [edit, setEdit] = useState<{ row?: Reward; copy: boolean }>();
+  const [paging, changePage] = useState({ campaign, page: 1 });
+  const page = paging.campaign === campaign ? paging.page : 1;
+  const setPage = (page: number) => changePage({ campaign, page });
+  const [edit, setEdit] = useState<{
+    row?: Reward;
+    copy: boolean;
+    kind: RewardConfig['kind'];
+  }>();
   const query = useQuery({
+    enabled: can('rewards.read'),
     queryKey: ['admin-rewards', campaign, page],
     queryFn: () =>
       apiGet<Report>(
@@ -63,8 +63,11 @@ function Dashboard() {
           ? apiPut(base, { ...ref, config })
           : apiPost(base + '/' + action, ref);
     },
-    onSettled: async (_, err) => {
-      if (!err) setEdit(undefined);
+    onSettled: async (_, err, input) => {
+      if (!err) {
+        setEdit(undefined);
+        done(input.config?.kind);
+      }
       await Promise.all(
         ['admin-rewards', 'rewards'].map((key) =>
           client.invalidateQueries({ queryKey: [key] })
@@ -79,30 +82,31 @@ function Dashboard() {
       {m['rewards.conflict']()}
     </p>
   );
-  const open = (row?: Reward, copy = false) => {
+  const open = (
+    row?: Reward,
+    copy = false,
+    kind: RewardConfig['kind'] = 'daily'
+  ) => {
     mutation.reset();
-    setEdit({ row, copy });
+    setEdit({ row, copy, kind });
   };
   const summary = {
     active: data
-      ? rows.filter((r) => status(r) === 'active').length
+      ? rows.filter((r) => rewardState(r, Date.now()) === 'active').length
       : undefined,
+    ...Object.fromEntries(
+      (['spent', 'remaining', 'expired'] as const).map((key) => [
+        key,
+        data ? rows.reduce((sum, r) => sum + r[key], 0) : undefined,
+      ])
+    ),
     todayPeople: data?.todayPeople,
     todayIssued: data?.todayIssued,
     issued: data ? rows.reduce((sum, r) => sum + r.issued, 0) : undefined,
   };
-  return (
-    <div className="min-w-0 space-y-5 p-3 sm:p-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">{m['rewards.admin']()}</h1>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => void query.refetch()}>
-            {m['rewards.refresh']()}
-          </Button>
-          <Button onClick={() => open()}>{m['rewards.new']()}</Button>
-        </div>
-      </header>
-      {query.isError && <p role="alert">{m['rewards.failed']()}</p>}
+  const overview = (
+    <>
+      {' '}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {Object.entries(summary).map(([k, v]) => (
           <div key={k} className="bg-card rounded-xl border p-4">
@@ -112,72 +116,52 @@ function Dashboard() {
         ))}
       </div>
       <p className="text-muted-foreground text-sm">{m['rewards.summary']()}</p>
-      {!edit && error}
-      {rows.map((r) => (
-        <article
-          key={r.id}
-          className="bg-card space-y-4 rounded-xl border p-4 text-sm"
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">
-              {zh ? r.zh : r.en}
-            </h2>
-            <span className="bg-muted rounded-full px-3 py-1">
-              {label(status(r))}
-            </span>
-            <span>
-              {label(r.kind)} · +{r.amount}
-            </span>
+    </>
+  );
+  const detail = (r: Reward) => (
+    <article
+      key={r.id}
+      className="bg-card space-y-4 rounded-xl border p-4 text-sm"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">
+          {zh ? r.zh : r.en}
+        </h2>
+        <span className="bg-muted rounded-full px-3 py-1">
+          {['day', 'cap'].includes(rewardState(r, Date.now()))
+            ? tDynamic('ops.' + rewardState(r, Date.now()))
+            : label(rewardState(r, Date.now()))}
+        </span>
+        <span>
+          {label(r.kind)} · +{r.amount}
+        </span>
+      </div>
+      <p>
+        {date(r.start)} – {date(r.end)} · UTC{r.offset >= 0 ? '+' : ''}
+        {r.offset / 60}
+      </p>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {Object.entries({
+          todayIssued: r.today + ' / ' + r.dailyCap,
+          issued: r.issued + ' / ' + r.totalCap,
+          left: r.totalCap - r.issued,
+          people: r.people,
+          claims: r.claims,
+          spent: r.spent,
+          remaining: r.remaining,
+          expired: r.expired,
+        }).map(([k, v]) => (
+          <div key={k}>
+            <span className="text-muted-foreground block">{label(k)}</span>
+            {v}
           </div>
-          <p>
-            {date(r.start)} – {date(r.end)} · UTC{r.offset >= 0 ? '+' : ''}
-            {r.offset / 60}
-          </p>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {Object.entries({
-              todayIssued: r.today + ' / ' + r.dailyCap,
-              issued: r.issued + ' / ' + r.totalCap,
-              left: r.totalCap - r.issued,
-              people: r.people,
-              claims: r.claims,
-              spent: r.spent,
-              remaining: r.remaining,
-              expired: r.expired,
-            }).map(([k, v]) => (
-              <div key={k}>
-                <span className="text-muted-foreground block">{label(k)}</span>
-                {v}
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {[
-              'copy',
-              ...(status(r) === 'ended'
-                ? []
-                : ['edit', r.status === 'active' ? 'pause' : 'publish', 'end']),
-            ].map((action) => (
-              <Button
-                key={action}
-                disabled={mutation.isPending}
-                size="sm"
-                variant={action === 'publish' ? 'default' : 'outline'}
-                onClick={() => {
-                  if (action === 'edit' || action === 'copy')
-                    open(r, action === 'copy');
-                  else if (
-                    action !== 'end' ||
-                    window.confirm(m['rewards.confirm']())
-                  )
-                    mutation.mutate({ action, row: r });
-                }}
-              >
-                {label(action === 'end' ? 'endAction' : action)}
-              </Button>
-            ))}
-          </div>
-        </article>
-      ))}
+        ))}
+      </div>
+    </article>
+  );
+  const dialogs = (
+    <>
+      {!edit && error}{' '}
       <Dialog
         open={!!edit}
         onOpenChange={(v) => {
@@ -193,6 +177,7 @@ function Dashboard() {
           </DialogTitle>
           {edit && (
             <RewardForm
+              initialKind={edit.kind}
               original={edit.row}
               copy={edit.copy}
               pending={mutation.isPending}
@@ -208,6 +193,11 @@ function Dashboard() {
           {error}
         </DialogContent>
       </Dialog>
+    </>
+  );
+  const records = (
+    <>
+      {' '}
       <h2 className="text-lg font-semibold">{m['rewards.history']()}</h2>
       <select
         className="bg-background max-w-full rounded-md border p-2"
@@ -253,6 +243,7 @@ function Dashboard() {
           },
         ]}
       />
-    </div>
+    </>
   );
+  return { query, overview, dialogs, records, detail, mutation, open };
 }

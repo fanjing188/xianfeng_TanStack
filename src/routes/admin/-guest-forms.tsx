@@ -129,6 +129,7 @@ function Field({
       <span className="font-medium">{label}</span>
       {name === 'status' ? (
         <select
+          disabled
           className={selectClass}
           value={String(value)}
           onChange={(e) => change(e.target.value)}
@@ -217,7 +218,13 @@ export function CampaignForm({
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!busy && valid.success) save({ id, revision, ...valid.data });
+        if (!busy && valid.success)
+          save({
+            id,
+            revision,
+            ...valid.data,
+            status: revision === 0 ? 'draft' : activity.status,
+          });
       }}
     >
       {campaignGroups.map(({ title, keys }) => (

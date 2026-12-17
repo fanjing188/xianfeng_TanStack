@@ -4,6 +4,12 @@ Read this when a project built from this template pulls newer template code.
 Entries are newest first. Apply **every entry dated after the template version
 the project last pulled**, oldest of those first.
 
+## 2026-12-17 活动运营后台
+
+- 统一入口为 `/admin/activities`，自定义后台请使用相应前缀。删除旧页面 `/admin/guest` 和 `/admin/rewards`，旧书签不再跳转。管理 API 未更名。升级时刷新已打开的后台标签页。
+- 用户设置中的注册赠点迁至活动运营，仍由认证系统读取原四项配置自动发放。母模板不限制注册奖励为 1 积分，派生站需保留自身访客策略。
+- 本次后台整合不增加表、权限码或历史数据迁移。尚未接入积分活动的站点仍需完成下方原有升级步骤。
+
 ## 2026-12-17 活动中心与积分消费顺序
 
 - 启用积分的站点先备份数据库，核对数据库方言，手工把三张 reward 表及索引和所需导入移植到本地工作 schema。不要覆盖子站原有字段。更新代码前完成结构准备。自动部署不会执行本次迁移。

@@ -16,11 +16,13 @@ const local = (value: string) =>
         .slice(0, 19)
     : '';
 export function RewardForm({
+  initialKind,
   original,
   copy,
   save,
   pending,
 }: {
+  initialKind: RewardConfig['kind'];
   original?: Reward;
   copy: boolean;
   save: (c: RewardConfig) => void;
@@ -29,7 +31,7 @@ export function RewardForm({
   const start = new Date().toISOString(),
     end = new Date(Date.now() + 7 * 86400000).toISOString();
   const initial: RewardConfig = {
-    kind: 'daily',
+    kind: initialKind,
     en: '',
     zh: '',
     descriptionEn: '',

@@ -124,16 +124,20 @@ function attemptStatuses() {
 }
 
 export function AttemptsTable({
+  campaign,
+  setCampaign,
   data,
   restrict,
   busy,
 }: {
+  campaign: string;
+  setCampaign: (id: string) => void;
   data: Report;
   restrict: Restrict;
   busy: boolean;
 }) {
   const [status, setStatus] = useState('');
-  const [campaign, setCampaign] = useState('');
+
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const rows = data.attempts.filter(

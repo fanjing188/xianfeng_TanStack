@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
 import {
   Activity,
   CircleDollarSign,
@@ -23,9 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
-import { Campaigns } from './-guest-campaigns';
 import { CampaignForm, PolicyForm } from './-guest-forms';
 import {
   badgeTone,
@@ -42,7 +39,6 @@ import {
   VisitorsTable,
 } from './-guest-tables';
 
-export const Route = createFileRoute('/admin/guest')({ component: Dashboard });
 const url = '/api/admin/guest';
 
 function BudgetOverview({ data }: { data: Report }) {
@@ -82,11 +78,18 @@ function BudgetOverview({ data }: { data: Report }) {
   );
 }
 
-function Dashboard() {
+export function useGuestAdmin(
+  can: (code: string) => boolean,
+  section: string,
+  campaign: string,
+  go: (id: string) => void,
+  filter: (id: string) => void
+) {
   const [editing, edit] = useState<GuestActivity>();
   const [pauseOpen, setPauseOpen] = useState(false);
   const report = useQuery({
     queryKey: ['admin-guest'],
+    enabled: can('guest.read'),
     queryFn: () => apiGet<Report>(url),
     refetchInterval: 15_000,
     refetchOnWindowFocus: false,
@@ -100,23 +103,19 @@ function Dashboard() {
         : 'id' in value
           ? apiPut(url, value)
           : apiPost(url, value),
-    onSuccess: async () => {
+    onSuccess: async (_, value) => {
       edit(undefined);
       setPauseOpen(false);
       await report.refetch();
+      if ('id' in value && !('hours' in value) && !value.revision) go(value.id);
       toast.success(m['guest.admin.saved']());
     },
     onError: (error) => toast.error(error.message),
   });
   const data = report.data;
-  if (!data)
-    return (
-      <p className="p-4 text-sm" role="status">
-        {report.isError
-          ? m['guest.admin.denied']()
-          : m['guest.admin.loading']()}
-      </p>
-    );
+  const core = { report, edit, save };
+  if (!can('guest.read') || !data)
+    return { ...core, overview: null, risk: null, panel: null, dialogs: null };
   const now = Date.now();
   const stopped = data.cfg.paused || !data.cfg.submit;
   const restrict = (id: string, hours: number) => save.mutate({ id, hours });
@@ -140,36 +139,30 @@ function Dashboard() {
       icon: Percent,
     },
   ];
-  const tabs = [
-    {
-      id: 'campaigns',
-      label: m['guest.admin.campaigns'](),
-      count: data.campaigns.length,
-    },
-    {
-      id: 'attempts',
-      label: m['guest.admin.attempts'](),
-      count: data.attempts.length,
-    },
-    {
-      id: 'visitors',
-      label: m['guest.admin.visitor_list'](),
-      count: data.visitors.length,
-    },
-    {
-      id: 'events',
-      label: m['guest.admin.events'](),
-      count: data.events.length,
-    },
-    {
-      id: 'blocks',
-      label: m['guest.admin.blocks'](),
-      count: data.blocks.length,
-    },
-    { id: 'policy', label: m['guest.admin.policy']() },
-  ];
-  return (
-    <div className="min-w-0 space-y-4 p-4 md:p-6">
+  const overview = (
+    <>
+      {' '}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {stats.map(({ label, value, icon: Icon }) => (
+          <Card key={label} size="sm" className="min-w-0">
+            <CardContent className="space-y-1">
+              <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                <Icon aria-hidden="true" className="size-4 shrink-0" />
+                {label}
+              </div>
+              <div className="text-2xl font-semibold tracking-tight tabular-nums">
+                {value}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      <BudgetOverview data={data} />
+    </>
+  );
+  const risk = (
+    <div className="space-y-4">
+      {' '}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -191,94 +184,57 @@ function Dashboard() {
             {m['guest.admin.hint']()}
           </p>
         </div>
-        <Button
-          variant="destructive"
-          disabled={save.isPending || data.cfg.paused}
-          onClick={() => setPauseOpen(true)}
-        >
-          <ShieldAlert data-icon="inline-start" />
-          {m['guest.admin.stop']()}
-        </Button>
+        {can('guest.configure') && (
+          <Button
+            variant="destructive"
+            disabled={save.isPending || data.cfg.paused}
+            onClick={() => setPauseOpen(true)}
+          >
+            <ShieldAlert data-icon="inline-start" />
+            {m['guest.admin.stop']()}
+          </Button>
+        )}
       </header>
-
-      {report.isError && (
-        <p role="status" className="text-destructive text-sm">
-          {m['guest.admin.refresh_failed']()}
-        </p>
-      )}
-
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {stats.map(({ label, value, icon: Icon }) => (
-          <Card key={label} size="sm" className="min-w-0">
-            <CardContent className="space-y-1">
-              <div className="text-muted-foreground flex items-center gap-2 text-xs">
-                <Icon aria-hidden="true" className="size-4 shrink-0" />
-                {label}
-              </div>
-              <div className="text-2xl font-semibold tracking-tight tabular-nums">
-                {value}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
       <BudgetOverview data={data} />
-
-      <Tabs defaultValue="campaigns" className="min-w-0 flex-col">
-        <div className="min-w-0 overflow-x-auto rounded-lg">
-          <TabsList aria-label={m['guest.admin']()} className="h-10 min-w-max">
-            {tabs.map(({ id, label, count }) => (
-              <TabsTrigger value={id} key={id} className="px-2.5">
-                {label}
-                {count !== undefined && (
-                  <span className="bg-muted rounded-full px-1.5 text-xs tabular-nums">
-                    {count}
-                  </span>
-                )}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
-        <TabsContent value="campaigns" className="min-w-0 pt-2">
-          <Campaigns
-            data={data}
-            now={now}
-            edit={edit}
-            save={save.mutate}
-            busy={save.isPending}
-          />
-        </TabsContent>
-        <TabsContent value="attempts" className="min-w-0 pt-2">
-          <AttemptsTable
-            data={data}
-            restrict={restrict}
-            busy={save.isPending}
-          />
-        </TabsContent>
-        <TabsContent value="visitors" className="min-w-0 pt-2">
-          <VisitorsTable visitors={data.visitors} />
-        </TabsContent>
-        <TabsContent value="events" className="min-w-0 pt-2">
-          <EventsTable events={data.events} />
-        </TabsContent>
-        <TabsContent value="blocks" className="min-w-0 pt-2">
-          <BlocksTable
-            blocks={data.blocks}
-            restrict={restrict}
-            busy={save.isPending}
-            now={now}
-          />
-        </TabsContent>
-        <TabsContent value="policy" className="min-w-0 pt-2">
+    </div>
+  );
+  const panel = (
+    <>
+      {section === 'attempts' && (
+        <AttemptsTable
+          key={campaign}
+          campaign={campaign}
+          setCampaign={filter}
+          data={data}
+          restrict={restrict}
+          busy={save.isPending || !can('risk.restrict')}
+        />
+      )}
+      {section === 'visitors' && <VisitorsTable visitors={data.visitors} />}
+      {section === 'events' && <EventsTable events={data.events} />}
+      {section === 'blocks' && (
+        <BlocksTable
+          blocks={data.blocks}
+          restrict={restrict}
+          busy={save.isPending || !can('risk.restrict')}
+          now={now}
+        />
+      )}
+      {section === 'policy' && (
+        <fieldset disabled={!can('guest.configure')}>
           <PolicyForm
             key={data.cfg.revision}
             policy={data.cfg}
             save={save.mutate}
             busy={save.isPending}
           />
-        </TabsContent>
-      </Tabs>
-
+        </fieldset>
+      )}
+    </>
+  );
+  const dialogs = (
+    <>
+      {' '}
       <Dialog
         open={!!editing}
         onOpenChange={(open) => {
@@ -338,6 +294,7 @@ function Dashboard() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
+  return { ...core, overview, risk, panel, dialogs };
 }

@@ -13,6 +13,7 @@ import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 
 import { tDynamic } from '@/core/i18n/dynamic';
+import { Link } from '@/core/i18n/navigation';
 import {
   APPEARANCE_ENABLED_KEY,
   COLOR_MODE_CONFIG_KEY,
@@ -218,7 +219,9 @@ function AdminSettingsPage() {
       customSaveMutation.mutate(rows);
       return;
     }
-    const tabSettings = settings.filter((s) => s.tab === activeTab);
+    const tabSettings = settings.filter(
+      (s) => s.tab === activeTab && s.group !== 'credit'
+    );
     const toSave: Record<string, string> = {};
     for (const s of tabSettings) {
       if (s.group === 'image_tools') {
@@ -236,8 +239,11 @@ function AdminSettingsPage() {
     saveMutation.mutate(toSave);
   }
 
+  const { activity } = Route.useRouteContext();
   const tabGroups = groups.filter((g) => g.tab === activeTab);
-  const tabSettings = settings.filter((s) => s.tab === activeTab);
+  const tabSettings = settings.filter(
+    (s) => s.tab === activeTab && s.group !== 'credit'
+  );
 
   return (
     <div className="space-y-6 p-6 lg:max-w-5xl">
@@ -337,6 +343,20 @@ function AdminSettingsPage() {
             </Card>
           ) : (
             tabGroups.map((group) => {
+              if (group.name === 'credit')
+                return activity.includes('settings.read') ? (
+                  <Card key={group.name}>
+                    <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
+                      <span>{m['ops.moved']()}</span>
+                      <Link
+                        className="text-primary font-medium underline"
+                        href="/admin/activities?kind=signup"
+                      >
+                        {m['ops.manage']()} →
+                      </Link>
+                    </CardContent>
+                  </Card>
+                ) : null;
               const groupSettings = tabSettings.filter(
                 (s) =>
                   s.group === group.name &&

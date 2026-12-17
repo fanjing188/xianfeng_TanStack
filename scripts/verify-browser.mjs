@@ -792,17 +792,20 @@ async function verifyVisitors(browser, origin, dbPath, output, operator) {
     const dashboard = await admin.newPage();
     for (const width of [390, 1440]) {
       await dashboard.setViewportSize({ width, height: 900 });
-      await dashboard.goto(origin + '/admin/guest', {
+      await dashboard.goto(origin + '/admin/activities?kind=guest', {
         waitUntil: 'networkidle',
       });
-      await expect(
-        dashboard.getByText('Guest trial', { exact: true })
-      ).toBeVisible();
+      await dashboard
+        .locator('article')
+        .getByRole('button', { name: 'Guest trial', exact: true })
+        .last()
+        .click();
       await expect(
         dashboard.getByRole('progressbar', { name: /Today’s uses|今日次数/ })
       ).toBeVisible();
       await dashboard
-        .getByRole('tab', { name: /Tasks & costs|任务与成本/ })
+        .getByRole('dialog')
+        .getByRole('button', { name: /Participation|参与记录/ })
         .click();
       await expect(
         dashboard.getByRole('textbox', {
@@ -810,10 +813,12 @@ async function verifyVisitors(browser, origin, dbPath, output, operator) {
         })
       ).toBeVisible();
       await dashboard
-        .getByRole('tab', { name: /Access & limits|访客与风控设置/ })
+        .getByRole('button', { name: /Risk & budget|风控与预算/ })
         .click();
       await expect(dashboard.locator('form').first()).toBeVisible();
-      await dashboard.getByRole('tab', { name: /Campaigns|免费活动/ }).click();
+      await dashboard
+        .getByRole('button', { name: /^Campaigns$|^活动管理$/ })
+        .click();
       await dashboard.screenshot({
         path: join(output, 'guest-admin-' + width + '.png'),
         fullPage: true,
