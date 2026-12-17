@@ -46,6 +46,11 @@ exports, permission codes, and behavior that changes for end users.
 
 ---
 
+## 2026-12-17 · 积分记录筛选与关联功能
+
+- 后台积分列表新增场景、身份和状态筛选，并显示关联任务或订单。用户积分历史按站点语言显示日期、类型、场景和功能。现有积分账本写入与对账契约沿用，无数据库迁移或新增权限。
+- 一起同步新增的 `src/server/credits/enrich.ts`、`src/lib/credit-labels.ts`、`src/routes/admin/-credit-feature.tsx`，以及 `src/server/admin/handlers/credits.ts`、`src/lib/admin-operations.ts`、`src/routes/admin/credits.tsx`、`src/routes/api/user/credits.ts`、`src/routes/settings/credits.tsx` 和 `messages/{en,zh}.json`。已注册工具可用站点自己的 `admin.aiTools.tool.<key>` 词条命名，缺少词条时显示工具 ID。
+
 ## 2026-12-16 · 认证依赖与首页响应
 
 - 一起同步 `package.json` 和 `pnpm-lock.yaml`，运行 `pnpm install --frozen-lockfile` 后重新构建。Zod 4.6.5 提供 Better Auth 在代理 IP 校验中使用的 validate 导出。无需变更代理信任范围。

@@ -4,8 +4,14 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Coins } from 'lucide-react';
 
 import { tDynamic } from '@/core/i18n/dynamic';
-import { Link } from '@/core/i18n/navigation';
+import { Link, useCurrentLocale } from '@/core/i18n/navigation';
 import { apiGet, type PageResult } from '@/lib/api-client';
+import {
+  creditFeatureLabel,
+  creditSceneLabel,
+  creditTypeLabel,
+  type UserCreditFeature,
+} from '@/lib/credit-labels';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { DataTable, type Column } from '@/components/data-table';
@@ -20,6 +26,7 @@ type CreditRow = {
   transactionNo: string;
   transactionType: string;
   transactionScene?: string | null;
+  feature?: UserCreditFeature | null;
   credits: number;
   remainingCredits: number;
   description?: string | null;
@@ -34,6 +41,7 @@ type Tab = (typeof TABS)[number];
 const PAGE_SIZE = 20;
 
 function CreditsPage() {
+  const locale = useCurrentLocale();
   const [tab, setTab] = useState<Tab>('all');
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -70,6 +78,11 @@ function CreditsPage() {
   });
   const rows = query.data?.items ?? [];
   const total = query.data?.total ?? 0;
+  const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
+  const formatDate = (value: string | null | undefined) => {
+    const time = value ? Date.parse(value) : NaN;
+    return Number.isNaN(time) ? '—' : dateFormat.format(time);
+  };
 
   const columns: Column<CreditRow>[] = [
     {
@@ -78,7 +91,19 @@ function CreditsPage() {
     },
     {
       header: m['settings.credits.description_col'](),
-      cell: (r) => <span>{r.description || '—'}</span>,
+      cell: (r) => {
+        const feature = creditFeatureLabel(r.feature);
+        return (
+          <div>
+            <div>{feature || r.description || '—'}</div>
+            {feature && r.description && feature !== r.description && (
+              <div className="text-muted-foreground text-xs">
+                {r.description}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
     {
       header: m['settings.credits.type'](),
@@ -86,13 +111,13 @@ function CreditsPage() {
         <Badge
           variant={r.transactionType === 'consume' ? 'secondary' : 'default'}
         >
-          {r.transactionType}
+          {creditTypeLabel(r.transactionType)}
         </Badge>
       ),
     },
     {
       header: m['settings.credits.scene'](),
-      cell: (r) => r.transactionScene || '—',
+      cell: (r) => creditSceneLabel(r.transactionScene),
     },
     {
       header: m['settings.credits.credits'](),
@@ -121,7 +146,7 @@ function CreditsPage() {
       header: m['settings.credits.expires_at'](),
       cell: (r) => (
         <span className="text-muted-foreground text-sm">
-          {r.expiresAt ? new Date(r.expiresAt).toLocaleDateString() : '—'}
+          {formatDate(r.expiresAt)}
         </span>
       ),
     },
@@ -129,7 +154,7 @@ function CreditsPage() {
       header: m['settings.credits.date'](),
       cell: (r) => (
         <span className="text-muted-foreground text-sm">
-          {new Date(r.createdAt).toLocaleDateString()}
+          {formatDate(r.createdAt)}
         </span>
       ),
     },

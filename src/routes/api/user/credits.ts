@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { enrichCredits, userCreditFeature } from '@/server/credits/enrich';
 import { businessSession } from '@/server/guest/identity';
 import { and, count, desc, eq, isNull, like, or, type SQL } from 'drizzle-orm';
 
@@ -6,7 +7,7 @@ import { db } from '@/core/db';
 import { credit } from '@/config/db/schema';
 import { respErr, respPage } from '@/lib/resp';
 
-async function GET({ request }: { request: Request }) {
+export async function GET({ request }: { request: Request }) {
   try {
     const session = await businessSession(request, 'read');
     if (!session?.user) return respErr('Unauthorized');
@@ -47,6 +48,9 @@ async function GET({ request }: { request: Request }) {
     const rows = await db()
       .select({
         id: credit.id,
+        userId: credit.userId,
+        metadata: credit.metadata,
+        orderNo: credit.orderNo,
         transactionNo: credit.transactionNo,
         transactionType: credit.transactionType,
         transactionScene: credit.transactionScene,
@@ -63,9 +67,16 @@ async function GET({ request }: { request: Request }) {
       .limit(pageSize)
       .offset(offset);
 
-    return respPage(rows, totalResult.count);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    const features = await enrichCredits(rows);
+    const items = rows.map(
+      ({ userId, metadata, orderNo, ...row }: (typeof rows)[number]) => ({
+        ...row,
+        feature: userCreditFeature(features.get(row.id)),
+      })
+    );
+    return respPage(items, totalResult.count);
+  } catch {
+    return respErr('Internal error');
   }
 }
 

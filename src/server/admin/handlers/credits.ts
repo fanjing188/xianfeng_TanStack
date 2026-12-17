@@ -1,13 +1,14 @@
+import { enrichCredits } from '@/server/credits/enrich';
 import { and, count, desc, eq, type SQL } from 'drizzle-orm';
 
 import { db } from '@/core/db';
-import { credit, user } from '@/config/db/schema';
+import { credit, guestIdentity, user } from '@/config/db/schema';
 import { respErr, respPage } from '@/lib/resp';
 import { keywordMatch } from '@/lib/sql-search';
 
 import type { AdminHandlerContext } from '../types';
 
-export async function GET({ request, actor }: AdminHandlerContext) {
+export async function GET({ request }: AdminHandlerContext) {
   try {
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
@@ -19,6 +20,8 @@ export async function GET({ request, actor }: AdminHandlerContext) {
 
     const transactionType = searchParams.get('transactionType');
     const status = searchParams.get('status');
+    const scene = searchParams.get('scene');
+    const userType = searchParams.get('userType');
 
     const search = searchParams.get('search');
     const userId = searchParams.get('userId');
@@ -27,6 +30,9 @@ export async function GET({ request, actor }: AdminHandlerContext) {
     if (userId) conditions.push(eq(credit.userId, userId));
     if (transactionType)
       conditions.push(eq(credit.transactionType, transactionType));
+    if (scene) conditions.push(eq(credit.transactionScene, scene));
+    if (userType === 'user' || userType === 'guest')
+      conditions.push(eq(user.type, userType));
     // Defaults to active records; status=all lifts the filter.
     if (!status) conditions.push(eq(credit.status, 'active'));
     else if (status !== 'all') conditions.push(eq(credit.status, status));
@@ -37,6 +43,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         credit.userEmail,
         user.email,
         user.name,
+        guestIdentity.email,
       ],
       exact: [credit.userId],
     });
@@ -48,6 +55,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
       .select({ count: count() })
       .from(credit)
       .leftJoin(user, eq(user.id, credit.userId))
+      .leftJoin(guestIdentity, eq(guestIdentity.id, credit.userId))
       .where(where);
     const total = totalResult.count;
 
@@ -59,9 +67,14 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         userTableEmail: user.email,
         userName: user.name,
         userImage: user.image,
+        userType: user.type,
+        guestEmail: guestIdentity.email,
         transactionNo: credit.transactionNo,
         transactionType: credit.transactionType,
         transactionScene: credit.transactionScene,
+        orderNo: credit.orderNo,
+        subscriptionNo: credit.subscriptionNo,
+        metadata: credit.metadata,
         credits: credit.credits,
         remainingCredits: credit.remainingCredits,
         description: credit.description,
@@ -71,18 +84,35 @@ export async function GET({ request, actor }: AdminHandlerContext) {
       })
       .from(credit)
       .leftJoin(user, eq(user.id, credit.userId))
+      .leftJoin(guestIdentity, eq(guestIdentity.id, credit.userId))
       .where(where)
       .orderBy(desc(credit.createdAt))
       .limit(pageSize)
       .offset(offset);
 
+    const features = await enrichCredits(rows);
     const credits = rows.map((r: (typeof rows)[number]) => {
-      const { userTableEmail, ...rest } = r;
-      return { ...rest, userEmail: rest.userEmail || userTableEmail || null };
+      const { userTableEmail, metadata, guestEmail, ...rest } = r;
+      const emails = [rest.userEmail, userTableEmail];
+      const verifiedGuestEmail = rest.userType === 'guest' ? guestEmail : null;
+      return {
+        ...rest,
+        guestEmail: verifiedGuestEmail,
+        userEmail:
+          rest.userType === 'guest'
+            ? verifiedGuestEmail ||
+              emails.find(
+                (email) =>
+                  email && !email.toLowerCase().endsWith('@guest.invalid')
+              ) ||
+              null
+            : rest.userEmail || userTableEmail || null,
+        feature: features.get(rest.id) ?? null,
+      };
     });
 
     return respPage(credits, total);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+  } catch {
+    return respErr('Internal error');
   }
 }
