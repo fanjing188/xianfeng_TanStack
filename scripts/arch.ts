@@ -302,7 +302,7 @@ export function checkApiAccessCoverage(apiFiles: string[]): ArchViolation[] {
   const violations: ArchViolation[] = [];
   const saasCapabilities = resolveCapabilities({
     preset: 'saas',
-    overrides: {},
+    overrides: { trafficAnalytics: true },
   });
   const checkedPrefixes = new Set<string>();
 

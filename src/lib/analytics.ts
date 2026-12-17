@@ -1,3 +1,7 @@
+import { capabilities } from '@/product/capabilities';
+
+import { markBusinessEngagement } from '@/lib/client-traffic-probe';
+
 import { clarityEvents } from '../config/analytics';
 import { safeEmbedSetting } from './embed-ids';
 
@@ -39,6 +43,7 @@ export function trackAnalyticsEvent(
   googleParams: () => Record<string, unknown>
 ) {
   if (typeof window === 'undefined') return false;
+  if (capabilities.trafficAnalytics) markBusinessEngagement(name);
   if (activeId && clarityEvents.has(name)) clarityCommand('event', name);
   const gtag = (window as Window & { gtag?: Command }).gtag;
   if (typeof gtag !== 'function') return false;

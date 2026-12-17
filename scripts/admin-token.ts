@@ -54,7 +54,9 @@ async function main() {
     let added = 0;
     for (const code of adminScopes) {
       if (codes.has(code)) continue;
-      const [, resource, action] = code.split('.');
+      const [, ...segments] = code.split('.');
+      const action = segments.pop()!;
+      const resource = segments.join('.');
       await db()
         .insert(permission)
         .values({

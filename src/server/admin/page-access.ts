@@ -34,6 +34,11 @@ export async function resolveAdminPage(request: Request, pathname: string) {
   if (!session?.user) return { ...denied, access: 'sign-in' as const };
   const codes = await getUserPermissionCodes(session.user.id);
   if (!matchPermission('admin.*', codes)) return denied;
+  if (
+    hasPathPrefix(pathname, panel + '/traffic') &&
+    !matchPermission('admin.analytics.traffic.read', codes)
+  )
+    return denied;
   const activity = activityAccess(codes);
   if (
     hasPathPrefix(pathname, panel + '/activities') &&

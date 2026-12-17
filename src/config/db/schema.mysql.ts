@@ -894,3 +894,77 @@ export const rewardClaim = table(
     index('idx_reward_claim_4').on(t.claimedAt),
   ]
 );
+
+// ─── Traffic analytics ───────────────────────────────────────────────────────
+
+export const trafficHourlyStat = table(
+  'traffic_hourly_stat',
+  {
+    id: varchar('id', { length: 36 }).primaryKey(),
+    hourBucket: varchar('hour_bucket', { length: 24 }).notNull(),
+    pathGroup: varchar('path_group', { length: 64 }).notNull(),
+    trafficClass: varchar('traffic_class', { length: 24 }).notNull(),
+    botFamily: varchar('bot_family', { length: 32 }).notNull(),
+    country: varchar('country', { length: 2 }).notNull(),
+    sourceHost: varchar('source_host', { length: 100 }).notNull(),
+    deviceType: varchar('device_type', { length: 8 }).notNull(),
+    requests: int('requests').notNull(),
+    uniqueVisitors: int('unique_visitors').notNull(),
+    engagedVisitors: int('engaged_visitors').notNull(),
+    status2xx: int('status_2xx').notNull(),
+    status3xx: int('status_3xx').notNull(),
+    status4xx: int('status_4xx').notNull(),
+    status5xx: int('status_5xx').notNull(),
+    updatedAt: varchar('updated_at', { length: 24 }).notNull(),
+  },
+  (t) => [
+    uniqueIndex('uq_traffic_hourly_dimension').on(
+      t.hourBucket,
+      t.pathGroup,
+      t.trafficClass,
+      t.botFamily,
+      t.country,
+      t.sourceHost,
+      t.deviceType
+    ),
+    index('idx_traffic_hourly_bucket').on(t.hourBucket),
+  ]
+);
+
+export const trafficVisitLog = table(
+  'traffic_visit_log',
+  {
+    id: varchar('id', { length: 36 }).primaryKey(),
+    networkHash: varchar('network_hash', { length: 64 }).notNull(),
+    path: varchar('path', { length: 180 }).notNull(),
+    pathGroup: varchar('path_group', { length: 64 }).notNull(),
+    statusCode: int('status_code').notNull(),
+    trafficClass: varchar('traffic_class', { length: 24 }).notNull(),
+    botFamily: varchar('bot_family', { length: 32 }).notNull(),
+    score: int('score').notNull(),
+    reasons: varchar('reasons', { length: 300 }).notNull(),
+    country: varchar('country', { length: 2 }).notNull(),
+    asn: varchar('asn', { length: 10 }).notNull(),
+    sourceHost: varchar('source_host', { length: 100 }).notNull(),
+    utmSource: varchar('utm_source', { length: 64 }).notNull(),
+    deviceType: varchar('device_type', { length: 8 }).notNull(),
+    jsVerified: int('js_verified').notNull(),
+    humanEngaged: int('human_engaged').notNull(),
+    dwellBucket: varchar('dwell_bucket', { length: 12 }).notNull(),
+    createdAt: varchar('created_at', { length: 24 }).notNull(),
+  },
+  (t) => [
+    index('idx_traffic_visit_created').on(t.createdAt),
+    index('idx_traffic_visit_network_path').on(
+      t.networkHash,
+      t.path,
+      t.createdAt
+    ),
+    index('idx_traffic_visit_class').on(t.trafficClass),
+  ]
+);
+
+export type TrafficHourlyStat = typeof trafficHourlyStat.$inferSelect;
+export type NewTrafficHourlyStat = typeof trafficHourlyStat.$inferInsert;
+export type TrafficVisitLog = typeof trafficVisitLog.$inferSelect;
+export type NewTrafficVisitLog = typeof trafficVisitLog.$inferInsert;

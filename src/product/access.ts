@@ -84,6 +84,8 @@ function classifyPath(
   }
 
   if (under('/api')) {
+    if (under('/api/analytics/collect'))
+      return enabled.trafficAnalytics ? 'allowed' : 'api';
     if (under('/api/tools/ai') && (!enabled.ai || !credits)) return 'api';
     if (under('/api/tools')) return enabled.serverApi ? 'allowed' : 'api';
     if (!enabled.serverApi) return 'api';
@@ -93,6 +95,7 @@ function classifyPath(
     if (under('/api/admin')) {
       if (!admin) return 'api';
       const rules: [boolean, string[]][] = [
+        [enabled.trafficAnalytics, ['/api/admin/analytics/traffic']],
         [enabled.ai, ['/api/admin/ai-tasks']],
         [enabled.tasks, ['/api/admin/tasks']],
         [billing, ['/api/admin/orders', '/api/admin/subscriptions']],
@@ -138,6 +141,7 @@ function classifyPath(
       (hasPathPrefix(path, adminPath) ? adminPath : INTERNAL_ADMIN_PATH).length
     );
     const sections: [boolean, string[]][] = [
+      [enabled.trafficAnalytics, ['/traffic']],
       [enabled.tasks || enabled.ai, ['/ai-tasks']],
       [enabled.tasks, ['/tasks']],
       [tickets, ['/tickets']],

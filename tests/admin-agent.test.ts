@@ -51,6 +51,9 @@ const { operationCatalog, adminOpenApi } =
   await import('../src/server/admin/discovery');
 const { handleAdminMcp } = await import('../src/server/admin/mcp');
 const { adminOperations } = await import('../src/lib/admin-operations');
+const { operationEnabled } =
+  await import('../src/server/admin/operation-access');
+const enabledOperations = adminOperations.filter((op) => operationEnabled(op));
 const apikeys = await import('../src/modules/apikeys/service');
 const { Route: keysRoute } = await import('../src/routes/api/admin/agent/keys');
 const { Route: executeRoute } =
@@ -236,13 +239,13 @@ test('all registered operations have matching handlers, unique method/path and J
   const actor = await authenticateAdmin(
     new Request(baseUrl, { headers: { Authorization: `Bearer ${fullToken}` } })
   );
-  assert.equal(operationCatalog(actor).length, adminOperations.length);
+  assert.equal(operationCatalog(actor).length, enabledOperations.length);
   assert.equal(
     Object.values(adminOpenApi(actor).paths).reduce(
       (n, path) => n + Object.keys(path).length,
       0
     ),
-    adminOperations.length
+    enabledOperations.length
   );
 });
 test('agent permissions are exactly its RBAC roles, and roles can never exceed the operator', async () => {
@@ -962,7 +965,7 @@ test('skill client manages several projects in a private store and never prints 
     undefined,
     beta
   );
-  assert.equal(ops.result.data.length, adminOperations.length);
+  assert.equal(ops.result.data.length, enabledOperations.length);
   await assert.rejects(
     client.resolveConnection({ project: 'nope', env }),
     /Unknown project/

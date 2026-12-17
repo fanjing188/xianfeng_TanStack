@@ -1,4 +1,5 @@
 const rules = [
+  [/traffic/i, ['traffic']],
   [
     /guest-access|guest-ledger|guest-policy|server\/guest\/|api\/guest|use-visitor|promotionCampaign|promotionBudget|promotionReservation|riskEvent|riskRule/i,
     ['tasks', 'admin', 'payment', 'atomic'],

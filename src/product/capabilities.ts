@@ -1,6 +1,7 @@
 import site from './site.json';
 
 const defaults = {
+  trafficAnalytics: false,
   database: false,
   auth: false,
   admin: false,
@@ -18,6 +19,7 @@ export type SitePreset = 'legacy' | 'saas' | 'server' | 'light';
 const requires: Partial<Record<Capability, Capability[]>> = {
   auth: ['database', 'serverApi'],
   admin: ['auth'],
+  trafficAnalytics: ['database', 'serverApi', 'admin'],
   billing: ['auth'],
   credits: ['auth'],
   ai: ['tasks', 'auth', 'serverApi'],
@@ -36,6 +38,7 @@ export function resolveCapabilities(config: {
   const full = preset === 'legacy' || preset === 'saas';
   const flags = { ...defaults };
   for (const key of Object.keys(flags) as Capability[]) flags[key] = full;
+  flags.trafficAnalytics = false;
   flags.serverApi = preset !== 'light';
   const entries = Object.entries(config.overrides ?? {});
   for (const [key, value] of entries) {
@@ -50,7 +53,9 @@ export function resolveCapabilities(config: {
   }
   return Object.freeze({
     ...flags,
-    legacy: preset === 'legacy' && !entries.length,
+    legacy:
+      preset === 'legacy' &&
+      entries.every(([key]) => key === 'trafficAnalytics'),
   });
 }
 export const capabilities = resolveCapabilities(site);

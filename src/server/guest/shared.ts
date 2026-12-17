@@ -25,8 +25,7 @@ export function requireNetwork(request: Request) {
   return ip;
 }
 export class GuestNetworkError extends Error {}
-export function network(request: Request) {
-  const key = trustedHeader();
+export function network(request: Request, key = trustedHeader()) {
   if (!key) return '';
   const ip = request.headers.get(key)?.trim() ?? '';
   if (!isIP(ip)) return '';
