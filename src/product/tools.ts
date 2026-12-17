@@ -1,7 +1,8 @@
 import { capabilities, type Capability } from './capabilities';
 import site from './site.json';
 
-type Copy = { title: string; description: string };
+export type FaqItem = { question: string; answer: string };
+type Copy = { title: string; description: string; faq?: readonly FaqItem[] };
 export type Tool = {
   id: string;
   path: string;
@@ -55,8 +56,23 @@ const examples = [
     {
       title: 'Unit converter',
       description: 'Convert a measurement and check the result instantly.',
+      faq: [
+        {
+          question: 'Which units can I convert?',
+          answer: 'Choose length or mass to see the supported units.',
+        },
+      ],
     },
-    { title: '单位换算', description: '输入数值，选择单位，即时查看换算结果。' }
+    {
+      title: '单位换算',
+      description: '输入数值，选择单位，即时查看换算结果。',
+      faq: [
+        {
+          question: '支持哪些单位？',
+          answer: '选择长度或质量即可查看可用单位。',
+        },
+      ],
+    }
   ),
   starter(
     'text',

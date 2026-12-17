@@ -91,7 +91,7 @@ function SignUpPage() {
   const configQuery = usePublicConfig();
   const configs = configQuery.data ?? {};
 
-  const configsLoaded = configQuery.isSuccess;
+  const configsLoaded = configQuery.data !== undefined;
   const emailEnabled = configs.email_auth_enabled !== 'false';
   const googleEnabled = configs.google_auth_enabled === 'true';
   const githubEnabled = configs.github_auth_enabled === 'true';

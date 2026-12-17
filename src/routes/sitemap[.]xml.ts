@@ -1,16 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { capabilities } from '@/product/capabilities';
 import { discoveryPages } from '@/product/navigation';
+import { publicUrl, type PublicLocale } from '@/product/public-links';
 
-import { envConfigs } from '@/config';
-import { baseLocale, locales, localizeUrl } from '@/paraglide/runtime.js';
+import { baseLocale, locales } from '@/paraglide/runtime.js';
 import { getLocalPosts, mergePosts } from '@/content/posts';
-
-const STATIC_PATHS = [
-  ...discoveryPages.map((p) => p.path),
-  '/privacy-policy',
-  '/terms-of-service',
-];
 
 type Entry = {
   path: string;
@@ -19,22 +13,16 @@ type Entry = {
   priority: number;
 };
 
-function urlFor(path: string, locale: string): string {
-  return localizeUrl(`${envConfigs.app_url}${path || '/'}`, {
-    locale: locale as (typeof locales)[number],
-  }).href;
-}
-
-function entryXml(e: Entry): string {
+function entryXml(e: Entry, locale: PublicLocale): string {
   const alternates = locales
     .map(
       (loc) =>
-        `    <xhtml:link rel="alternate" hreflang="${loc}" href="${urlFor(e.path, loc)}"/>`
+        `    <xhtml:link rel="alternate" hreflang="${loc}" href="${publicUrl(e.path, loc)}"/>`
     )
     .join('\n');
   return [
     '  <url>',
-    `    <loc>${urlFor(e.path, baseLocale)}</loc>`,
+    `    <loc>${publicUrl(e.path, locale)}</loc>`,
     alternates,
     e.lastModified ? `    <lastmod>${e.lastModified}</lastmod>` : null,
     `    <changefreq>${e.changeFrequency}</changefreq>`,
@@ -49,7 +37,7 @@ export const Route = createFileRoute('/sitemap.xml')({
   server: {
     handlers: {
       GET: async () => {
-        const entries: Entry[] = STATIC_PATHS.map((path) => ({
+        const entries: Entry[] = discoveryPages.map(({ path }) => ({
           path,
           changeFrequency: path === '/blog' ? 'daily' : 'weekly',
           priority: path === '' ? 1 : 0.8,
@@ -92,7 +80,9 @@ export const Route = createFileRoute('/sitemap.xml')({
         const xml = [
           '<?xml version="1.0" encoding="UTF-8"?>',
           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
-          ...entries.map(entryXml),
+          ...entries.flatMap((entry) =>
+            locales.map((locale) => entryXml(entry, locale))
+          ),
           '</urlset>',
           '',
         ].join('\n');

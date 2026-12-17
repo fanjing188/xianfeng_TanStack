@@ -4,6 +4,10 @@ Read this when a project built from this template pulls newer template code.
 Entries are newest first. Apply **every entry dated after the template version
 the project last pulled**, oldest of those first.
 
+## 2026-12-17 公开页面与配置快照
+
+公开页面按语言生成 canonical、sitemap 和 llms 链接。子站保留自身页面注册和定价文案，可在工具的双语文案中填写可见 FAQ。数据库站点通过根路由提供白名单配置快照，原有 `usePublicConfig()` 调用继续有效。轻量站点无需数据库。
+
 ## 2026-12-17 活动运营后台
 
 - 统一入口为 `/admin/activities`，自定义后台请使用相应前缀。删除旧页面 `/admin/guest` 和 `/admin/rewards`，旧书签不再跳转。管理 API 未更名。升级时刷新已打开的后台标签页。
