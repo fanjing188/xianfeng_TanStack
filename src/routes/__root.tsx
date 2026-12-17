@@ -36,9 +36,10 @@ import { parseCookieConsent } from '@/lib/cookie-consent';
 import { getQueryClient } from '@/lib/query-client';
 import { ADMIN_RETURN_PARAM } from '@/lib/redirect';
 import { m } from '@/paraglide/messages.js';
-import { getLocale, locales, localizeUrl } from '@/paraglide/runtime.js';
+import { getLocale } from '@/paraglide/runtime.js';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useCookieConsent } from '@/hooks/use-cookie-consent';
+import { PublicConfigContext } from '@/hooks/use-public-config';
 import { CookieConsent } from '@/blocks/cookie-consent';
 import { Ads } from '@/components/analytics/ads';
 import { Clarity } from '@/components/analytics/clarity';
@@ -66,6 +67,7 @@ const getAnalyticsConfigs = createServerFn().handler(async () => {
   const { getAllConfigs } = await import('@/modules/config/service');
   const { getCookie } = await import('@tanstack/react-start/server');
   const { safeEmbedSetting } = await import('@/lib/embed-ids');
+  const { projectPublicConfig } = await import('@/server/public-config');
   const configs = await getAllConfigs();
   // Host allow-list (PLAUSIBLE_SCRIPT_HOSTS) is runtime server env. A
   // configured src that fails it turns Plausible off rather than falling
@@ -101,6 +103,7 @@ const getAnalyticsConfigs = createServerFn().handler(async () => {
       ? rawColorMode
       : DEFAULT_COLOR_MODE;
   return {
+    publicConfig: projectPublicConfig(configs),
     appearanceEnabled,
     colorMode,
     colorModeForced:
@@ -140,15 +143,6 @@ export const Route = createRootRoute({
   },
   loader: () => (capabilities.database ? getAnalyticsConfigs() : undefined),
   head: () => {
-    // head() runs on the SSR server AND again on the client during hydration.
-    // On the client, app_url falls back to the localhost dev default when
-    // VITE_APP_URL wasn't inlined into the client bundle at build — which would
-    // emit a second, localhost set of hreflang links. Prefer the live origin
-    // on the client so it always matches; the server uses the configured URL.
-    const appUrl =
-      (typeof window !== 'undefined' && window.location?.origin) ||
-      envConfigs.app_url ||
-      '';
     return {
       meta: [
         { charSet: 'utf-8' },
@@ -159,11 +153,6 @@ export const Route = createRootRoute({
       links: [
         { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
         { rel: 'apple-touch-icon', href: '/favicon.svg' },
-        ...(capabilities.legacy ? locales : []).map((loc) => ({
-          rel: 'alternate',
-          hrefLang: loc,
-          href: localizeUrl(`${appUrl}/`, { locale: loc }).href,
-        })),
       ],
     };
   },
@@ -194,66 +183,68 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={getQueryClient()}>
-      <ThemeProvider
-        attribute="class"
-        defaultTheme={analytics?.colorMode ?? DEFAULT_COLOR_MODE}
-        forcedTheme={
-          analytics?.colorModeForced ? analytics.colorMode : undefined
-        }
-        enableSystem
-        disableTransitionOnChange
-      >
-        <Outlet />
-        {!isPrivatePage && capabilities.ai && <TaskNotifications />}
-        {!isPrivatePage && <SandboxPreviewBridge />}
-        {/* Appearance on: toasts follow the theme (globals.css). */}
-        <Toaster
-          position="top-center"
-          richColors={!analytics?.appearanceEnabled}
-        />
-        {!isPrivatePage &&
-          capabilities.database &&
-          capabilities.auth &&
-          capabilities.serverApi && <GoogleOneTap />}
-        <Clarity
-          projectId={isPrivatePage ? '' : (analytics?.clarityId ?? '')}
-          consent={consent}
-        />
-        {!isPrivatePage && gaId ? (
-          <GoogleAnalytics
-            measurementId={gaId}
-            consentMode={
-              consentEnabled && analytics?.clarityId
-                ? 'clarity'
-                : consentEnabled || consent === 'rejected'
-            }
+      <PublicConfigContext.Provider value={analytics?.publicConfig}>
+        <ThemeProvider
+          attribute="class"
+          defaultTheme={analytics?.colorMode ?? DEFAULT_COLOR_MODE}
+          forcedTheme={
+            analytics?.colorModeForced ? analytics.colorMode : undefined
+          }
+          enableSystem
+          disableTransitionOnChange
+        >
+          <Outlet />
+          {!isPrivatePage && capabilities.ai && <TaskNotifications />}
+          {!isPrivatePage && <SandboxPreviewBridge />}
+          {/* Appearance on: toasts follow the theme (globals.css). */}
+          <Toaster
+            position="top-center"
+            richColors={!analytics?.appearanceEnabled}
           />
-        ) : null}
-        {!isPrivatePage &&
-        (analytics?.plausibleDomain || analytics?.plausibleSrc) ? (
-          <Plausible
-            domain={analytics.plausibleDomain}
-            src={analytics.plausibleSrc || undefined}
+          {!isPrivatePage &&
+            capabilities.database &&
+            capabilities.auth &&
+            capabilities.serverApi && <GoogleOneTap />}
+          <Clarity
+            projectId={isPrivatePage ? '' : (analytics?.clarityId ?? '')}
+            consent={consent}
           />
-        ) : null}
-        {!isPrivatePage && analytics?.adsenseCode ? (
-          <Ads code={analytics.adsenseCode} loadScript={adsAllowed} />
-        ) : null}
-        {!isPrivatePage && (
-          <CustomerService
-            crispWebsiteId={analytics?.crispWebsiteId || undefined}
-            tawkPropertyId={analytics?.tawkPropertyId || undefined}
-            tawkWidgetId={analytics?.tawkWidgetId || undefined}
-          />
-        )}
-        {consentEnabled || analytics?.clarityId ? (
-          <CookieConsent
-            autoShow={consentEnabled}
-            clarity={!!analytics?.clarityId}
-            initial={analytics?.cookieConsent ?? null}
-          />
-        ) : null}
-      </ThemeProvider>
+          {!isPrivatePage && gaId ? (
+            <GoogleAnalytics
+              measurementId={gaId}
+              consentMode={
+                consentEnabled && analytics?.clarityId
+                  ? 'clarity'
+                  : consentEnabled || consent === 'rejected'
+              }
+            />
+          ) : null}
+          {!isPrivatePage &&
+          (analytics?.plausibleDomain || analytics?.plausibleSrc) ? (
+            <Plausible
+              domain={analytics.plausibleDomain}
+              src={analytics.plausibleSrc || undefined}
+            />
+          ) : null}
+          {!isPrivatePage && analytics?.adsenseCode ? (
+            <Ads code={analytics.adsenseCode} loadScript={adsAllowed} />
+          ) : null}
+          {!isPrivatePage && (
+            <CustomerService
+              crispWebsiteId={analytics?.crispWebsiteId || undefined}
+              tawkPropertyId={analytics?.tawkPropertyId || undefined}
+              tawkWidgetId={analytics?.tawkWidgetId || undefined}
+            />
+          )}
+          {consentEnabled || analytics?.clarityId ? (
+            <CookieConsent
+              autoShow={consentEnabled}
+              clarity={!!analytics?.clarityId}
+              initial={analytics?.cookieConsent ?? null}
+            />
+          ) : null}
+        </ThemeProvider>
+      </PublicConfigContext.Provider>
       {import.meta.env.DEV && location.pathname !== '/dev/design' && (
         <ReactQueryDevtools initialIsOpen={false} />
       )}

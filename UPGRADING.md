@@ -8,6 +8,10 @@ the project last pulled**, oldest of those first.
 
 需要活动时，在服务端商品目录的一次性积分包上配置 `purchaseBonus`，字段为 `campaignId`、带时区的 `startsAt` 和 `endsAt`、正整数 `bonusCredits`。起始时刻包含在内，结束时刻排除。积分有效期沿用商品配置。使用自定义结账入口的站点应传入 `checkoutCreditTerms(product)` 的结果。订单保存下单时确定的总积分和活动明细，支付、重试与退款使用订单记录。既有商品默认无活动，旧订单沿用原额度，无需迁移。
 
+## 2026-12-17 公开页面与配置快照
+
+公开页面按语言生成 canonical、sitemap 和 llms 链接。子站保留自身页面注册和定价文案，可在工具的双语文案中填写可见 FAQ。数据库站点通过根路由提供白名单配置快照，原有 `usePublicConfig()` 调用继续有效。轻量站点无需数据库。
+
 ## 2026-12-17 活动运营后台
 
 - 统一入口为 `/admin/activities`，自定义后台请使用相应前缀。删除旧页面 `/admin/guest` 和 `/admin/rewards`，旧书签不再跳转。管理 API 未更名。升级时刷新已打开的后台标签页。

@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { publicLinks } from '@/product/public-links';
 
 import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
@@ -10,11 +11,13 @@ export const Route = createFileRoute('/pricing')({
   loader: () => {
     const locale = getLocale();
     return {
+      locale,
       title: m['landing.pricing.title']({}, { locale }),
       description: m['landing.pricing.description']({}, { locale }),
     };
   },
   head: ({ loaderData }) => ({
+    links: loaderData && publicLinks('/pricing', loaderData.locale),
     meta: loaderData
       ? [
           { title: loaderData.title },

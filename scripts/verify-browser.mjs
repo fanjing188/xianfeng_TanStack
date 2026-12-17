@@ -23,6 +23,7 @@ import { chromium, expect } from '@playwright/test';
 
 import { createSiteDesign } from './site-design.mjs';
 import { appEnv, choosePort, localPreview } from './site-local-dev.mjs';
+import { verifyPublicConfig } from './verify-public-config.mjs';
 import { copyWorkingTree } from './working-copy.mjs';
 
 const readSite = () =>
@@ -155,6 +156,7 @@ async function runProfile(browser, profile, output) {
         assert.match(response.headers.get('content-type') ?? '', /text\/html/);
       await response.body?.cancel();
     }
+    if (profile.name === 'mixed') await verifyPublicConfig(browser, origin);
     if (profile.name === 'mixed') {
       const response = await fetch(origin + '/api/guest?utm_source=internal', {
         headers: { accept: 'application/json' },
@@ -171,6 +173,14 @@ async function runProfile(browser, profile, output) {
       const response = await fetch(origin + path);
       assert.equal(response.status, 200, path);
       const body = await response.text();
+      for (const slug of ['/privacy-policy', '/terms-of-service']) {
+        for (const prefix of ['', '/zh']) {
+          assert(
+            body.includes(origin + prefix + slug),
+            path + ' omits ' + prefix + slug
+          );
+        }
+      }
       if (!demo)
         assert(
           !/xianfeng[_-]tanstack/i.test(body),
@@ -203,6 +213,42 @@ async function runProfile(browser, profile, output) {
         );
       if (!profile.database)
         assert(!body.includes('/pricing') && !body.includes('/blog'));
+    }
+    const discoveryFiles = await Promise.all(
+      ['/sitemap.xml', '/llms.txt', '/llms-full.txt'].map(async (path) =>
+        (await fetch(origin + path)).text()
+      )
+    );
+    const paths = ['/terms-of-service', '/privacy-policy'];
+    if (discoveryFiles[0].includes(origin + '/pricing</loc>'))
+      paths.push('/pricing');
+    if (discoveryFiles[0].includes(origin + '/blog</loc>')) paths.push('/blog');
+    for (const path of paths) {
+      for (const prefix of ['', '/zh']) {
+        const url = origin + prefix + path;
+        assert(
+          discoveryFiles.every((doc) => doc.includes(url)),
+          url
+        );
+        const response = await fetch(url, { redirect: 'manual' });
+        assert.equal(response.status, 200, url);
+        const html = await response.text();
+        const links = html.match(/<link\b[^>]*>/gi) ?? [];
+        const canonicals = links.filter((tag) => /rel="canonical"/i.test(tag));
+        assert.equal(canonicals.length, 1, url);
+        assert(canonicals[0].includes('href="' + url + '"'), url);
+        for (const lang of ['en', 'zh', 'x-default']) {
+          const localized = origin + (lang === 'zh' ? '/zh' : '') + path;
+          assert(
+            links.some(
+              (tag) =>
+                tag.toLowerCase().includes('hreflang="' + lang + '"') &&
+                tag.includes('href="' + localized + '"')
+            ),
+            localized
+          );
+        }
+      }
     }
     if (!profile.database)
       for (const path of [
@@ -360,6 +406,20 @@ async function runProfile(browser, profile, output) {
           const path = (width === 375 ? '/zh' : '') + '/tools/' + id;
           await visit(path, id);
           await expect(page.getByTestId('tool-' + id)).toBeVisible();
+          if (id === 'unit') {
+            const faq = page.locator('details').filter({
+              hasText:
+                width === 375 ? '支持哪些单位' : 'Which units can I convert',
+            });
+            await faq.locator('summary').click();
+            await expect(faq.locator('p')).toBeVisible();
+            const head = await page
+              .locator('script[type="application/ld+json"]')
+              .allTextContents();
+            assert(
+              !head.some((item) => JSON.parse(item)['@type'] === 'FAQPage')
+            );
+          }
           await expect(page.locator('link[rel=canonical]')).toHaveAttribute(
             'href',
             origin + path

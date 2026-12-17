@@ -1,11 +1,8 @@
 import { envConfigs } from '@/config';
-import {
-  baseLocale,
-  getLocale,
-  locales,
-  localizeUrl,
-} from '@/paraglide/runtime.js';
+import { getLocale } from '@/paraglide/runtime.js';
 
+import { faqScripts } from './faq';
+import { publicLinks, publicUrl } from './public-links';
 import { toolCopy, tools } from './tools';
 
 export function toolHead(id: string) {
@@ -13,24 +10,14 @@ export function toolHead(id: string) {
   if (!tool) throw new Error('Unregistered tool: ' + id);
   const locale = getLocale();
   const copy = toolCopy(tool, locale);
-  const url = (lang: typeof baseLocale | (typeof locales)[number]) =>
-    localizeUrl(new URL(tool.path, envConfigs.app_url), { locale: lang }).href;
-  const canonical = url(locale);
+  const canonical = publicUrl(tool.path, locale);
   return {
     meta: [
       { title: copy.title + ' · ' + envConfigs.app_name },
       { name: 'description', content: copy.description },
       ...(!tool.indexable ? [{ name: 'robots', content: 'noindex' }] : []),
     ],
-    links: [
-      { rel: 'canonical', href: canonical },
-      ...locales.map((lang) => ({
-        rel: 'alternate',
-        hrefLang: lang,
-        href: url(lang),
-      })),
-      { rel: 'alternate', hrefLang: 'x-default', href: url(baseLocale) },
-    ],
+    links: publicLinks(tool.path, locale),
     scripts: tool.indexable
       ? [
           {
@@ -44,6 +31,7 @@ export function toolHead(id: string) {
               inLanguage: locale,
             }).replaceAll('<', '\\u003c'),
           },
+          ...faqScripts(copy.faq),
         ]
       : [],
   };

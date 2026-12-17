@@ -16,6 +16,8 @@ export function ToolFrame({
   children: ReactNode;
 }) {
   const locale = useCurrentLocale();
+  const current = publicTools.find((tool) => tool.id === id);
+  const faq = current && toolCopy(current, locale).faq;
   const related = publicTools.filter((t) => t.id !== id).slice(0, 3);
   return (
     <main
@@ -41,6 +43,19 @@ export function ToolFrame({
       <section className="min-w-0 space-y-[var(--tool-gap,1rem)]">
         {children}
       </section>
+      {!!faq?.length && (
+        <section aria-labelledby="tool-faq" className="mt-8 space-y-3">
+          <h2 id="tool-faq" className="text-xl font-semibold">
+            {locale === 'zh' ? '常见问题' : 'Frequently asked questions'}
+          </h2>
+          {faq.map(({ question, answer }) => (
+            <details key={question}>
+              <summary>{question}</summary>
+              <p>{answer}</p>
+            </details>
+          ))}
+        </section>
+      )}
       {related.length > 0 && (
         <nav
           className="mt-8 flex flex-wrap gap-4 border-t pt-5 text-sm"

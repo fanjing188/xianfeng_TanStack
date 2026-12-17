@@ -32,7 +32,7 @@ function ForgotPasswordPage() {
   const configQuery = usePublicConfig();
   const configs = configQuery.data ?? {};
 
-  const configsLoaded = configQuery.isSuccess;
+  const configsLoaded = configQuery.data !== undefined;
   const passwordResetEnabled = configs.password_reset_enabled === 'true';
 
   const form = useForm({

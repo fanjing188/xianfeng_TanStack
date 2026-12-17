@@ -7,9 +7,9 @@ import { usePublicConfig } from './use-public-config';
  * public config arrives; until then each one reads as its default.
  */
 export function useUserFeatures() {
-  const { data, isSuccess } = usePublicConfig();
+  const { data } = usePublicConfig();
   return {
-    loaded: isSuccess,
+    loaded: data !== undefined,
     credits: isUserFeatureOn(data, 'credits_enabled'),
     billing: isUserFeatureOn(data, 'billing_enabled'),
     payments: isUserFeatureOn(data, 'payments_enabled'),

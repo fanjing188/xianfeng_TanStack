@@ -1,10 +1,13 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { capabilities } from '@/product/capabilities';
+import { faqScripts } from '@/product/faq';
+import { landingFaq } from '@/product/landing-faq';
+import { publicLinks } from '@/product/public-links';
 import { publicTools } from '@/product/tools';
 
 import { envConfigs } from '@/config';
 import { m } from '@/paraglide/messages.js';
-import { getLocale, locales, localizeUrl } from '@/paraglide/runtime.js';
+import { getLocale } from '@/paraglide/runtime.js';
 import { Blog } from '@/blocks/blog';
 import { CTA } from '@/blocks/cta';
 import { FAQ } from '@/blocks/faq';
@@ -55,8 +58,6 @@ export const Route = createFileRoute('/')({
   },
   head: ({ loaderData }) => {
     const locale = loaderData?.locale ?? 'en';
-    const urlFor = (loc: string) =>
-      localizeUrl(`${envConfigs.app_url}/`, { locale: loc as any }).href;
     return {
       meta: [
         {
@@ -66,15 +67,8 @@ export const Route = createFileRoute('/')({
             : envConfigs.app_description,
         },
       ],
-      links: [
-        { rel: 'canonical', href: urlFor(locale) },
-        ...locales.map((loc) => ({
-          rel: 'alternate',
-          hrefLang: loc,
-          href: urlFor(loc),
-        })),
-        { rel: 'alternate', hrefLang: 'x-default', href: urlFor('en') },
-      ],
+      links: publicLinks('/', locale),
+      scripts: capabilities.legacy ? faqScripts(landingFaq(locale)) : [],
     };
   },
   component: HomePage,

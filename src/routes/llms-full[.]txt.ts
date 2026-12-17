@@ -1,12 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { capabilities } from '@/product/capabilities';
-import { discoveryPages } from '@/product/navigation';
+import { landingFaq } from '@/product/landing-faq';
+import { localizedDiscoveryPages } from '@/product/navigation';
+import { publicUrl } from '@/product/public-links';
 
 import { envConfigs } from '@/config';
-import { baseLocale } from '@/paraglide/runtime.js';
+import { baseLocale, locales } from '@/paraglide/runtime.js';
 import { getLocalPosts, mergePosts } from '@/content/posts';
-
-const STATIC_PAGES = discoveryPages;
 
 export const Route = createFileRoute('/llms-full.txt')({
   server: {
@@ -21,8 +21,21 @@ export const Route = createFileRoute('/llms-full.txt')({
           '',
           '## Pages',
           '',
-          ...STATIC_PAGES.map(
-            (p) => `- [${p.title}](${app_url}${p.path}): ${p.description}`
+          ...locales.flatMap((locale) =>
+            localizedDiscoveryPages(locale).flatMap((page) => {
+              const faq =
+                'faq' in page
+                  ? page.faq
+                  : page.path === '' && capabilities.legacy
+                    ? landingFaq(locale)
+                    : [];
+              return [
+                `- [${page.title}](${publicUrl(page.path, locale)}): ${page.description}`,
+                ...(faq ?? []).map(
+                  ({ question, answer }) => `  - ${question} — ${answer}`
+                ),
+              ];
+            })
           ),
         ];
 

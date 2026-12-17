@@ -1,4 +1,5 @@
-import { tDynamic } from '@/core/i18n/dynamic';
+import { landingFaq } from '@/product/landing-faq';
+
 import { m } from '@/paraglide/messages.js';
 import {
   Accordion,
@@ -6,14 +7,6 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion';
-
-const FAQ_KEYS = [
-  'stack',
-  'payment',
-  'database',
-  'customize',
-  'license',
-] as const;
 
 export function FAQ() {
   return (
@@ -32,13 +25,16 @@ export function FAQ() {
           </p>
         </div>
         <Accordion className="w-full">
-          {FAQ_KEYS.map((key) => (
-            <AccordionItem key={key} value={key}>
+          {landingFaq().map(({ question, answer }) => (
+            <AccordionItem key={question} value={question}>
               <AccordionTrigger className="cursor-pointer py-6 text-left text-base font-medium hover:no-underline">
-                {tDynamic(`landing.faq.${key}.question`)}
+                {question}
               </AccordionTrigger>
-              <AccordionContent className="text-muted-foreground pb-6 leading-relaxed">
-                {tDynamic(`landing.faq.${key}.answer`)}
+              <AccordionContent
+                keepMounted
+                className="text-muted-foreground pb-6 leading-relaxed"
+              >
+                {answer}
               </AccordionContent>
             </AccordionItem>
           ))}
