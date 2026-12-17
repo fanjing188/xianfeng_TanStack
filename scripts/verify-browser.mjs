@@ -790,25 +790,44 @@ async function verifyVisitors(browser, origin, dbPath, output, operator) {
     const created = await campaign.json();
     assert.equal(created.code, 0, created.message);
     const dashboard = await admin.newPage();
-    for (const width of [375, 1440]) {
+    for (const width of [390, 1440]) {
       await dashboard.setViewportSize({ width, height: 900 });
       await dashboard.goto(origin + '/admin/guest', {
         waitUntil: 'networkidle',
       });
+      await expect(
+        dashboard.getByText('Guest trial', { exact: true })
+      ).toBeVisible();
+      await expect(
+        dashboard.getByRole('progressbar', { name: /Today’s uses|今日次数/ })
+      ).toBeVisible();
+      await dashboard
+        .getByRole('tab', { name: /Tasks & costs|任务与成本/ })
+        .click();
+      await expect(
+        dashboard.getByRole('textbox', {
+          name: /Search task ID, guest ID or email|搜索任务 ID、访客 ID 或邮箱/,
+        })
+      ).toBeVisible();
+      await dashboard
+        .getByRole('tab', { name: /Access & limits|访客与风控设置/ })
+        .click();
       await expect(dashboard.locator('form').first()).toBeVisible();
+      await dashboard.getByRole('tab', { name: /Campaigns|免费活动/ }).click();
       await dashboard.screenshot({
         path: join(output, 'guest-admin-' + width + '.png'),
         fullPage: true,
       });
       const context = await browser.newContext({
         viewport: { width, height: 900 },
+        colorScheme: width === 390 ? 'dark' : 'light',
         extraHTTPHeaders: {
-          'x-real-ip': width === 375 ? '192.0.2.1' : '192.0.2.2',
+          'x-real-ip': width === 390 ? '192.0.2.1' : '192.0.2.2',
         },
       });
       try {
         const page = await context.newPage();
-        const base = origin + (width === 375 ? '/zh' : '');
+        const base = origin + (width === 390 ? '/zh' : '');
         await page.goto(base + '/tools/ai', { waitUntil: 'networkidle' });
         await expect(page.getByTestId('guest-remaining')).toContainText('1');
         await page.getByTestId('tool-input').fill('Test landscape');
@@ -822,6 +841,28 @@ async function verifyVisitors(browser, origin, dbPath, output, operator) {
         await page.reload({ waitUntil: 'networkidle' });
         await expect(page.getByTestId('tool-submit')).toBeDisabled();
         await page.goto(base + '/settings/guest', { waitUntil: 'networkidle' });
+        await expect(page.locator('article a').first()).toBeVisible();
+        const nav = page.locator('main nav');
+        await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute(
+          'href',
+          new RegExp(base.slice(origin.length) + '/settings/guest$')
+        );
+        await expect(page.locator('main h2')).toHaveCount(3);
+        await expect(page.locator('header').first()).toBeVisible();
+        await expect(page.locator('footer')).toBeVisible();
+        assert(
+          await nav.evaluate((item) => {
+            const header = document.querySelector('header');
+            return (
+              item.getBoundingClientRect().top >=
+              header.getBoundingClientRect().bottom
+            );
+          })
+        );
+        const tasks = nav.locator('a[href$="/settings/tasks"]');
+        await tasks.click();
+        await expect(tasks).toHaveAttribute('aria-current', 'page');
+        await page.goBack();
         await expect(page.locator('article a').first()).toBeVisible();
         assert(
           await page.evaluate(
