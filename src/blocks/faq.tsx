@@ -17,7 +17,11 @@ const FAQ_KEYS = [
 
 export function FAQ() {
   return (
-    <section id="faq" className="px-4 py-24 sm:py-32">
+    <section
+      data-clarity-unmask="true"
+      id="faq"
+      className="px-4 py-24 sm:py-32"
+    >
       <div className="mx-auto max-w-3xl">
         <div className="mb-16 text-center">
           <h2 className="font-serif text-4xl font-medium tracking-tight sm:text-5xl">

@@ -110,3 +110,14 @@ test('recording is limited to reviewed public routes', async () => {
   ])
     assert.equal(clarityPage(path), undefined);
 });
+
+test('Clarity keeps unknown DOM private and allows only reviewed public sections', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = (file: string) => readFileSync('src/' + file + '.tsx', 'utf8');
+  assert.match(source('routes/__root'), /<body data-clarity-mask="true"/);
+  assert.match(source('blocks/hero'), /data-clarity-unmask="true"/);
+  assert.match(
+    source('blocks/pricing'),
+    /<div data-clarity-unmask="true"[^>]*>[\s\S]*<PricingTable[^>]*\/>\s*<\/div>\s*<PaymentProviderModal/
+  );
+});

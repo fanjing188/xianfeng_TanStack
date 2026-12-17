@@ -22,7 +22,11 @@ export function Features() {
   ];
 
   return (
-    <section id="features" className="px-4 py-24 sm:py-32">
+    <section
+      data-clarity-unmask="true"
+      id="features"
+      className="px-4 py-24 sm:py-32"
+    >
       <div className="mx-auto max-w-5xl">
         <div className="mb-20 text-center">
           <h2 className="font-serif text-4xl font-normal tracking-tight sm:text-5xl">

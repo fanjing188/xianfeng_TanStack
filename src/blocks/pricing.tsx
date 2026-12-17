@@ -324,7 +324,7 @@ export function Pricing({ title }: { title?: string } = {}) {
       id="pricing"
       className="border-border border-t px-4 py-24 sm:py-32"
     >
-      <div className="mx-auto max-w-5xl">
+      <div data-clarity-unmask="true" className="mx-auto max-w-5xl">
         <div className="mb-20 text-center">
           <h2 className="font-serif text-4xl font-normal tracking-tight sm:text-5xl">
             {title ?? m['landing.pricing.title']()}

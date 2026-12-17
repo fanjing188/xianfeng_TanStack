@@ -20,14 +20,15 @@
 
 ## 3. 实现与自测
 
-- 在 `src/config/clarity.ts` 按实际公开路径登记页面和固定分类。默认仅首页、定价和博客列表。逐一核对语言前缀和重定向。拒绝未审阅的查询参数、片段与来源地址。保持全页遮蔽。
+- 在 `src/config/clarity.ts` 按实际公开路径登记页面和固定分类。默认仅首页、定价和博客列表。逐一核对语言前缀和重定向。拒绝未审阅的查询参数、片段与来源地址。保留 body 的 `data-clarity-mask="true"` 作为默认保护。仅在审阅过的静态内容、官方示例、固定选项和公开价格上标记 `data-clarity-unmask="true"`。标记会影响子树，不能包住完整工作台、个人菜单、余额、任务或支付弹窗。
+- 官方示例切换为用户媒体时更换 DOM 节点。用合成图片和提示词测试切换过程，检查 src、href 和 alt。必须同时证明公开内容可读、私密标记不可见。无法验证的区域继续遮蔽。
 - 复用产品已有事件函数，在分发位置调用 `trackAnalyticsEvent(name, () => googleParams)`。第二个参数只生成经过审核的 GA4 字段。返回值表示 GA4 调用是否成功，不能作为支付或履约依据。不要在按钮处再调用第三方 SDK。
 - 在 `src/config/analytics.ts` 维护允许发给 Clarity 的事件名。仅发送固定名称，页面分类由路由提供。路由已发的页面事件不再加入业务事件集合。没有 GA4 时也应验证 Clarity。
 - 用本地生产构建、隔离配置及 Playwright 拦截第三方请求。覆盖未同意、旧授权、拒绝、同意、撤回、刷新、前进后退、公开页切私密页和脚本加载失败。校验桌面与手机的请求数、事件数和敏感数据。
 
 ## 4. 配置服务
 
-在授权范围内核对正式 HTTPS 域名及构建时的 `VITE_APP_URL`。进入 [Clarity](https://clarity.microsoft.com/) 选择本站项目，要求 Cookie 同意，启用[严格遮蔽](https://learn.microsoft.com/en-us/clarity/clarity-masking)，核对隐私声明与页脚撤回入口。在后台 Analytics 填写 Project ID 并保存，无需 API 令牌或粘贴脚本。确认后再开启开关。
+在授权范围内核对正式 HTTPS 域名及构建时的 `VITE_APP_URL`。进入 [Clarity](https://clarity.microsoft.com/) 选择本站项目，要求 Cookie 同意，启用[平衡模式](https://learn.microsoft.com/en-us/clarity/clarity-masking)，核对隐私声明与页脚撤回入口。在后台 Analytics 填写 Project ID 并保存，无需 API 令牌或粘贴脚本。确认后再开启开关。
 
 启用且 ID 有效时自动使用现有 Cookie 横幅。旧同意须重新选择，旧拒绝继续生效。接受后使用 [Consent V2](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2)，仅授权分析存储。撤回后刷新当前页面。关闭开关并在新文档验证无脚本即可停止后续加载，已打开的标签页需刷新。
 

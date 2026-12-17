@@ -1446,7 +1446,7 @@
   "admin.settings.groups.clarity.description": "Heatmaps and masked session recordings. Enabling this also turns on the consent banner.",
   "admin.settings.fields.clarity_enabled": "Enable Microsoft Clarity",
   "admin.settings.fields.clarity_project_id": "Project ID",
-  "admin.settings.tips.clarity_project_id": "https://clarity.microsoft.com/ → Settings → Setup. Use strict masking and require consent. Enter only the project ID.",
+  "admin.settings.tips.clarity_project_id": "https://clarity.microsoft.com/ → Settings → Setup. Use Balanced masking with reviewed public sections and require consent. Enter only the project ID.",
   "admin.settings.groups.google_analytics.title": "Google Analytics",
   "admin.settings.groups.google_analytics.description": "Inject gtag.js with the configured Measurement ID",
   "admin.settings.groups.plausible.title": "Plausible",

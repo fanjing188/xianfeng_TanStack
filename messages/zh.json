@@ -1446,7 +1446,7 @@
   "admin.settings.groups.clarity.description": "热图与遮蔽内容的会话回放。启用后会同时开启 Cookie 同意横幅。",
   "admin.settings.fields.clarity_enabled": "启用 Microsoft Clarity",
   "admin.settings.fields.clarity_project_id": "项目 ID",
-  "admin.settings.tips.clarity_project_id": "在 https://clarity.microsoft.com/ 的设置 → 安装中查看项目 ID。请开启严格遮蔽和同意要求，只填写 ID。",
+  "admin.settings.tips.clarity_project_id": "在 https://clarity.microsoft.com/ 的设置 → 安装中查看项目 ID。请使用平衡模式，核对公开区域并开启同意要求，只填写 ID。",
   "admin.settings.groups.google_analytics.title": "Google Analytics",
   "admin.settings.groups.google_analytics.description": "按配置的 Measurement ID 注入 gtag.js",
   "admin.settings.groups.plausible.title": "Plausible",

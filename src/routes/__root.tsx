@@ -278,6 +278,7 @@ function RootDocument({ children }: { children: ReactNode }) {
           <link data-product-design="" rel="stylesheet" href={designUrl} />
         )}
       </head>
+      {/* Private by default, including portals. Only reviewed public subtrees opt out. */}
       <body data-clarity-mask="true" className="font-sans antialiased">
         {children}
         <Scripts />
