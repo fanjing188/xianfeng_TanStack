@@ -1,7 +1,7 @@
 import { and, count, desc, eq, inArray, type SQL } from 'drizzle-orm';
 
 import { affectedRows, db } from '@/core/db';
-import { order, user } from '@/config/db/schema';
+import { guestIdentity, order, user } from '@/config/db/schema';
 import { respErr, respOk, respPage } from '@/lib/resp';
 import { keywordMatch } from '@/lib/sql-search';
 
@@ -31,7 +31,13 @@ export async function GET({ request, actor }: AdminHandlerContext) {
     const search = searchParams.get('search');
     const userId = searchParams.get('userId');
 
+    const userType = searchParams.get('userType');
+    const guestLink = and(
+      eq(user.id, guestIdentity.id),
+      eq(user.type, 'guest')
+    );
     const conditions: SQL[] = [];
+    if (userType) conditions.push(eq(user.type, userType));
     if (userId) conditions.push(eq(order.userId, userId));
     if (status) conditions.push(eq(order.status, status));
     if (paymentType) conditions.push(eq(order.paymentType, paymentType));
@@ -41,6 +47,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         order.userEmail,
         order.paymentEmail,
         user.email,
+        guestIdentity.email,
         user.name,
       ],
       exact: [
@@ -58,6 +65,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
       .select({ count: count() })
       .from(order)
       .leftJoin(user, eq(order.userId, user.id))
+      .leftJoin(guestIdentity, guestLink)
       .where(where);
     const total = totalResult.count;
 
@@ -83,11 +91,14 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         refundAmount: order.refundAmount,
         refundedAt: order.refundedAt,
         userName: user.name,
+        userType: user.type,
+        guestEmail: guestIdentity.email,
         userImage: user.image,
         userAccountEmail: user.email,
       })
       .from(order)
       .leftJoin(user, eq(order.userId, user.id))
+      .leftJoin(guestIdentity, guestLink)
       .where(where)
       .orderBy(desc(order.createdAt))
       .limit(pageSize)

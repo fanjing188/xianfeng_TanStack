@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { UserCell } from '@/components/user-cell';
+import { GuestBadge, UserCell } from '@/components/user-cell';
 
 import { TaskDetailSheet } from './-task-detail';
 import {
@@ -28,6 +28,7 @@ import {
   type TaskRejection,
   type TaskRow,
 } from './-task-shared';
+import { UserTypeFilter } from './-user-type-filter';
 
 const PAGE_SIZE = 20;
 const REFRESH_MS = 15_000;
@@ -59,6 +60,7 @@ const sharedFilters = {
   from: '',
   until: '',
   search: '',
+  userType: '',
 };
 const runFilters = {
   ...sharedFilters,
@@ -142,9 +144,22 @@ function Stat({
   );
 }
 
-function RunUser({ row }: { row: Pick<TaskRow, 'userId' | 'email' | 'name'> }) {
-  return row.email && row.userId ? (
-    <UserCell userId={row.userId} email={row.email} name={row.name} />
+function RunUser({
+  row,
+}: {
+  row: Pick<TaskRow, 'userId' | 'email' | 'name' | 'userType' | 'guestEmail'>;
+}) {
+  if (row.userType === 'guest' && row.guestEmail === undefined) {
+    return <GuestBadge />;
+  }
+  return row.userId && (row.email || row.userType === 'guest') ? (
+    <UserCell
+      userId={row.userId}
+      email={row.email}
+      name={row.name}
+      userType={row.userType}
+      guestEmail={row.guestEmail}
+    />
   ) : (
     <span className="block max-w-28 truncate" title={row.userId ?? undefined}>
       {row.userId || '—'}
@@ -204,6 +219,11 @@ function runColumns(select: (row: TaskRow) => void): Column<TaskRow>[] {
           <p className="text-muted-foreground text-xs xl:hidden">
             {taskDate(row.createdAt)}
           </p>
+          {row.userType === 'guest' && (
+            <div className="mt-1 max-w-40 lg:hidden">
+              <RunUser row={row} />
+            </div>
+          )}
         </div>
       ),
     },
@@ -264,6 +284,11 @@ const rejectionColumns = (): Column<TaskRejection>[] => [
         <p className="text-muted-foreground text-xs lg:hidden">
           {taskDate(row.createdAt)}
         </p>
+        {row.userType === 'guest' && (
+          <div className="mt-1 max-w-40 lg:hidden">
+            <RunUser row={row} />
+          </div>
+        )}
       </>
     ),
   },
@@ -340,6 +365,11 @@ function TaskFilters({
             ))}
           </select>
         </label>
+        <UserTypeFilter
+          value={filters.userType}
+          onChange={(value) => onChange('userType', value)}
+          className={selectClass}
+        />
         {'status' in filters && (
           <label className="min-w-0 text-sm">
             {m['admin.tasks.status']()}
@@ -433,6 +463,7 @@ function Tasks() {
         from: filters.from,
         until: filters.until,
         typeKey: filters.typeKey,
+        userType: filters.userType,
       };
   const summaryFilters = { ...filters, status: '', anomaly: '' };
   const activeRunParams = queryParams({

@@ -1,7 +1,8 @@
 import { and, count, eq, max, sum } from 'drizzle-orm';
 
 import { db } from '@/core/db';
-import { credit, order, user } from '@/config/db/schema';
+import { credit, guestIdentity, order, user } from '@/config/db/schema';
+import { signupSource } from '@/modules/analytics/service';
 import { getBalance } from '@/modules/credits/service';
 import { getUserRoles } from '@/modules/rbac/service';
 import { respData, respErr } from '@/lib/resp';
@@ -18,9 +19,13 @@ export async function GET({ params }: AdminHandlerContext) {
         id: user.id,
         name: user.name,
         email: user.email,
+        type: user.type,
+        userType: user.type,
+        guestEmail: guestIdentity.email,
         emailVerified: user.emailVerified,
         image: user.image,
         createdAt: user.createdAt,
+        source: signupSource(),
         utmSource: user.utmSource,
         utmMedium: user.utmMedium,
         utmCampaign: user.utmCampaign,
@@ -32,13 +37,17 @@ export async function GET({ params }: AdminHandlerContext) {
         locale: user.locale,
       })
       .from(user)
+      .leftJoin(
+        guestIdentity,
+        and(eq(user.id, guestIdentity.id), eq(user.type, 'guest'))
+      )
       .where(eq(user.id, id))
       .limit(1);
     if (!profile) return respErr('User not found', { status: 404 });
 
     const [roles, balance, orderTotals, paidByCurrency, creditTotals] =
       await Promise.all([
-        getUserRoles(id),
+        getUserRoles(id, { activeAt: new Date() }),
         getBalance(id),
         db()
           .select({ total: count(), lastOrderAt: max(order.createdAt) })

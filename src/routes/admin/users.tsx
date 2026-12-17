@@ -16,7 +16,6 @@ import {
   apiGet,
   apiGetAll,
   apiPost,
-  pageQuery,
   type PageResult,
 } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
@@ -24,7 +23,6 @@ import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { DialogContent } from '@/blocks/admin-dialog';
 import { DataTable, type Column } from '@/components/data-table';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -52,15 +50,16 @@ import {
 import { UserCell } from '@/components/user-cell';
 
 import { CopyButton } from './-copy-button';
+import { UserRoleBadges } from './-user-role-badges';
+import { UserSignupSource } from './-user-signup-source';
 
 interface SourceOption {
   value: string;
   count: number;
 }
 
-// Select values can't be '' — sentinels for "no filter" and "untagged".
 const ANY = '__any__';
-const NONE = '__none__';
+const REGULAR = '__regular__';
 
 interface User {
   id: string;
@@ -69,7 +68,11 @@ interface User {
   image: string | null;
   createdAt: string;
   credits: number;
+  source: string;
   utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  referrer: string;
   ip: string;
   roles: { name: string; title: string }[];
 }
@@ -90,14 +93,23 @@ const PAGE_SIZE = 20;
 
 function UsersPage() {
   const queryClient = useQueryClient();
-  // `?search=` / `?utm_source=` prefill the filters (deep links from other admin pages).
-  const { search: initialSearch = '', utm_source: initialSource } =
-    Route.useSearch();
+  const {
+    search: initialSearch = '',
+    source: initialSource,
+    utm_source,
+  } = Route.useSearch();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
-  // undefined = any source; '' = untagged (direct) sign-ups.
-  const [source, setSource] = useState<string | undefined>(initialSource);
+  // Old links begin as exact UTM filters, including empty UTM values.
+  const [sourceFilter, setSourceFilter] = useState(() =>
+    initialSource !== undefined
+      ? { key: 'source', value: initialSource }
+      : utm_source !== undefined
+        ? { key: 'utm_source', value: utm_source }
+        : undefined
+  );
+  const [role, setRole] = useState(ANY);
 
   // Role management dialog
   const [managingUser, setManagingUser] = useState<User | null>(null);
@@ -119,20 +131,24 @@ function UsersPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, source]);
+  }, [debouncedSearch, sourceFilter, role]);
 
   const listQuery = useQuery({
-    queryKey: ['admin-users', page, debouncedSearch, source],
+    queryKey: ['admin-users', page, debouncedSearch, sourceFilter, role],
     queryFn: () => {
-      const base = pageQuery('/api/admin/users', {
-        page,
-        pageSize: PAGE_SIZE,
-        search: debouncedSearch,
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
       });
-      return apiGet<PageResult<User>>(
-        source === undefined
-          ? base
-          : `${base}&utm_source=${encodeURIComponent(source)}`
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (sourceFilter) params.set(sourceFilter.key, sourceFilter.value);
+      if (role !== ANY)
+        params.set(
+          'role',
+          role === REGULAR ? REGULAR : role.slice('role:'.length)
+        );
+      return apiGet<PageResult<User> & { activeRoles: User['roles'] }>(
+        `/api/admin/users?${params}`
       );
     },
     placeholderData: keepPreviousData,
@@ -147,30 +163,34 @@ function UsersPage() {
   const sourceTitle = m['admin.users.source_col']();
   const untagged = m['admin.users.source_none']();
   const sourceOptions = sourcesQuery.data ?? [];
+  const selectedSource = sourceFilter
+    ? `${sourceFilter.key}:${sourceFilter.value}`
+    : ANY;
   const sourceItems = [
     { value: ANY, label: `${sourceTitle}: ${m['admin.analytics.any']()}` },
-    // Keep the active value selectable even if it isn't a top value.
-    ...(source !== undefined && !sourceOptions.some((o) => o.value === source)
-      ? [
-          {
-            value: source || NONE,
-            label: `${sourceTitle}: ${source || untagged}`,
-          },
-        ]
-      : []),
     ...sourceOptions.map((o) => ({
-      value: o.value || NONE,
+      value: `source:${o.value}`,
       label: `${sourceTitle}: ${o.value || untagged} (${o.count})`,
     })),
   ];
+  if (
+    sourceFilter &&
+    !sourceItems.some((option) => option.value === selectedSource)
+  ) {
+    sourceItems.push({
+      value: selectedSource,
+      label:
+        sourceFilter.key === 'utm_source'
+          ? `utm_source: ${sourceFilter.value || '—'}`
+          : `${sourceTitle}: ${sourceFilter.value || untagged}`,
+    });
+  }
 
-  // Role dialog queries — only active while a user is being managed.
   const allRolesQuery = useQuery({
     queryKey: ['admin-roles-all'],
     queryFn: () => apiGetAll<RoleInfo>('/api/admin/roles'),
     enabled: !!managingUser,
   });
-
   const userRolesQuery = useQuery({
     queryKey: ['user-roles', managingUser?.id],
     queryFn: () =>
@@ -179,6 +199,16 @@ function UsersPage() {
   });
 
   const allRoles = allRolesQuery.data ?? [];
+  const activeRoles = listQuery.data?.activeRoles ?? [];
+  const roleTitle = m['admin.users.roles_col']();
+  const roleItems = [
+    { value: ANY, label: `${roleTitle}: ${m['admin.analytics.any']()}` },
+    { value: REGULAR, label: m['admin.users.regular_role']() },
+    ...activeRoles.map((r) => ({
+      value: `role:${r.name}`,
+      label: adminRbacLabel(r.title || r.name),
+    })),
+  ];
   const userRoleIds = new Set((userRolesQuery.data ?? []).map((r) => r.roleId));
 
   function openRoleDialog(u: User) {
@@ -320,29 +350,11 @@ function UsersPage() {
     },
     {
       header: m['admin.users.roles_col'](),
-      cell: (u) =>
-        u.roles.length ? (
-          <div className="flex flex-wrap gap-1">
-            {u.roles.map((r) => (
-              <Badge key={r.name} variant="secondary" title={r.name}>
-                {adminRbacLabel(r.title)}
-              </Badge>
-            ))}
-          </div>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
+      cell: (u) => <UserRoleBadges roles={u.roles} />,
     },
     {
       header: m['admin.users.source_col'](),
-      cell: (u) =>
-        u.utmSource ? (
-          <span className="bg-muted inline-flex rounded-md px-2 py-0.5 text-xs font-medium">
-            {u.utmSource}
-          </span>
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
+      cell: (u) => <UserSignupSource {...u} />,
     },
     {
       header: m['admin.users.ip_col'](),
@@ -435,32 +447,58 @@ function UsersPage() {
             search={search}
             onSearchChange={setSearch}
             searchPlaceholder={m['admin.users.search_placeholder']()}
+            stackToolbarOnMobile
             toolbar={
-              <Select
-                items={sourceItems}
-                value={source === undefined ? ANY : source || NONE}
-                onValueChange={(v) =>
-                  setSource(
-                    !v || v === ANY ? undefined : v === NONE ? '' : String(v)
-                  )
-                }
-              >
-                <SelectTrigger
-                  className={cn(
-                    'h-9 max-w-60',
-                    source !== undefined && 'border-primary'
-                  )}
+              <div className="flex flex-wrap gap-2">
+                <Select
+                  items={sourceItems}
+                  value={selectedSource}
+                  onValueChange={(v) =>
+                    v !== selectedSource &&
+                    setSourceFilter(
+                      !v || v === ANY
+                        ? undefined
+                        : { key: 'source', value: v.slice('source:'.length) }
+                    )
+                  }
                 >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {sourceItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                  <SelectTrigger
+                    className={cn(
+                      'h-9 max-w-60',
+                      sourceFilter && 'border-primary'
+                    )}
+                    aria-label={sourceTitle}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sourceItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  items={roleItems}
+                  value={role}
+                  onValueChange={(value) => setRole(value || ANY)}
+                >
+                  <SelectTrigger
+                    className="h-9 max-w-60"
+                    aria-label={roleTitle}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {roleItems.map(({ value, label }) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             }
             onRefresh={() => listQuery.refetch()}
             loading={listQuery.isFetching || listQuery.isPending}
@@ -668,12 +706,14 @@ function UsersPage() {
 export const Route = createFileRoute('/admin/users')({
   validateSearch: (
     search: Record<string, unknown>
-  ): { search?: string; utm_source?: string } => {
-    const result: { search?: string; utm_source?: string } = {};
+  ): { search?: string; source?: string; utm_source?: string } => {
+    const result: { search?: string; source?: string; utm_source?: string } =
+      {};
     if (typeof search.search === 'string' && search.search) {
       result.search = search.search;
     }
     // '' is meaningful here (untagged users), so keep empty strings.
+    if (typeof search.source === 'string') result.source = search.source;
     if (typeof search.utm_source === 'string') {
       result.utm_source = search.utm_source;
     }

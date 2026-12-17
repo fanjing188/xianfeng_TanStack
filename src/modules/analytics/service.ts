@@ -34,7 +34,7 @@ export type FunnelRange = keyof typeof FUNNEL_RANGES;
 
 // Registration stores a sanitized HTTP(S) origin plus an optional path.
 // Group before applying result limits, and use the same key for drill-down.
-function signupSource() {
+export function signupSource() {
   const ref = user.referrer;
   const rest = sql`case when ${ref} like 'https://%' then substr(${ref}, 9)
     when ${ref} like 'http://%' then substr(${ref}, 8) else '' end`;

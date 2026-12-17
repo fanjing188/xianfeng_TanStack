@@ -20,6 +20,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
       page,
       pageSize,
       status: status && VALID_STATUSES.includes(status) ? status : undefined,
+      userType: searchParams.get('userType') || undefined,
       search,
     });
     return respPage(items, total);

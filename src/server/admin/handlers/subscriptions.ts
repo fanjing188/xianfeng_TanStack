@@ -1,7 +1,7 @@
 import { and, count, desc, eq, type SQL } from 'drizzle-orm';
 
 import { db } from '@/core/db';
-import { subscription, user } from '@/config/db/schema';
+import { guestIdentity, subscription, user } from '@/config/db/schema';
 import { respErr, respPage } from '@/lib/resp';
 import { keywordMatch } from '@/lib/sql-search';
 
@@ -19,15 +19,22 @@ export async function GET({ request, actor }: AdminHandlerContext) {
 
     const status = searchParams.get('status');
     const interval = searchParams.get('interval');
+    const userType = searchParams.get('userType');
+    const guestLink = and(
+      eq(user.id, guestIdentity.id),
+      eq(user.type, 'guest')
+    );
 
     const conditions: SQL[] = [];
     if (status) conditions.push(eq(subscription.status, status));
     if (interval) conditions.push(eq(subscription.interval, interval));
+    if (userType) conditions.push(eq(user.type, userType));
     const keyword = keywordMatch(searchParams.get('search'), {
       contains: [
         subscription.subscriptionNo,
         subscription.userEmail,
         user.email,
+        guestIdentity.email,
         user.name,
       ],
       exact: [subscription.userId, subscription.subscriptionId],
@@ -40,6 +47,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
       .select({ count: count() })
       .from(subscription)
       .leftJoin(user, eq(user.id, subscription.userId))
+      .leftJoin(guestIdentity, guestLink)
       .where(where);
     const total = totalResult.count;
 
@@ -59,11 +67,14 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         description: subscription.description,
         createdAt: subscription.createdAt,
         userName: user.name,
+        userType: user.type,
+        guestEmail: guestIdentity.email,
         userImage: user.image,
         userAccountEmail: user.email,
       })
       .from(subscription)
       .leftJoin(user, eq(user.id, subscription.userId))
+      .leftJoin(guestIdentity, guestLink)
       .where(where)
       .orderBy(desc(subscription.createdAt))
       .limit(pageSize)

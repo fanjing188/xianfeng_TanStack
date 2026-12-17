@@ -42,6 +42,8 @@ import {
 } from '@/components/ui/select';
 import { UserCell } from '@/components/user-cell';
 
+import { UserTypeFilter } from './-user-type-filter';
+
 const ORDER_STATUSES = [
   'pending',
   'created',
@@ -84,6 +86,8 @@ interface Order {
   userName: string | null;
   userImage: string | null;
   userAccountEmail: string | null;
+  userType: string | null;
+  guestEmail: string | null;
 }
 
 const PAGE_SIZE = 20;
@@ -100,6 +104,7 @@ function PaymentsPage() {
   const [search, setSearch] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [userType, setUserType] = useState('');
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [refundingOrder, setRefundingOrder] = useState<Order | null>(null);
   const [refundCredits, setRefundCredits] = useState('');
@@ -132,10 +137,17 @@ function PaymentsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [tab, statusFilter, debouncedSearch]);
+  }, [tab, statusFilter, userType, debouncedSearch]);
 
   const query = useQuery({
-    queryKey: ['admin-payments', page, tab, statusFilter, debouncedSearch],
+    queryKey: [
+      'admin-payments',
+      page,
+      tab,
+      statusFilter,
+      userType,
+      debouncedSearch,
+    ],
     queryFn: () => {
       const params = new URLSearchParams({
         page: String(page),
@@ -144,6 +156,7 @@ function PaymentsPage() {
       if (tab === 'subscription')
         params.set('paymentType', PaymentType.SUBSCRIPTION);
       if (tab === 'one_time') params.set('paymentType', PaymentType.ONE_TIME);
+      if (userType) params.set('userType', userType);
       if (statusFilter !== 'all') params.set('status', statusFilter);
       if (debouncedSearch) params.set('search', debouncedSearch);
       return apiGet<PageResult<Order>>(`/api/admin/orders?${params}`);
@@ -262,6 +275,8 @@ function PaymentsPage() {
           userId={o.userId}
           name={o.userName}
           email={o.userAccountEmail || o.userEmail}
+          userType={o.userType}
+          guestEmail={o.guestEmail}
           image={o.userImage}
         />
       ),
@@ -385,31 +400,35 @@ function PaymentsPage() {
             search={search}
             onSearchChange={setSearch}
             searchPlaceholder={m['admin.payments.search_placeholder']()}
+            stackToolbarOnMobile
             toolbar={
-              <Select
-                value={statusFilter}
-                onValueChange={(value) => setStatusFilter(value || 'all')}
-              >
-                <SelectTrigger className="h-8 w-[120px]">
-                  <SelectValue>
-                    {(status: string) =>
-                      status === 'all'
-                        ? m['admin.payments.tab_all']()
-                        : adminStatusLabel('admin.payments.status_', status)
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">
-                    {m['admin.payments.tab_all']()}
-                  </SelectItem>
-                  {FILTER_STATUSES.map((status) => (
-                    <SelectItem key={status} value={status}>
-                      {tDynamic(`admin.payments.status_${status}`)}
+              <div className="flex flex-wrap gap-2">
+                <UserTypeFilter value={userType} onChange={setUserType} />
+                <Select
+                  value={statusFilter}
+                  onValueChange={(value) => setStatusFilter(value || 'all')}
+                >
+                  <SelectTrigger className="h-8 w-[120px]">
+                    <SelectValue>
+                      {(status: string) =>
+                        status === 'all'
+                          ? m['admin.payments.tab_all']()
+                          : adminStatusLabel('admin.payments.status_', status)
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">
+                      {m['admin.payments.tab_all']()}
                     </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                    {FILTER_STATUSES.map((status) => (
+                      <SelectItem key={status} value={status}>
+                        {tDynamic(`admin.payments.status_${status}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             }
             onRefresh={() => query.refetch()}
             loading={query.isFetching || query.isPending}

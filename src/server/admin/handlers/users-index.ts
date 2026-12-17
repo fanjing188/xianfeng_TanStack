@@ -3,22 +3,23 @@ import {
   count,
   desc,
   eq,
-  gt,
+  exists,
   inArray,
-  isNull,
-  or,
+  notExists,
   type SQL,
 } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { role, user, userRole } from '@/config/db/schema';
+import { signupSource } from '@/modules/analytics/service';
 import { getBalance } from '@/modules/credits/service';
-import { respErr, respPage } from '@/lib/resp';
+import { effectiveUserRole } from '@/modules/rbac/service';
+import { respData, respErr } from '@/lib/resp';
 import { keywordMatch } from '@/lib/sql-search';
 
 import type { AdminHandlerContext } from '../types';
 
-export async function GET({ request, actor }: AdminHandlerContext) {
+export async function GET({ request }: AdminHandlerContext) {
   try {
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
@@ -29,16 +30,35 @@ export async function GET({ request, actor }: AdminHandlerContext) {
     const offset = (page - 1) * pageSize;
     const search = searchParams.get('search');
 
-    // Agent service accounts are managed on the Agent page, not listed as users.
+    // Guest and agent identities have dedicated admin pages.
     const conditions: SQL[] = [eq(user.type, 'user')];
     const keyword = keywordMatch(search, {
       contains: [user.email, user.name],
       exact: [user.id],
     });
     if (keyword) conditions.push(keyword);
-    const source = searchParams.get('utm_source');
-    // '' is a real value (direct / untagged), so only absent means "any".
-    if (source !== null) conditions.push(eq(user.utmSource, source));
+    const source = signupSource();
+    const sourceFilter = searchParams.get('source');
+    const utmSource = searchParams.get('utm_source');
+    const roleFilter = searchParams.get('role');
+    const effectiveRole = effectiveUserRole(new Date());
+    if (sourceFilter !== null) conditions.push(eq(source, sourceFilter));
+    if (utmSource !== null) conditions.push(eq(user.utmSource, utmSource));
+    if (roleFilter) {
+      const regular = roleFilter === '__regular__';
+      const matchingRole = db()
+        .select({ id: userRole.id })
+        .from(userRole)
+        .innerJoin(role, eq(userRole.roleId, role.id))
+        .where(
+          and(
+            eq(userRole.userId, user.id),
+            effectiveRole,
+            regular ? undefined : eq(role.name, roleFilter)
+          )
+        );
+      conditions.push(regular ? notExists(matchingRole) : exists(matchingRole));
+    }
     const where = and(...conditions);
 
     const [totalResult] = await db()
@@ -54,7 +74,11 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         email: user.email,
         image: user.image,
         createdAt: user.createdAt,
+        source,
         utmSource: user.utmSource,
+        utmMedium: user.utmMedium,
+        utmCampaign: user.utmCampaign,
+        referrer: user.referrer,
         ip: user.ip,
       })
       .from(user)
@@ -74,13 +98,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
           })
           .from(userRole)
           .innerJoin(role, eq(userRole.roleId, role.id))
-          .where(
-            and(
-              inArray(userRole.userId, ids),
-              eq(role.status, 'active'),
-              or(isNull(userRole.expiresAt), gt(userRole.expiresAt, new Date()))
-            )
-          )
+          .where(and(inArray(userRole.userId, ids), effectiveRole))
       : [];
     const rolesByUser = new Map<string, { name: string; title: string }[]>();
     for (const r of roleRows as {
@@ -101,7 +119,12 @@ export async function GET({ request, actor }: AdminHandlerContext) {
       }))
     );
 
-    return respPage(items, total);
+    const activeRoles = await db()
+      .select({ name: role.name, title: role.title })
+      .from(role)
+      .where(eq(role.status, 'active'))
+      .orderBy(role.title, role.name);
+    return respData({ items, total, activeRoles });
   } catch (error: any) {
     return respErr(error.message || 'Internal error');
   }

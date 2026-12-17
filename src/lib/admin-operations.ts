@@ -15,6 +15,7 @@ const taskTime = z.coerce.number().int().min(0).max(8640000000000000);
 const taskDateRange = { from: taskTime.optional(), until: taskTime.optional() };
 const postStatus = z.enum(['draft', 'pending', 'published', 'archived']);
 const ticketStatus = z.enum(['open', 'replied', 'closed']);
+const adminUserType = z.enum(['user', 'guest']);
 // No 'draft': unpaid drafts never show up in admin lists.
 const guestPostStatus = z.enum([
   'submitted',
@@ -119,15 +120,22 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'users_list',
-    "List users with balances. Search matches email or name; verify an exact email before a write. utm_source filters by exact sign-up source; '' selects untagged (direct) users.",
+    'List registered users with balances. Search matches email or name. Filter by exact utm_source, by combined source (empty string for direct), or by effective role (__regular__ for users without roles).',
     'users.read',
     'GET',
     'users',
-    z.object({ ...search, utm_source: z.string().max(500).optional() }).strict()
+    z
+      .object({
+        ...search,
+        utm_source: z.string().max(500).optional(),
+        source: z.string().max(500).optional(),
+        role: id.optional(),
+      })
+      .strict()
   ),
   op(
     'users_sources',
-    'List the most common sign-up utm_source values across all users, with user counts — the valid utm_source filter values for users_list.',
+    'List the most common combined sign-up sources with user counts for the users_list source filter.',
     'users.read',
     'GET',
     'users/sources',
@@ -188,6 +196,7 @@ export const adminOperations: AdminOperation[] = [
     z
       .object({
         ...search,
+        userType: adminUserType.optional(),
         userId: id.optional(),
         status: short.optional(),
         paymentType: short.optional(),
@@ -267,12 +276,18 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'subscriptions_list',
-    'List subscriptions; this operation does not cancel or modify provider subscriptions.',
+    'List subscriptions with an optional userType filter.',
     'subscriptions.read',
     'GET',
     'subscriptions',
     z
-      .object({ ...page, status: short.optional(), interval: short.optional() })
+      .object({
+        ...page,
+        search: short.optional(),
+        status: short.optional(),
+        interval: short.optional(),
+        userType: adminUserType.optional(),
+      })
       .strict()
   ),
   op(
@@ -284,6 +299,7 @@ export const adminOperations: AdminOperation[] = [
     z
       .object({
         ...search,
+        userType: adminUserType.optional(),
         provider: id.optional(),
         model: id.optional(),
         mediaType: id.optional(),
@@ -319,6 +335,7 @@ export const adminOperations: AdminOperation[] = [
     z
       .object({
         ...search,
+        userType: adminUserType.optional(),
         ...taskDateRange,
         typeKey: id.optional(),
         category: id.optional(),
@@ -359,6 +376,7 @@ export const adminOperations: AdminOperation[] = [
     z
       .object({
         ...search,
+        userType: adminUserType.optional(),
         ...taskDateRange,
         typeKey: id.optional(),
         stage: id.optional(),
@@ -604,7 +622,7 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'tickets_list',
-    'List support tickets with optional keyword/status filters.',
+    'List support tickets with optional keyword, status, and userType filters.',
     'tickets.read',
     'GET',
     'tickets',
@@ -613,6 +631,7 @@ export const adminOperations: AdminOperation[] = [
         ...page,
         keyword: short.optional(),
         status: ticketStatus.optional(),
+        userType: adminUserType.optional(),
       })
       .strict()
   ),
