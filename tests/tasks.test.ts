@@ -562,3 +562,56 @@ test('an APIMart transport error after debit has no receipt, retry, or refund', 
   assert.equal((await ai.findTask(result.taskId))?.taskId, null);
   assert.equal(await getBalance(userId), before);
 });
+
+test('provider rejection and generation safety failures retain only stable diagnostics', async () => {
+  const { ProviderRejection, providerDiagnostics } =
+    await import('../src/core/ai/provider-diagnostics');
+  for (const stage of ['submission', 'generation'] as const) {
+    const result = await submitModeratedTask(
+      {
+        storage: {
+          async putPrivate() {},
+          async getReadUrl() {
+            return '';
+          },
+        },
+        moderation: {
+          async review() {
+            return ['allow' as const];
+          },
+        },
+      },
+      {
+        userId,
+        mediaType: 'text',
+        provider: 'test',
+        model: 'model',
+        prompt: 'private prompt',
+        generate: async () => {
+          const diagnostics = providerDiagnostics(
+            400,
+            stage === 'submission' ? 'rejected' : 'failed',
+            {
+              error: {
+                message: 'content policy violation private-user-payload',
+              },
+            }
+          );
+          if (stage === 'submission') throw new ProviderRejection(diagnostics);
+          return { status: 'failed', diagnostics };
+        },
+      }
+    );
+    assert.equal(result.code, 'accepted');
+    const run = await tasks.findTaskRun(result.taskId);
+    assert.equal(run?.errorCode, 'provider_' + stage + '_blocked');
+    assert.equal(run?.stage, stage);
+    const events = await db()
+      .select()
+      .from(schema.taskEvent)
+      .where(eq(schema.taskEvent.runId, result.taskId));
+    const summary = JSON.stringify(events);
+    assert.match(summary, /content_policy/);
+    assert.doesNotMatch(summary, /private-user-payload|private prompt/);
+  }
+});

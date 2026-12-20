@@ -71,3 +71,9 @@
 | 付费或订阅                                                    | 授权范围内核对结账、通知、权益、退款和取消。模拟、沙盒、生产分别报告 |
 
 测试选择见[验证导航](README.md#最短验证路径)。不具备真实条件时在原配置表写明未验证、影响及下一步，不重复创建报告。
+
+## 审核与供应商诊断
+
+输入审核拒绝保留在请求记录中，按文本、图片或两者区分。供应商提交阶段明确拒绝可抛出 `ProviderRejection`。轮询适配器将已确认失败的 `taskInfo.diagnostics` 传给失败结果的 `diagnostics` 字段。只传经过 `providerDiagnostics` 筛选的状态、错误码和原因。提交回执不确定时使用 `SubmissionUnknownError`，保留待核对状态，避免重复提交或直接退积分。
+
+在任务详情核对提交、生成与输出审核阶段。供应商策略拦截分别显示 `provider_submission_blocked` 和 `provider_generation_blocked`。站内输出拦截为 `output_blocked`。禁止把原始响应或用户输入写入诊断。运行 `pnpm test:ai` 和 `pnpm test:tasks` 验证。

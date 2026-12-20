@@ -12,6 +12,7 @@ const REVIEW_TIMEOUT_MS = 5000;
 export type ModerationReview = {
   decision: ModerationDecision;
   requestIds?: string[];
+  blockedPart?: 'text' | 'image' | 'both';
   pending?: boolean;
   unsupported?: boolean;
 };
@@ -106,6 +107,21 @@ async function review(
           verdicts.every((verdict) => verdict?.decision === 'allow')
         ? 'allow'
         : 'unavailable';
+    if (decision === 'block') {
+      const text = verdicts
+        .slice(0, copy.texts.length)
+        .some((v) => v?.decision === 'block');
+      const image = verdicts
+        .slice(copy.texts.length)
+        .some((v) => v?.decision === 'block');
+      return {
+        decision,
+        requestIds,
+        pending,
+        unsupported,
+        blockedPart: text ? (image ? 'both' : 'text') : 'image',
+      };
+    }
     return { decision, requestIds, pending, unsupported };
   } catch {
     return { decision: 'unavailable' };

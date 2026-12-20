@@ -12,6 +12,7 @@ import {
   or,
 } from 'drizzle-orm';
 
+import type { ProviderDiagnostics } from '@/core/ai/provider-diagnostics';
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
 import { campaignCost, row, settlement } from '@/core/guest-ledger';
@@ -50,11 +51,22 @@ export type ApprovedTaskResult = {
   images: readonly { storageKey: string; mimeType: ModerationImageType }[];
 };
 
-export type ModeratedTaskFailure =
-  | 'output_blocked'
-  | 'moderation_unavailable'
-  | 'generation_failed'
-  | 'result_unavailable';
+export const moderatedTaskFailures = [
+  'provider_submission_blocked',
+  'provider_generation_blocked',
+  'provider_rejected',
+  'output_blocked',
+  'moderation_unavailable',
+  'generation_failed',
+  'result_unavailable',
+] as const;
+export type ModeratedTaskFailure = (typeof moderatedTaskFailures)[number];
+export const reviewFailures = [
+  'block',
+  'review_unavailable',
+  'review_pending',
+  'review_unsupported',
+] as const;
 
 export type TaskModerationPolicy = ModerationPlan | 'off';
 
@@ -409,7 +421,17 @@ export async function finishModeratedTask(
   task: AITask,
   completion: (
     | { result: ApprovedTaskResult }
-    | { failure: ModeratedTaskFailure }
+    | {
+        failure: ModeratedTaskFailure;
+        stage?:
+          | 'submission'
+          | 'generation'
+          | 'output_review'
+          | 'storage'
+          | 'input_review';
+        diagnostics?: ProviderDiagnostics;
+        review?: (typeof reviewFailures)[number];
+      }
   ) & { outputRequestIds?: string[]; actualCost?: number }
 ) {
   const success = 'result' in completion;
@@ -425,7 +447,7 @@ export async function finishModeratedTask(
   const transition = run
     ? planTaskTransition(run, {
         status: success ? 'success' : 'failed',
-        stage: success ? 'delivery' : run.stage,
+        stage: success ? 'delivery' : (completion.stage ?? run.stage),
         kind: success ? 'delivered' : 'failed',
         reversedCredits: refund ? task.costCredits : undefined,
         errorCode: success ? undefined : completion.failure,
@@ -436,6 +458,13 @@ export async function finishModeratedTask(
                 completion.result.images.length,
             }
           : {
+              ...completion.diagnostics,
+              review: completion.review,
+              source: completion.diagnostics
+                ? 'provider'
+                : completion.review
+                  ? 'site'
+                  : undefined,
               errorCode: completion.failure,
               credits: refund ? task.costCredits : 0,
             },
@@ -467,7 +496,9 @@ export async function finishModeratedTask(
                 ? info.moderation?.policy === 'off'
                   ? 'disabled'
                   : 'allow'
-                : undefined,
+                : completion.stage === 'output_review'
+                  ? completion.review
+                  : undefined,
               failure: success ? undefined : completion.failure,
               outputRequestIds: completion.outputRequestIds,
             },

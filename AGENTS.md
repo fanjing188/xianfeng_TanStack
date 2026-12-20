@@ -647,3 +647,8 @@ Specialized guides in `docs/`: [tool-development.md](docs/tool-development.md) (
 12. **Always verify `pnpm build` and `pnpm exec tsc --noEmit` pass** after changing application or build code, plus the relevant `pnpm verify:*` / `pnpm test:*` suite (and Playwright desktop + mobile for UI changes).
 13. **Run [security-scan](.claude/skills/security-scan/SKILL.md) before every `git commit`** — HIGH findings block the commit. Only stage task files; use Chinese commit messages and noreply identity; record results and `UNKNOWN` gaps in [docs/PROGRESS.md](docs/PROGRESS.md).
 14. **Upgrading from newer template code?** Follow [UPGRADING.md](UPGRADING.md). **Changing the template in a way existing projects must act on?** Add an entry there in the same change.
+
+## 文档同步与工作区收尾
+
+- 修改入口、配置、权限、数据库、测试命令或用户行为时，同步更新对应的 docs、仓库手册和升级说明。执行 `pnpm check:guides`，再核对文档与实际行为。
+- 开工和交付时核对分支、工作树、已有修改、磁盘和相关服务。临时验证材料集中放在 .verify 下。只清理本任务创建且已闲置的临时资源，保留必要验证证据。清理工作树前检查忽略文件、进程和合并状态，不强删。进度中分别记录本地结果、上线状态及未验证项。

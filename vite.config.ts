@@ -6,7 +6,7 @@ import mdx from '@mdx-js/rollup';
 import tailwindcss from '@tailwindcss/vite';
 import viteReact from '@vitejs/plugin-react';
 import { nitro } from 'nitro/vite';
-import { defineConfig } from 'vite';
+import { defineConfig, type PluginOption } from 'vite';
 
 import { paraglideOptions } from './paraglide.config';
 import { loadEnvFiles } from './src/lib/env';
@@ -51,6 +51,53 @@ const reviewWasm = fileURLToPath(
 
 const workersDb = isCloudflareBuild ? workersDbProvider() : '';
 const keepPostgres = workersDb === 'postgresql' || workersDb === 'postgres';
+
+function nitroWithVersionedAssets(): PluginOption {
+  const assets = new Set<string>();
+  const versionedName = /^assets\/[^/]+-[\w-]{8}\.(?!html?$|map$)\w+$/;
+  return [
+    {
+      name: 'versioned-client-assets',
+      config: () => ({
+        environments: {
+          client: {
+            build: {
+              // Disable Nitro's blanket /assets/** rule without renaming Vite output.
+              assetsDir: '',
+              rollupOptions: {
+                output: {
+                  entryFileNames: 'assets/[name]-[hash].js',
+                  chunkFileNames: 'assets/[name]-[hash].js',
+                  assetFileNames: 'assets/[name]-[hash].[ext]',
+                },
+              },
+            },
+          },
+        },
+      }),
+      generateBundle: {
+        order: 'post',
+        handler(_options, bundle) {
+          if (this.environment.name !== 'client') return;
+          for (const file of Object.keys(bundle)) {
+            if (versionedName.test(file)) assets.add('/' + file);
+          }
+        },
+      },
+    },
+    nitro({
+      plugins: [
+        fileURLToPath(
+          new URL('./src/server/versioned-asset-cache.ts', import.meta.url)
+        ),
+      ],
+      virtual: {
+        '#versioned-client-assets': () =>
+          `export default ${JSON.stringify([...assets].sort())}`,
+      },
+    }),
+  ];
+}
 
 export default defineConfig(({ command }) => ({
   define: {
@@ -104,6 +151,8 @@ export default defineConfig(({ command }) => ({
       srcDirectory: 'src',
     }),
     viteReact(),
-    nitro(),
+    command === 'build' && !isCloudflareBuild
+      ? nitroWithVersionedAssets()
+      : nitro(),
   ],
 }));

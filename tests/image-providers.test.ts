@@ -284,3 +284,70 @@ test('a corrupted or unusable APIMart receipt is never a confirmed failure', asy
     await assert.rejects(submit, SubmissionUnknownError);
   assert.equal(request.mock.callCount(), count);
 });
+
+test('APIMart sanitizes definite rejections and keeps an ambiguous response pending', async (t) => {
+  const { ProviderRejection } =
+    await import('../src/core/ai/provider-diagnostics');
+  const provider = new APIMartProvider({ apiKey: 'fixture' });
+  const replies = [
+    Response.json({
+      code: 400,
+      message: 'content_policy_violation PRIVATE_SENTINEL',
+    }),
+    Response.json(
+      { error: { code: 'PRIVATE_SENTINEL', message: 'Invalid dimension' } },
+      { status: 422 }
+    ),
+    Response.json({ message: 'safety policy violation' }, { status: 503 }),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => replies.shift()!);
+  const submit = () =>
+    provider.generate({ params: { ...params, model: 'test' } });
+  await assert.rejects(
+    submit,
+    (e) =>
+      e instanceof ProviderRejection &&
+      e.diagnostics.httpStatus === 200 &&
+      e.diagnostics.providerCode === '400' &&
+      e.diagnostics.reason === 'content_policy' &&
+      !JSON.stringify(e).includes('PRIVATE_SENTINEL')
+  );
+  await assert.rejects(
+    submit,
+    (e) =>
+      e instanceof ProviderRejection &&
+      e.diagnostics.reason === 'invalid_parameters' &&
+      !JSON.stringify(e).includes('PRIVATE_SENTINEL')
+  );
+  await assert.rejects(
+    submit,
+    (e) => e instanceof SubmissionUnknownError && e.httpStatus === 503
+  );
+});
+
+test('APIMart matches explicit safety errors without classifying review outages as blocks', async (t) => {
+  const { ProviderRejection } =
+    await import('../src/core/ai/provider-diagnostics');
+  const provider = new APIMartProvider({ apiKey: 'fixture' });
+  const replies = [
+    Response.json({ error: { code: 'safety_policy_violation' } }),
+    Response.json({
+      code: 200,
+      data: {
+        id: taskId,
+        status: 'failed',
+        error: { message: 'content filter unavailable PRIVATE_SENTINEL' },
+      },
+    }),
+  ];
+  t.mock.method(globalThis, 'fetch', async () => replies.shift()!);
+  await assert.rejects(
+    provider.generate({ params: { ...params, model: 'test' } }),
+    (e) =>
+      e instanceof ProviderRejection &&
+      e.diagnostics.reason === 'content_policy'
+  );
+  const failed = await provider.query({ taskId });
+  assert.equal(failed.taskInfo?.diagnostics?.reason, 'provider_error');
+  assert.doesNotMatch(JSON.stringify(failed), /PRIVATE_SENTINEL/);
+});

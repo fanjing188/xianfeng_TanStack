@@ -21,3 +21,5 @@ Read the [task system guide](../../../docs/task-system.md) and the repository's 
 6. Run `pnpm check:tasks` and `pnpm test:tasks` and cover the applicable feature-specific cases from the guide. Report the registered type, entry point, execution and result path, checks run, and any unverified cases.
 
 For a design-only request, deliver the type definition and integration design. Implement only task types and wiring the product asks for. The guide's example shows how to connect a task without adding a default business feature.
+
+接入 AI 供应商时按[审核与供应商诊断](../../../docs/ai-product.md#审核与供应商诊断)区分明确拒绝和回执不确定。验证提交失败、生成拦截及诊断脱敏。

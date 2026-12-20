@@ -4,6 +4,10 @@ Read this when a project built from this template pulls newer template code.
 Entries are newest first. Apply **every entry dated after the template version
 the project last pulled**, oldest of those first.
 
+## 2026-12-20 任务诊断与认证页
+
+自定义任务面板需兼容新增的审核阶段与失败码，见 [AI 产品](docs/ai-product.md#审核与供应商诊断)。认证页禁止索引。Node 构建同步 vite.config.ts 和缓存插件，代理层应保留应用的响应头。无需数据库变更。回退时同步还原构建配置和插件。
+
 ## 2026-12-17 一次性积分包购买加赠
 
 需要活动时，在服务端商品目录的一次性积分包上配置 `purchaseBonus`，字段为 `campaignId`、带时区的 `startsAt` 和 `endsAt`、正整数 `bonusCredits`。起始时刻包含在内，结束时刻排除。积分有效期沿用商品配置。使用自定义结账入口的站点应传入 `checkoutCreditTerms(product)` 的结果。订单保存下单时确定的总积分和活动明细，支付、重试与退款使用订单记录。既有商品默认无活动，旧订单沿用原额度，无需迁移。

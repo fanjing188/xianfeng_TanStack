@@ -207,7 +207,12 @@ function TaskTimeline({
                   </span>
                 </p>
               )}
-              <details className="group mt-2">
+              <details
+                className="group mt-2"
+                open={
+                  event.kind === 'failed' || event.kind === 'submission_unknown'
+                }
+              >
                 <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-xs font-medium hover:underline [&::-webkit-details-marker]:hidden">
                   <ChevronRight
                     aria-hidden="true"
@@ -222,8 +227,20 @@ function TaskTimeline({
                     {taskCodeLabel(event.status)}
                   </Field>
                   {Object.entries(detail).map(([key, value]) => (
-                    <Field key={key} title={key}>
-                      <code>{String(value)}</code>
+                    <Field
+                      key={key}
+                      title={taskCodeLabel(
+                        key === 'reason' ? 'failure_reason' : key
+                      )}
+                    >
+                      <code>
+                        {typeof value === 'string' &&
+                        ['reason', 'source', 'review', 'errorCode'].includes(
+                          key
+                        )
+                          ? taskCodeLabel(value)
+                          : String(value)}
+                      </code>
                     </Field>
                   ))}
                 </dl>
@@ -332,9 +349,15 @@ function RunDetails({ data }: { data: TaskDetail }) {
   const advice = data.stale
     ? 'advice_stale'
     : data.status === 'failed'
-      ? data.category === 'ai'
-        ? 'advice_failed'
-        : 'advice_failed_generic'
+      ? [
+          'provider_submission_blocked',
+          'provider_generation_blocked',
+          'output_blocked',
+        ].includes(data.errorCode ?? '')
+        ? 'advice_blocked'
+        : data.category === 'ai'
+          ? 'advice_failed'
+          : 'advice_failed_generic'
       : data.creditAudit === 'review'
         ? 'advice_credit'
         : data.anomaly
@@ -468,7 +491,9 @@ function RunDetails({ data }: { data: TaskDetail }) {
         <DetailSection title={m['admin.tasks.advice']()}>
           <div className="rounded-md bg-amber-500/10 p-3 text-amber-900 dark:text-amber-200">
             {data.errorCode && (
-              <p className="font-mono text-xs">{data.errorCode}</p>
+              <p className="font-mono text-xs">
+                {taskCodeLabel(data.errorCode)} · {data.errorCode}
+              </p>
             )}
             {data.anomaly && data.anomaly !== data.errorCode && (
               <p className="font-mono text-xs">{taskCodeLabel(data.anomaly)}</p>

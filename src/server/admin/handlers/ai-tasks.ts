@@ -30,6 +30,10 @@ import {
   user,
 } from '@/config/db/schema';
 import { getTaskType } from '@/config/tasks';
+import {
+  moderatedTaskFailures,
+  reviewFailures,
+} from '@/modules/ai-tasks/service';
 import { respData, respErr } from '@/lib/resp';
 import { keywordMatch } from '@/lib/sql-search';
 import { safeTaskFields, taskDetailFields } from '@/lib/task-fields';
@@ -192,15 +196,8 @@ const infoSchema = z.object({
   moderation: z
     .object({
       input: z.enum(['allow', 'disabled']).optional(),
-      output: z.enum(['allow', 'disabled']).optional(),
-      failure: z
-        .enum([
-          'generation_failed',
-          'output_blocked',
-          'moderation_unavailable',
-          'result_unavailable',
-        ])
-        .optional(),
+      output: z.enum(['allow', 'disabled', ...reviewFailures]).optional(),
+      failure: z.enum(moderatedTaskFailures).optional(),
     })
     .optional(),
 });

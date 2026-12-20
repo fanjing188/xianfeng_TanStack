@@ -9,6 +9,7 @@ import {
   isRetiredAdminPath,
   replacePathPrefix,
 } from './lib/admin-panel-path';
+import { setAuthPageRobotsHeader } from './lib/auth-page-indexing';
 import {
   getCookieFromHeader,
   REFERRER_COOKIE,
@@ -235,6 +236,7 @@ async function handleRequest(req: Request): Promise<Response> {
       headers,
     });
   }
+  if (capabilities.auth) setAuthPageRobotsHeader(url, response.headers);
   if (!capabilities.database || !capabilities.auth) return response;
 
   // Filters in the panel and admin API can contain real UTM field names.

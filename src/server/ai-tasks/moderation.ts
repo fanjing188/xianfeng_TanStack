@@ -5,6 +5,10 @@ import {
 } from '@/server/guest/activity';
 import { z } from 'zod';
 
+import {
+  ProviderRejection,
+  type ProviderDiagnostics,
+} from '@/core/ai/provider-diagnostics';
 import { SubmissionUnknownError } from '@/core/ai/types';
 import {
   MODERATION_IMAGE_TYPES,
@@ -22,7 +26,9 @@ import {
   finishModeratedTask,
   getTasks,
   MODERATED_AI_TASK_SCENE,
+  moderatedTaskFailures,
   needsCostReview,
+  reviewFailures,
   type AITask,
   type ModeratedTaskFailure,
   type TaskModerationPolicy,
@@ -61,7 +67,7 @@ export interface ModeratedTaskDependencies {
 // Optional trusted final cost, in USD cents, including review. No client input.
 export type TerminalGeneration = { actualCost?: number } & (
   | { status: 'success'; content: ModerationContent }
-  | { status: 'failed' }
+  | { status: 'failed'; diagnostics?: ProviderDiagnostics }
 );
 
 export { SubmissionUnknownError };
@@ -131,12 +137,13 @@ export async function submitModeratedTask(
     await rejectReservation(reservationId, reviewCost, refund?.steps);
   }
   async function reject(
-    code: Exclude<SubmitResult['code'], 'accepted'>
+    code: Exclude<SubmitResult['code'], 'accepted'>,
+    reason: string = code
   ): Promise<SubmitResult> {
     await release();
     await rejectTaskRequest(request, {
       stage: code === 'invalid_input' ? 'validation' : 'input_review',
-      reason: code,
+      reason,
     }).catch(() => {});
     return { code };
   }
@@ -201,7 +208,13 @@ export async function submitModeratedTask(
     const review = await reviewInput(moderation, content, getUuid(), () => {
       reviewCost = reviewLimit;
     });
-    if (review.decision === 'block') return reject('input_blocked');
+    if (review.decision === 'block')
+      return reject(
+        'input_blocked',
+        review.blockedPart
+          ? 'input_' + review.blockedPart + '_blocked'
+          : 'input_blocked'
+      );
     if (review.pending) return reject('moderation_pending');
     if (review.unsupported) return reject('moderation_unsupported');
     if (review.decision !== 'allow') return reject('moderation_unavailable');
@@ -246,7 +259,19 @@ export async function submitModeratedTask(
     }
   } catch (error) {
     if (!(error instanceof SubmissionUnknownError)) {
-      await finishModeratedTask(task, { failure: 'generation_failed' });
+      const diagnostics =
+        error instanceof ProviderRejection ? error.diagnostics : undefined;
+      const blocked = diagnostics?.reason === 'content_policy';
+      await finishModeratedTask(task, {
+        failure: blocked
+          ? 'provider_submission_blocked'
+          : diagnostics
+            ? 'provider_rejected'
+            : 'generation_failed',
+        stage: 'submission',
+        diagnostics,
+        review: blocked ? 'block' : undefined,
+      });
       return { code: 'accepted', taskId: task.id };
     }
     await transitionTask(task.id, {
@@ -254,7 +279,12 @@ export async function submitModeratedTask(
       stage: 'submission',
       kind: 'submission_unknown',
       anomaly: 'submission_unknown',
-      detail: { durationMs: Date.now() - submittedAt, reason: error.reason },
+      detail: {
+        durationMs: Date.now() - submittedAt,
+        errorCode: error.reason,
+        httpStatus: error.httpStatus,
+        providerStatus: 'unknown',
+      },
     });
     return { code: 'accepted', taskId: task.id };
   }
@@ -354,17 +384,17 @@ async function reviewAndFinish(
   moderation: ModerationProvider | 'off' | undefined
 ) {
   if (await needsCostReview(task, generation.actualCost)) return;
-  await trace(
-    task.id,
-    'generation',
-    generation.status === 'failed' ? 'generation_failed' : 'result_received'
-  );
   if (generation.status === 'failed') {
+    const blocked = generation.diagnostics?.reason === 'content_policy';
     return finishModeratedTask(task, {
       actualCost: generation.actualCost,
-      failure: 'generation_failed',
+      stage: 'generation',
+      diagnostics: generation.diagnostics,
+      review: blocked ? 'block' : undefined,
+      failure: blocked ? 'provider_generation_blocked' : 'generation_failed',
     });
   }
+  await trace(task.id, 'generation', 'result_received');
   const content = snapshotContent(generation.content);
   if (!content)
     return finishModeratedTask(task, {
@@ -378,6 +408,8 @@ async function reviewAndFinish(
       return finishModeratedTask(task, {
         actualCost: generation.actualCost,
         failure: 'moderation_unavailable',
+        stage: 'output_review',
+        review: 'review_unavailable',
       });
     await trace(task.id, 'output_review', 'review_started');
     const reviewStart = Date.now();
@@ -386,6 +418,15 @@ async function reviewAndFinish(
     if (review.decision !== 'allow') {
       return finishModeratedTask(task, {
         actualCost: generation.actualCost,
+        stage: 'output_review',
+        review:
+          review.decision === 'block'
+            ? 'block'
+            : review.pending
+              ? 'review_pending'
+              : review.unsupported
+                ? 'review_unsupported'
+                : 'review_unavailable',
         failure:
           review.decision === 'block'
             ? 'output_blocked'
@@ -447,7 +488,7 @@ const moderationInfoSchema = z.object({
   costReview: z.boolean().optional(),
   moderation: z.object({
     input: z.enum(['allow', 'disabled']),
-    output: z.enum(['allow', 'disabled']).optional(),
+    output: z.enum(['allow', 'disabled', ...reviewFailures]).optional(),
     policy: z
       .union([
         z.literal('off'),
@@ -458,14 +499,7 @@ const moderationInfoSchema = z.object({
         }),
       ])
       .optional(),
-    failure: z
-      .enum([
-        'output_blocked',
-        'moderation_unavailable',
-        'generation_failed',
-        'result_unavailable',
-      ])
-      .optional(),
+    failure: z.enum(moderatedTaskFailures).optional(),
   }),
 });
 

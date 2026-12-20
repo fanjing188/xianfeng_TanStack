@@ -35,3 +35,5 @@ bash scripts/submit-cloud-build.sh <完整提交SHA>
 `CLOUD_BUILD_REGION` 未设置时使用 `global`。脚本上传提交里的跟踪文件，忽略当前工作区的改动和未跟踪文件。用构建日志里的 GHCR digest 更新 1Panel。切换构建入口时，核对提交 SHA、公开域名、数据库类型和服务器架构相同。
 
 参考 [Cloud Build 凭证](https://cloud.google.com/build/docs/securing-builds/use-secrets)、[Cloud Build 定价](https://cloud.google.com/build/pricing) 和 [GHCR 认证](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)。
+
+Node 构建只对本次客户端构建清单内的带哈希资源设置一年 immutable 缓存。已有 Cache-Control 或 Set-Cookie 的响应不覆盖。发布后抽查一个带哈希的 JS 和一个普通公开文件，并核对认证页的 X-Robots-Tag 为 noindex, nofollow。Workers 构建保持原缓存配置。

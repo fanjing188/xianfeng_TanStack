@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { validProviderTaskId } from '@/config/tasks';
 
+import { providerDiagnostics, ProviderRejection } from './provider-diagnostics';
 import {
   AIMediaType,
   AITaskStatus,
@@ -46,9 +47,9 @@ const taskSchema = z.object({
           .optional(),
       })
       .nullish(),
-    error: z
-      .object({ code: z.union([z.string(), z.number()]).optional() })
-      .nullish(),
+    error: z.unknown().optional(),
+    reason: z.unknown().optional(),
+    message: z.unknown().optional(),
   }),
 });
 
@@ -58,7 +59,7 @@ export class APIMartProvider implements AIProvider {
   constructor(public configs: { apiKey: string }) {}
 
   async checkConnection(): Promise<boolean> {
-    const response = await this.request('/balance');
+    const { body: response } = await this.request('/balance');
     return z.object({ success: z.literal(true) }).safeParse(response).success;
   }
 
@@ -74,20 +75,46 @@ export class APIMartProvider implements AIProvider {
       throw new Error('APIMart image generation requires a model and prompt');
     }
 
-    const response = await this.request('/images/generations', {
-      method: 'POST',
-      body: JSON.stringify({
-        ...params.options,
-        model: params.model,
-        prompt: params.prompt,
-      }),
-    });
+    const { body: response, httpStatus } = await this.request(
+      '/images/generations',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          ...params.options,
+          model: params.model,
+          prompt: params.prompt,
+        }),
+      }
+    );
     const submission = submissionSchema.safeParse(response);
-    if (!submission.success)
+    if (!submission.success) {
+      const rejection = z
+        .object({
+          code: z
+            .union([z.number(), z.string().regex(/^4\d{2}$/)])
+            .pipe(z.coerce.number<string | number>().int().min(400).max(499)),
+          data: z.null().optional(),
+        })
+        .safeParse(response);
+      const diagnostics = providerDiagnostics(httpStatus, 'rejected', response);
+      const explicitError = z
+        .object({
+          code: z.undefined().optional(),
+          error: z.union([z.string(), z.record(z.string(), z.unknown())]),
+          data: z.null().optional(),
+        })
+        .safeParse(response);
+      if (
+        (rejection.success && rejection.data.code !== 408) ||
+        (explicitError.success && diagnostics.reason === 'content_policy')
+      )
+        throw new ProviderRejection(diagnostics);
       throw new SubmissionUnknownError(
         'APIMart returned an invalid image task',
-        'receipt_invalid'
+        'receipt_invalid',
+        httpStatus
       );
+    }
 
     return {
       taskId: submission.data.data[0].task_id,
@@ -100,13 +127,15 @@ export class APIMartProvider implements AIProvider {
     if (!validProviderTaskId(taskId))
       throw new Error('APIMart task ID is required');
 
-    const response = await this.request(`/tasks/${encodeURIComponent(taskId)}`);
+    const { body: response, httpStatus } = await this.request(
+      `/tasks/${encodeURIComponent(taskId)}`
+    );
     const task = taskSchema.safeParse(response);
     if (!task.success || task.data.data.id !== taskId) {
       throw new Error('APIMart returned an invalid task status');
     }
 
-    const { status, result, error } = task.data.data;
+    const { status, result } = task.data.data;
     const images = result?.images?.flatMap(({ url }) =>
       url.map((imageUrl) => ({ imageUrl }))
     );
@@ -114,19 +143,27 @@ export class APIMartProvider implements AIProvider {
       throw new Error('APIMart completed the task without images');
     }
 
+    const diagnostics =
+      status === 'failed' || status === 'cancelled'
+        ? providerDiagnostics(httpStatus, status, task.data.data)
+        : undefined;
     return {
       taskId,
       taskStatus: taskStatuses[status],
       taskInfo: {
         status,
         images,
-        errorCode: error?.code === undefined ? undefined : String(error.code),
+        errorCode: diagnostics?.providerCode,
+        diagnostics,
       },
-      taskResult: response,
+      taskResult: diagnostics ? undefined : response,
     };
   }
 
-  private async request(path: string, init?: RequestInit): Promise<unknown> {
+  private async request(
+    path: string,
+    init?: RequestInit
+  ): Promise<{ body: unknown; httpStatus: number }> {
     const apiKey = this.configs.apiKey.trim();
     if (!apiKey) throw new Error('Missing config: apimart_api_key');
 
@@ -156,16 +193,30 @@ export class APIMartProvider implements AIProvider {
     if (!response.ok) {
       const message = `APIMart request failed (HTTP ${response.status})`;
       if (submitting && (response.status === 408 || response.status >= 500))
-        throw new SubmissionUnknownError(message, 'receipt_http');
+        throw new SubmissionUnknownError(
+          message,
+          'receipt_http',
+          response.status
+        );
+      if (submitting)
+        throw new ProviderRejection(
+          providerDiagnostics(
+            response.status,
+            'rejected',
+            await response.json().catch(() => null)
+          )
+        );
       throw new Error(message);
     }
-    return response.json().catch((error) => {
+    const body: unknown = await response.json().catch((error) => {
       if (submitting)
         throw new SubmissionUnknownError(
           'APIMart submission receipt unreadable',
-          signal.aborted ? 'receipt_timeout' : 'receipt_invalid'
+          signal.aborted ? 'receipt_timeout' : 'receipt_invalid',
+          response.status
         );
       throw error;
     });
+    return { body, httpStatus: response.status };
   }
 }

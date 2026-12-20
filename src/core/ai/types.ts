@@ -1,3 +1,5 @@
+import type { ProviderDiagnostics } from './provider-diagnostics';
+
 /**
  * AI Configs to use AI functions
  */
@@ -75,6 +77,7 @@ export interface AITaskInfo {
   images?: AIImage[];
   videos?: AIVideo[];
   status?: string;
+  diagnostics?: ProviderDiagnostics;
   errorCode?: string;
   errorMessage?: string;
   createTime?: Date;
@@ -152,7 +155,8 @@ export class SubmissionUnknownError extends Error {
       | 'receipt_timeout'
       | 'receipt_transport'
       | 'receipt_http'
-      | 'receipt_invalid' = 'receipt_transport'
+      | 'receipt_invalid' = 'receipt_transport',
+    readonly httpStatus?: number
   ) {
     super(message);
   }
