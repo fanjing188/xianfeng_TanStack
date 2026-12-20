@@ -273,6 +273,7 @@ test('guest overview preserves legacy data and joins daily quotas, tasks, and ve
       dayCount: 3,
       totalAttempts: 53,
       successAttempts: 52,
+      occupied: 52,
     },
     draft: {
       daySpent: 0,
@@ -280,6 +281,7 @@ test('guest overview preserves legacy data and joins daily quotas, tasks, and ve
       dayCount: 0,
       totalAttempts: 0,
       successAttempts: 0,
+      occupied: 0,
     },
   });
   assert.deepEqual(

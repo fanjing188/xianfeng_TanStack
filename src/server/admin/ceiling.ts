@@ -25,12 +25,15 @@ export async function roleCodes(roleIds: string[]): Promise<string[]> {
 }
 
 export async function permissionCodes(ids: string[]): Promise<string[]> {
-  if (!ids.length) return [];
-  const rows: { code: string }[] = await db()
-    .select({ code: permission.code })
-    .from(permission)
-    .where(inArray(permission.id, ids));
-  return rows.map((r) => r.code);
+  const codes: string[] = [];
+  for (let start = 0; start < ids.length; start += 90) {
+    const rows: { code: string }[] = await db()
+      .select({ code: permission.code })
+      .from(permission)
+      .where(inArray(permission.id, ids.slice(start, start + 90)));
+    codes.push(...rows.map((row) => row.code));
+  }
+  return codes;
 }
 
 /** A 403 response when any code exceeds the actor's permissions, else null. */

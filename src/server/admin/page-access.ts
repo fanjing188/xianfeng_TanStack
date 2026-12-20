@@ -1,8 +1,12 @@
-import { sitePathAccess } from '@/product/access';
+import { normalizePath, sitePathAccess } from '@/product/access';
 import { capabilities } from '@/product/capabilities';
 
 import { getAuth } from '@/core/auth';
-import { matchPermission } from '@/core/auth/rbac';
+import {
+  canAccessAdminPanel,
+  matchAnyPermission,
+  matchPermission,
+} from '@/core/auth/rbac';
 import { getAdminPanelPath } from '@/config/admin-panel';
 import { getUserPermissionCodes } from '@/modules/rbac/service';
 import { hasPathPrefix } from '@/lib/admin-panel-path';
@@ -21,12 +25,55 @@ export const adminPageHeaders = {
   'X-Robots-Tag': 'noindex, nofollow',
 };
 
+const adminSections = [
+  ['', ['payments.read']],
+  ['/traffic', ['analytics.traffic.read']],
+  ['/users', ['users.read']],
+  ['/invite-codes', ['invite_codes.read']],
+  ['/roles', ['roles.read']],
+  ['/permissions', ['permissions.read']],
+  ['/ai-tasks', ['tasks.read']],
+  ['/logs', ['logs.read']],
+  ['/payments', ['payments.read']],
+  ['/subscriptions', ['subscriptions.read']],
+  ['/credits', ['credits.read']],
+  ['/categories', ['categories.read']],
+  ['/posts', ['posts.read']],
+  ['/guest-posts', ['guest-posts.read']],
+  ['/tickets', ['tickets.read']],
+  ['/agent', ['*']],
+  ['/activities', []],
+  ['/settings', ['settings.read']],
+] as const;
+type AdminSection = (typeof adminSections)[number][0];
+
+function allowedAdminSections(
+  codes: string[],
+  panel: string,
+  activity: string[]
+): AdminSection[] {
+  if (!canAccessAdminPanel(codes)) return [];
+  return adminSections
+    .filter(
+      ([path, permissions]) =>
+        sitePathAccess(panel + path, capabilities, panel) === 'allowed' &&
+        (path !== '/ai-tasks' || capabilities.tasks) &&
+        (path === '/activities'
+          ? activity.some((key) => key.endsWith('.read'))
+          : matchAnyPermission(
+              permissions.map((code) => 'admin.' + code),
+              codes
+            ))
+    )
+    .map(([path]) => path);
+}
+
 export async function resolveAdminPage(request: Request, pathname: string) {
   const panel = getAdminPanelPath();
   const denied = {
     access: 'denied' as const,
     activity: [] as string[],
-    logs: false,
+    sections: [] as AdminSection[],
   };
   if (
     !hasPathPrefix(pathname, panel) ||
@@ -37,21 +84,19 @@ export async function resolveAdminPage(request: Request, pathname: string) {
   const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session?.user) return { ...denied, access: 'sign-in' as const };
   const codes = await getUserPermissionCodes(session.user.id);
-  if (!matchPermission('admin.*', codes)) return denied;
-  if (
-    hasPathPrefix(pathname, panel + '/traffic') &&
-    !matchPermission('admin.analytics.traffic.read', codes)
-  )
-    return denied;
-  const logs = matchPermission('admin.logs.read', codes);
-  if (hasPathPrefix(pathname, panel + '/logs') && !logs) return denied;
   const activity = activityAccess(codes);
+  const sections = allowedAdminSections(codes, panel, activity);
+  const path = normalizePath(pathname);
+  if (!path || !hasPathPrefix(path, panel)) return denied;
+  const section = path.slice(panel.length);
+  // User details share the users permission. Other sections use exact paths.
+  const sectionKey = /^\/users\/[^/]+$/.test(section) ? '/users' : section;
   if (
-    hasPathPrefix(pathname, panel + '/activities') &&
-    !activity.some((k) => k.endsWith('.read'))
+    !sections.length ||
+    (section && !sections.some((item) => item === sectionKey))
   )
     return denied;
-  return { access: 'allowed' as const, activity, logs };
+  return { access: 'allowed' as const, activity, sections };
 }
 export async function getAdminPageAccess(request: Request, pathname: string) {
   return (await resolveAdminPage(request, pathname)).access;
@@ -71,6 +116,13 @@ export function getAdminSignInHref(request: Request, destination: URL) {
 function activityAccess(codes: string[]) {
   return [
     'guest.read',
+    'activity-risk.read',
+    ...(matchPermission('admin.activity-risk.read', codes)
+      ? ['activity-risk.write']
+      : []),
+    ...(capabilities.billing && capabilities.credits
+      ? ['promotions.read', 'promotions.pack.write']
+      : []),
     'guest.configure',
     'risk.restrict',
     'promotions.write',

@@ -20,6 +20,7 @@ import {
   type AtomicStep,
 } from '@/core/db/atomic';
 import { credit } from '@/config/db/schema';
+import { signupActive } from '@/lib/activity-admin';
 import { getSnowId, getUuid } from '@/lib/hash';
 
 // --- Enums ---
@@ -77,6 +78,13 @@ function validCreditConditions(userId: string) {
     or(isNull(credit.expiresAt), gt(credit.expiresAt, now))
   );
 }
+
+const creditSpendOrder = [
+  sql`case when ${credit.expiresAt} is null then 1 else 0 end`,
+  asc(credit.expiresAt),
+  asc(credit.createdAt),
+  asc(credit.id),
+];
 
 // --- Balance ---
 
@@ -180,12 +188,7 @@ export async function planConsume(params: {
     .select()
     .from(credit)
     .where(validCreditConditions(userId))
-    .orderBy(
-      sql`case when ${credit.expiresAt} is null then 1 else 0 end`,
-      asc(credit.expiresAt),
-      asc(credit.createdAt),
-      asc(credit.id)
-    )
+    .orderBy(...creditSpendOrder)
     .limit(10_000);
 
   let remainingToConsume = amount;
@@ -268,7 +271,7 @@ export async function consume(params: {
 
 /**
  * Plan clawing back up to `credits` for a refunded order. Takes the order's
- * own unspent grant first, then other valid grants (FIFO). Never drives the
+ * own unspent grant first, then other valid grants by expiry. Never drives the
  * balance below zero — `deducted` is how many credits will actually come off.
  */
 export async function planDeductForRefund(params: {
@@ -287,7 +290,7 @@ export async function planDeductForRefund(params: {
     .where(validCreditConditions(userId))
     .orderBy(
       sql`case when ${credit.orderNo} = ${orderNo} then 0 else 1 end`,
-      asc(credit.expiresAt)
+      ...creditSpendOrder
     );
 
   let remainingToDeduct = amount;
@@ -443,10 +446,9 @@ export async function grantForNewUser(params: {
 }) {
   const { userId, userEmail, configs } = params;
 
-  if (configs.initial_credits_enabled !== 'true') return;
+  if (!signupActive(configs, Date.now())) return;
 
-  const credits = parseInt(configs.initial_credits_amount) || 0;
-  if (credits <= 0) return;
+  const credits = Number(configs.initial_credits_amount);
 
   const validDays = parseInt(configs.initial_credits_valid_days) || 0;
   const description = configs.initial_credits_description || 'Initial credits';

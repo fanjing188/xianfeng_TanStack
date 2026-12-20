@@ -1,4 +1,17 @@
-import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  like,
+  lt,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
@@ -23,7 +36,11 @@ import {
   type PaymentSession,
   type SubscriptionInfo,
 } from '@/core/payment/types';
-import { WaffoProvider, type WaffoPaymentEvent } from '@/core/payment/waffo';
+import {
+  WaffoCheckoutRejected,
+  WaffoProvider,
+  type WaffoPaymentEvent,
+} from '@/core/payment/waffo';
 import { credit, order, subscription } from '@/config/db/schema';
 import type { PurchaseBonusSnapshot } from '@/config/pricing';
 import { getWaffoCredentials, getWaffoProductId } from '@/config/waffo';
@@ -49,10 +66,18 @@ import {
   type UpdateSubscription,
 } from '@/modules/subscriptions/service';
 import { getSnowId, getUniSeq, getUuid, md5 } from '@/lib/hash';
+import { packReferencePrefix } from '@/lib/pack-promo';
 import {
   paymentLandingFields,
   type PaymentLanding,
 } from '@/lib/payment-attribution';
+
+import {
+  closePackBonusOrder,
+  finishPackBonusHold,
+  readPackBonusHold,
+} from './pack-bonus-hold';
+import { reservePackPromoOrder } from './pack-promos';
 
 // --- Order types ---
 
@@ -244,6 +269,7 @@ export async function createCheckout(params: {
   creditsValidDays?: number;
   purchaseBonus?: PurchaseBonusSnapshot;
   paymentLanding?: PaymentLanding;
+  packPromo?: { id: string; revision: number };
   /** What the order buys beyond productId, `<kind>:<id>` (order.reference). */
   reference?: string;
 }): Promise<CheckoutSession> {
@@ -310,7 +336,7 @@ export async function createCheckout(params: {
     paymentOrder.successUrl || `${appUrl}/settings/payments`;
   const callbackSuccessUrl = `${appUrl}/api/payment/callback?order_no=${orderNo}&redirect=${encodeURIComponent(finalSuccessUrl)}`;
 
-  const session = await pm.createPayment({
+  const sessionParams = {
     order: {
       ...paymentOrder,
       productId: resolvedProductId,
@@ -320,46 +346,166 @@ export async function createCheckout(params: {
         paymentOrder.cancelUrl || `${appUrl}/settings/billing?canceled=1`,
     },
     provider: resolvedProvider === 'waffo' ? 'waffo' : provider,
-  });
+  };
+  const orderValues = {
+    id: getUuid(),
+    orderNo,
+    userId,
+    userEmail: userEmail || '',
+    amount: paymentOrder.price?.amount || 0,
+    currency: paymentOrder.price?.currency || 'usd',
+    productId: paymentOrder.productId || '',
+    productName: productName || null,
+    planName: planName || null,
+    creditsAmount: credits ?? null,
+    creditsValidDays: creditsValidDays ?? null,
+    paymentType: paymentOrder.type || 'one-time',
+    paymentInterval: paymentOrder.plan?.interval || null,
+    ...(waffo ? { paymentProductId: resolvedProductId } : {}),
+    description: paymentOrder.description || '',
+    reference: params.reference || null,
+  };
+  const checkoutSnapshot = {
+    ...paymentLandingFields(params.paymentLanding),
+    ...(waffo ? { waffo: waffoContext(waffo) } : {}),
+    ...(params.purchaseBonus ? { purchaseBonus: params.purchaseBonus } : {}),
+  };
 
-  await db()
-    .insert(order)
-    .values({
-      id: getUuid(),
-      orderNo,
-      userId,
-      userEmail: userEmail || '',
-      status: OrderStatus.CREATED,
-      amount: paymentOrder.price?.amount || 0,
-      currency: paymentOrder.price?.currency || 'usd',
-      productId: paymentOrder.productId || '',
-      productName: productName || null,
-      planName: planName || null,
-      creditsAmount: credits ?? null,
-      creditsValidDays: creditsValidDays ?? null,
-      paymentType: paymentOrder.type || 'one-time',
-      paymentInterval: paymentOrder.plan?.interval || null,
-      paymentProvider: session.provider,
-      paymentSessionId: session.checkoutInfo.sessionId,
-      checkoutInfo: JSON.stringify({
-        ...session.checkoutInfo,
-        ...paymentLandingFields(params.paymentLanding),
-        ...(waffo ? { waffo: waffoContext(waffo) } : {}),
-        ...(params.purchaseBonus
-          ? { purchaseBonus: params.purchaseBonus }
-          : {}),
-      }),
-      checkoutResult: JSON.stringify(session.checkoutResult),
-      checkoutUrl: session.checkoutInfo.checkoutUrl,
-      ...(waffo ? { paymentProductId: resolvedProductId } : {}),
-      description: paymentOrder.description || '',
-      reference: params.reference || null,
-    });
+  let session: CheckoutSession;
+  if (params.packPromo) {
+    const { packPromo, purchaseBonus } = params;
+    if (!waffo || !purchaseBonus || purchaseBonus.campaignId !== packPromo.id)
+      throw new AtomicGuardError('offer_changed');
+    let reference: string | undefined;
+    try {
+      session = await new WaffoProvider(waffo).createPayment({
+        order: sessionParams.order,
+        beforeCreateSession: async () => {
+          reference = await reservePackPromoOrder(
+            {
+              ...orderValues,
+              status: OrderStatus.PENDING,
+              paymentProvider: 'waffo',
+              paymentSessionId: orderNo,
+              checkoutInfo: JSON.stringify(checkoutSnapshot),
+            },
+            packPromo,
+            purchaseBonus
+          );
+        },
+      });
+    } catch (error) {
+      if (reference && error instanceof WaffoCheckoutRejected) {
+        try {
+          await closePackBonusOrder(
+            { id: orderValues.id, reference },
+            JSON.stringify({ status: 'session_rejected' })
+          );
+        } catch (closeError) {
+          if (
+            !(closeError instanceof AtomicGuardError) ||
+            closeError.message !== 'Order already settled'
+          )
+            throw closeError;
+        }
+      }
+      throw error;
+    }
+  } else {
+    session = await pm.createPayment(sessionParams);
+  }
+
+  const checkoutFields = {
+    paymentProvider: session.provider,
+    paymentSessionId: session.checkoutInfo.sessionId,
+    checkoutInfo: JSON.stringify({
+      ...session.checkoutInfo,
+      ...checkoutSnapshot,
+    }),
+    checkoutResult: JSON.stringify(session.checkoutResult),
+    checkoutUrl: session.checkoutInfo.checkoutUrl,
+  };
+  if (params.packPromo) {
+    // A callback can settle a pending order before the provider responds.
+    await db()
+      .update(order)
+      .set({
+        ...checkoutFields,
+        status: sql`case when ${order.status} = 'pending' then 'created' else ${order.status} end`,
+      })
+      .where(eq(order.id, orderValues.id));
+  } else {
+    await db()
+      .insert(order)
+      .values({
+        ...orderValues,
+        ...checkoutFields,
+        status: OrderStatus.CREATED,
+      });
+  }
 
   return session;
 }
 
 // --- Payment callback (return_url) ---
+
+/**
+ * One page for an operator or site scheduler. Expiry only selects orders to
+ * check. The hold changes solely on an authoritative provider outcome.
+ */
+export async function reconcilePackBonusOrders(
+  afterOrderNo?: string,
+  now = Date.now()
+) {
+  const pageSize = 25;
+  const rows: Pick<
+    typeof order.$inferSelect,
+    'orderNo' | 'checkoutResult' | 'createdAt'
+  >[] = await db()
+    .select({
+      orderNo: order.orderNo,
+      checkoutResult: order.checkoutResult,
+      createdAt: order.createdAt,
+    })
+    .from(order)
+    .where(
+      and(
+        eq(order.paymentProvider, 'waffo'),
+        like(order.reference, `${packReferencePrefix}%`),
+        inArray(order.status, [OrderStatus.CREATED, OrderStatus.PENDING]),
+        isNull(order.deletedAt),
+        afterOrderNo ? gt(order.orderNo, afterOrderNo) : undefined
+      )
+    )
+    .orderBy(asc(order.orderNo))
+    .limit(pageSize + 1);
+  let checked = 0;
+  let errors = 0;
+  for (const row of rows.slice(0, pageSize)) {
+    let expiresAt = NaN;
+    try {
+      if (row.checkoutResult)
+        expiresAt = Date.parse(JSON.parse(row.checkoutResult)?.expiresAt);
+    } catch {
+      // An old or unreadable provider result uses the order age for scheduling.
+    }
+    const due = Number.isFinite(expiresAt)
+      ? expiresAt
+      : row.createdAt.getTime() + 86_400_000;
+    if (now < due) continue;
+    checked++;
+    try {
+      await handlePaymentCallback(row.orderNo);
+    } catch {
+      errors++;
+    }
+  }
+  return {
+    checked,
+    errors,
+    nextCursor: rows.length > pageSize ? rows[pageSize - 1].orderNo : null,
+  };
+}
 
 export async function handlePaymentCallback(orderNo: string) {
   // Find the order
@@ -501,6 +647,12 @@ export async function settleCheckoutOrder(
   )
     return;
 
+  const packHold = readPackBonusHold(existingOrder.reference);
+  if (
+    packHold &&
+    (provider !== 'waffo' || existingOrder.paymentProvider !== provider)
+  )
+    throw new Error('Unexpected provider for promotional checkout');
   const paymentInfo = session.paymentInfo;
   const subscriptionInfo = session.subscriptionInfo;
 
@@ -650,11 +802,17 @@ export async function settleCheckoutOrder(
           require: and(
             inArray(order.status, [OrderStatus.CREATED, OrderStatus.PENDING]),
             isNull(order.paidAt),
+            packHold
+              ? eq(order.reference, existingOrder.reference!)
+              : undefined,
             sql`not exists (select 1 from ${credit} where ${credit.orderNo} = ${existingOrder.orderNo} and ${credit.transactionType} = 'grant')`
           )!,
           message: 'Order already settled',
         }),
         q.update(order).set(orderUpdate).where(eq(order.id, existingOrder.id)),
+        ...(packHold
+          ? finishPackBonusHold(q, packHold, true, existingOrder.id)
+          : []),
         // 2. Subscription, 3. credits.
         newSub && q.insert(subscription).values(newSub),
         newCredit && q.insert(credit).values(newCredit),
@@ -663,7 +821,11 @@ export async function settleCheckoutOrder(
       ]);
       claimed = true;
     } catch (error) {
-      if (!(error instanceof AtomicGuardError)) throw error;
+      if (
+        !(error instanceof AtomicGuardError) ||
+        error.message !== 'Order already settled'
+      )
+        throw error;
       // another request already handled it
     }
 
@@ -677,6 +839,32 @@ export async function settleCheckoutOrder(
     session.paymentStatus === PaymentStatus.FAILED ||
     session.paymentStatus === PaymentStatus.CANCELED
   ) {
+    if (packHold) {
+      // A payment attempt can fail while the Waffo checkout still accepts a retry.
+      if (session.paymentStatus !== PaymentStatus.CANCELED) return;
+      assertWaffoContext(
+        existingOrder.checkoutInfo,
+        waffoSessionContext(session)
+      );
+      if (
+        provider !== 'waffo' ||
+        session.checkoutSessionId !== existingOrder.orderNo
+      )
+        throw new Error('Invalid terminal Waffo checkout');
+      try {
+        await closePackBonusOrder(
+          { id: existingOrder.id, reference: existingOrder.reference! },
+          JSON.stringify(session.paymentResult ?? {})
+        );
+      } catch (error) {
+        if (
+          !(error instanceof AtomicGuardError) ||
+          error.message !== 'Order already settled'
+        )
+          throw error;
+      }
+      return;
+    }
     await db()
       .update(order)
       .set({

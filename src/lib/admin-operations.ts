@@ -1,9 +1,12 @@
 import { z } from 'zod';
 
+import { riskSimulation, riskWrite } from './activity-admin';
+import { activityTypeCommandSchema } from './activity-types';
 import { isEventPath } from './crawler-report';
 import { geoBot, geoPlatforms, geoPurposes } from './geo';
 import { edgeAgents } from './geo-edge';
-import { campaignSchema, policySchema } from './guest-policy';
+import { campaignSchema, guestDraftRef, policySchema } from './guest-policy';
+import { packCommandSchema } from './pack-promo';
 import { isPaymentLandingPath } from './payment-attribution';
 import { rewardConfig, rewardEdit, rewardRef } from './rewards';
 import { normalizeTrafficPathGroup } from './traffic-classifier';
@@ -186,6 +189,78 @@ export const adminOperations: AdminOperation[] = [
     z.strictObject({ provider: z.enum(['gsc', 'ga4']) })
   ),
   op(
+    'pack_promos_read',
+    'Read credit pack campaign schedules and budget totals.',
+    'promotions.read',
+    'GET',
+    'pack-promos',
+    empty
+  ),
+  op(
+    'pack_promos_write',
+    'Create, edit, publish, pause, end or delete a credit pack bonus campaign.',
+    'promotions.pack.write',
+    'POST',
+    'pack-promos',
+    packCommandSchema
+  ),
+  op(
+    'activity_types_read',
+    'Read the activity engines and types allowed by the actor’s activity permissions.',
+    'access',
+    'GET',
+    'activity-types',
+    empty
+  ),
+  op(
+    'activity_types_write',
+    'Create, edit, disable or delete a custom activity type using the current revision and engine permissions.',
+    'access',
+    'POST',
+    'activity-types',
+    activityTypeCommandSchema
+  ),
+  op(
+    'activity_risk_read',
+    'Read the isolated activity abuse policy, applicable activities and masked events.',
+    'activity-risk.read',
+    'GET',
+    'activity-risk',
+    empty
+  ),
+  op(
+    'activity_risk_write',
+    'Save the activity abuse policy with its current revision.',
+    'activity-risk.write',
+    'PUT',
+    'activity-risk',
+    riskWrite
+  ),
+  op(
+    'activity_risk_simulate',
+    'Simulate the next request using synthetic counters; never writes or verifies a challenge.',
+    'activity-risk.read',
+    'GET',
+    'activity-risk/simulate',
+    riskSimulation
+  ),
+  op(
+    'rewards_delete',
+    'Delete an unused draft credit reward campaign.',
+    'rewards.end',
+    'POST',
+    'rewards/delete',
+    rewardRef
+  ),
+  op(
+    'guest_campaign_delete',
+    'Delete an unused, unlinked draft visitor campaign.',
+    'promotions.write',
+    'DELETE',
+    'guest',
+    guestDraftRef
+  ),
+  op(
     'rewards_read',
     'Read credit reward campaigns.',
     'rewards.read',
@@ -342,7 +417,7 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'orders_list',
-    'List orders and payment metadata.',
+    'List orders and payment metadata. Customer names, emails and images require users.read.',
     'payments.read',
     'GET',
     'orders',
@@ -366,11 +441,19 @@ export const adminOperations: AdminOperation[] = [
       .object({
         orderNo: id,
         status: z
-          .enum(['pending', 'created', 'paid', 'failed', 'refunded', 'deleted'])
+          .enum([
+            'pending',
+            'created',
+            'paid',
+            'failed',
+            'refunding',
+            'refunded',
+            'deleted',
+          ])
           .optional(),
-        productId: short.optional(),
-        productName: short.optional(),
-        description: text.optional(),
+        productId: short.nullish(),
+        productName: short.nullish(),
+        description: text.nullish(),
       })
       .strict()
   ),

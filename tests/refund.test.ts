@@ -240,6 +240,39 @@ test('an in-flight refund blocks a second one', async () => {
   );
 });
 
+test('admin refund failures redact provider diagnostics in the response and journal', async (t) => {
+  const { executeAdmin, findOperation } =
+    await import('../src/server/admin/execute');
+  const orderNo = await paidOrder('u2', { amount: 700, paymentAmount: 700 });
+  const provider = t.mock.method(
+    StripeProvider.prototype,
+    'refundPayment',
+    async () => {
+      throw new Error('fixture provider diagnostic');
+    }
+  );
+  const response = await executeAdmin(
+    findOperation('orders_refund'),
+    { orderNo },
+    {
+      userId: 'u1',
+      permissions: ['admin.payments.refund'],
+    }
+  );
+  assert.equal(provider.mock.callCount(), 1);
+  assert.equal(response.status, 500);
+  assert.equal(
+    (await response.json()).message,
+    'Refund outcome needs verification'
+  );
+  const journal = await db()
+    .select()
+    .from(schema.adminExecution)
+    .where(eq(schema.adminExecution.targetId, orderNo));
+  assert.equal(journal.length, 1);
+  assert.doesNotMatch(journal[0].response ?? '', /fixture provider diagnostic/);
+});
+
 test('default refund deducts the combined grant on a bonus order', async () => {
   const orderNo = await paidOrder('u1', {
     creditsAmount: 15,

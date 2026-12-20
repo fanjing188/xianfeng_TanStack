@@ -16,7 +16,6 @@ import {
   throttle,
   type Limits,
 } from '@/core/guest-ledger';
-import { envConfigs } from '@/config';
 import {
   promotionBudget as budget,
   promotionCampaign as campaigns,
@@ -24,8 +23,14 @@ import {
   promotionUsage as usage,
 } from '@/config/db/schema';
 import { markHumanVerified } from '@/modules/traffic/service';
+import { beijingDay } from '@/lib/activity-admin';
 import { campaignSchema, type Campaign } from '@/lib/guest-policy';
 
+import {
+  ActivityRiskError,
+  authorizeActivityRisk,
+  checkActivityRisk,
+} from './activity-risk';
 import type { Visitor } from './identity';
 import { audit, network, policy, requireNetwork } from './shared';
 
@@ -56,7 +61,12 @@ export async function available() {
       revision: r.revision,
       ...campaignSchema.parse(JSON.parse(r.data)),
     }))
-    .sort((a, b) => a.end.localeCompare(b.end) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        Number(!a.end) - Number(!b.end) ||
+        (a.end && b.end ? Date.parse(a.end) - Date.parse(b.end) : 0) ||
+        a.id.localeCompare(b.id)
+    );
 }
 export function dayKey(zone: string, date = new Date()) {
   return new Intl.DateTimeFormat('sv-SE', {
@@ -70,7 +80,7 @@ export function eligible(c: Campaign, o: Offer, now = Date.now()) {
   return (
     c.status === 'active' &&
     Date.parse(c.start) <= now &&
-    Date.parse(c.end) > now &&
+    (!c.end || Date.parse(c.end) > now) &&
     fits(c.tools, o.tool) &&
     fits(c.models, o.model) &&
     fits(c.specs, o.spec) &&
@@ -82,33 +92,7 @@ export function eligible(c: Campaign, o: Offer, now = Date.now()) {
     o.maxCost <= c.maxCost
   );
 }
-async function challenge(token?: string) {
-  if (!token || token.length > 2048 || !process.env.TURNSTILE_SECRET_KEY)
-    return false;
-  const res = await fetch(
-    'https://challenges.cloudflare.com/turnstile/v0/siteverify',
-    {
-      method: 'POST',
-      body: new URLSearchParams({
-        secret: process.env.TURNSTILE_SECRET_KEY,
-        response: token,
-      }),
-      signal: AbortSignal.timeout(5000),
-    }
-  );
-  const data = (await res.json()) as {
-    success: boolean;
-    hostname: string;
-    action: string;
-  };
-  return (
-    res.ok &&
-    data.success &&
-    data.hostname === new URL(envConfigs.app_url).hostname &&
-    data.action === 'guest_trial'
-  );
-}
-export async function quote(a: GuestAttempt) {
+export async function quote(a: GuestAttempt, submit = false) {
   const cfg = await policy(),
     v = a.visitor,
     ip = network(a.request);
@@ -135,6 +119,9 @@ export async function quote(a: GuestAttempt) {
       campaign: 'paid',
       remaining: 0,
       verify: false,
+      baseVerify: false,
+      siteKey: '',
+      risk: undefined,
       trafficChallenge: false,
       cost: 0,
       limits,
@@ -167,6 +154,8 @@ export async function quote(a: GuestAttempt) {
       [period + ':' + keys[1], c.ip],
       [c.id + ':day:' + day, c.dayCount],
     ];
+    if (c.totalCount !== undefined)
+      counters.push([c.id + ':total', c.totalCount]);
     const budgets: [string, number][] = [
       ['site', cfg.budget],
       [c.id, c.budget],
@@ -185,7 +174,7 @@ export async function quote(a: GuestAttempt) {
         );
     }
     if (remaining < 1) continue;
-    const verify =
+    const baseVerify =
       trafficChallenge ||
       cfg.challenge === 'always' ||
       (cfg.challenge === 'first' && (!used[1] || used[2] > used[1]));
@@ -201,13 +190,19 @@ export async function quote(a: GuestAttempt) {
     limits.counters.push(...counters);
     limits.budgets = budgets;
     limits.review = a.offer.reviewCost;
+    const risk = submit
+      ? await checkActivityRisk('guest:' + c.id, a.request, v.device, true)
+      : undefined;
     return {
       end: c.end,
       day,
       zone: cfg.zone,
       campaign: c.id,
       remaining,
-      verify,
+      verify: baseVerify,
+      baseVerify,
+      siteKey: cfg.siteKey,
+      risk,
       trafficChallenge,
       cost: a.offer.maxCost,
       limits,
@@ -226,30 +221,58 @@ export async function admit(
     await throttle('attempt:' + owner, 12, 60000);
     if (!a.paid)
       await throttle('try-ip:' + requireNetwork(a.request), 60, 60000);
-    const x = await quote(a);
-    if (x.verify) {
+    const x = await quote(a, true);
+    if (x.risk) {
       if (x.trafficChallenge)
         await audit(owner, 'traffic_automated_challenge').catch(() => {});
-      if (!(await challenge(a.token))) throw new Denied('challenge_required');
-      if (capabilities.trafficAnalytics)
+      if (
+        (await authorizeActivityRisk(
+          x.risk,
+          a.token,
+          x.siteKey,
+          'guest_trial',
+          x.baseVerify
+        )) &&
+        capabilities.trafficAnalytics
+      )
         await markHumanVerified(network(a.request));
+      if (beijingDay() !== x.risk.day) throw new Denied('campaign_changed');
+      x.limits.counters.push(...x.risk.counters);
+      x.checks.unshift(...x.risk.checks);
     }
     if (
-      x.end &&
       x.zone &&
-      (Date.parse(x.end) <= Date.now() || dayKey(x.zone) !== x.day)
+      ((x.end && Date.parse(x.end) <= Date.now()) || dayKey(x.zone) !== x.day)
     )
       throw new Denied('campaign_changed');
-    await reserve(id, owner, x.campaign, x.cost, x.limits, x.checks, charge);
+    try {
+      await reserve(id, owner, x.campaign, x.cost, x.limits, x.checks, charge);
+    } catch (error) {
+      if (error instanceof AtomicGuardError && x.risk) {
+        const current = await checkActivityRisk(
+          x.risk.ref,
+          a.request,
+          a.visitor.device
+        );
+        await authorizeActivityRisk(
+          current,
+          undefined,
+          x.siteKey,
+          'guest_trial'
+        );
+      }
+      throw error;
+    }
     return x.limits.review;
   } catch (e) {
     const reason =
-      e instanceof Denied
+      e instanceof Denied || e instanceof ActivityRiskError
         ? e.message
         : e instanceof AtomicGuardError
           ? 'limit_reached'
           : 'trial_unavailable';
-    await audit(owner, reason).catch(() => {});
+    if (!(e instanceof ActivityRiskError))
+      await audit(owner, reason).catch(() => {});
     throw new Denied(reason);
   }
 }

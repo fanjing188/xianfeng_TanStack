@@ -1,6 +1,8 @@
 import { tDynamic } from '@/core/i18n/dynamic';
 import { imageTools } from '@/config/ai-tools';
+import { localizeBilingualText } from '@/lib/activity-admin';
 import { m } from '@/paraglide/messages.js';
+import { getLocale } from '@/paraglide/runtime.js';
 
 const mediaLabels = {
   image: m['admin.credits.media_image'],
@@ -90,12 +92,21 @@ export function creditTypeLabel(type: string): string {
   return type;
 }
 
+export function creditDescriptionLabel(
+  scene: string | null | undefined,
+  description: string | null | undefined
+) {
+  return scene === 'daily_checkin' || scene === 'campaign_reward'
+    ? localizeBilingualText(description, getLocale())
+    : (description ?? '');
+}
+
 export function creditFeatureLabel(
   feature?: CreditFeature | UserCreditFeature | null
 ): string {
   switch (feature?.kind) {
     case 'campaign':
-      return feature.title;
+      return localizeBilingualText(feature.title, getLocale());
     case 'ai_tool': {
       const tool = creditToolLabel(feature);
       return feature.mode ? `${tool} · ${creditModeLabel(feature.mode)}` : tool;

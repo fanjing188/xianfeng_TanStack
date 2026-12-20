@@ -104,7 +104,10 @@ export function checkRoutes(
       )
       .map((op) => {
         assert(
-          /^admin(?:\.[a-z0-9_-]+){2,}$/.test(op.permission),
+          (op.path === '/api/admin/activity-types' &&
+            ['activity_types_read', 'activity_types_write'].includes(op.name) &&
+            op.permission === 'admin.access') ||
+            /^admin(?:\.[a-z0-9_-]+){2,}$/.test(op.permission),
           op.name + ': expected explicit permission'
         );
         assert(remaining.delete(op), file + ': duplicate route');

@@ -27,6 +27,11 @@ const messages = new Map([
     'A refund for this order is already in progress',
     m['admin.error.refund_in_progress'],
   ],
+  ['Refund outcome needs verification', m['admin.error.refund_pending']],
+  [
+    'Subscription cancellation needs verification',
+    m['admin.error.subscription_cancel_pending'],
+  ],
 ]);
 
 export function adminErrorMessage(

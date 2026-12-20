@@ -3,37 +3,71 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { tDynamic } from '@/core/i18n/dynamic';
 import { useCurrentLocale } from '@/core/i18n/navigation';
-import { rewardState } from '@/lib/activity-admin';
 import { apiGet, apiPost, apiPut } from '@/lib/api-client';
 import type { Receipt, Reward, RewardConfig } from '@/lib/rewards';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { DataTable } from '@/components/data-table';
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogTitle } from '@/components/ui/dialog';
 
+import {
+  activityTypeError,
+  activityTypeId,
+  activityTypesKey,
+  type ActivityType,
+} from './-activity-types';
+import {
+  activityDrawer,
+  activityErrorCode,
+  localizeBilingualText,
+  localizedActivityName,
+} from './-activity-ui';
 import { RewardForm } from './-reward-form';
 
 type Report = {
   campaigns: Reward[];
   todayPeople: number;
   todayIssued: number;
+  trend: { day: string; credits: number }[];
   records: Receipt[];
 };
 const base = '/api/admin/rewards';
 const label = (key: string) => tDynamic('rewards.' + key);
 const date = (v: string) => new Date(v).toLocaleString();
+export function rewardError(error: unknown, deleting = false) {
+  switch (activityErrorCode(error)) {
+    case 'reward_conflict':
+      return m['rewards.conflict']();
+    case 'reward_limit_below_used':
+      return m['ops.v5.rewardLimit']();
+    case 'reward_locked':
+      return deleting
+        ? m['ops.v5.rewardDeleteLocked']()
+        : m['ops.v5.rewardLocked']();
+    case 'reward_closed':
+      return m['ops.v5.rewardClosed']();
+    case 'reward_not_draft':
+      return m['ops.v5.rewardNotDraft']();
+    default:
+      return activityTypeError(error) ?? m['ops.v5.requestFailed']();
+  }
+}
+
 export function useRewardAdmin(
   can: (code: string) => boolean,
   campaign: string,
   filter: (id: string) => void,
-  done: (kind?: RewardConfig['kind']) => void
+  done: (kind?: RewardConfig['kind']) => void,
+  activityTypes: ReadonlyMap<string, ActivityType>
 ) {
-  const zh = useCurrentLocale() === 'zh',
+  const locale = useCurrentLocale(),
     client = useQueryClient();
   const [paging, changePage] = useState({ campaign, page: 1 });
   const page = paging.campaign === campaign ? paging.page : 1;
   const setPage = (page: number) => changePage({ campaign, page });
   const [edit, setEdit] = useState<{
     row?: Reward;
+    activityType?: ActivityType;
     copy: boolean;
     kind: RewardConfig['kind'];
   }>();
@@ -54,7 +88,7 @@ export function useRewardAdmin(
     }: {
       action: string;
       row?: Reward;
-      config?: RewardConfig;
+      config?: RewardConfig & { typeId?: string };
     }) => {
       const ref = { id: row?.id, revision: row?.revision };
       return action === 'create'
@@ -66,79 +100,61 @@ export function useRewardAdmin(
     onSettled: async (_, err, input) => {
       if (!err) {
         setEdit(undefined);
-        done(input.config?.kind);
+        if (input.action === 'create') done(input.config?.kind);
       }
-      await Promise.all(
-        ['admin-rewards', 'rewards'].map((key) =>
+      await Promise.all([
+        ...['admin-rewards', 'admin-activity-risk', 'rewards'].map((key) =>
           client.invalidateQueries({ queryKey: [key] })
-        )
-      );
+        ),
+        ...(!err
+          ? [client.invalidateQueries({ queryKey: activityTypesKey })]
+          : []),
+      ]);
     },
   });
   const data = query.data,
     rows = data?.campaigns ?? [];
+  const name = (row: Pick<Reward, 'en' | 'zh'>) =>
+    localizedActivityName(locale, row.en, row.zh) || m['ops.unknownCampaign']();
+  const campaignNames = new Map(
+    rows.map((row) => [row.en + ' / ' + row.zh, name(row)])
+  );
+  const receiptName = (title: string) =>
+    campaignNames.get(title) ?? localizeBilingualText(title, locale);
   const error = mutation.isError && (
     <p className="text-destructive" role="alert">
-      {m['rewards.conflict']()}
+      {rewardError(mutation.error, mutation.variables?.action === 'delete')}
     </p>
   );
   const open = (
     row?: Reward,
     copy = false,
-    kind: RewardConfig['kind'] = 'daily'
+    kind: RewardConfig['kind'] = 'daily',
+    activityType?: ActivityType
   ) => {
     mutation.reset();
-    setEdit({ row, copy, kind });
+    setEdit({
+      row,
+      copy,
+      kind,
+      activityType:
+        activityType ??
+        (row && activityTypes.get(activityTypeId(row, row.kind))),
+    });
   };
-  const summary = {
-    active: data
-      ? rows.filter((r) => rewardState(r, Date.now()) === 'active').length
-      : undefined,
-    ...Object.fromEntries(
-      (['spent', 'remaining', 'expired'] as const).map((key) => [
-        key,
-        data ? rows.reduce((sum, r) => sum + r[key], 0) : undefined,
-      ])
-    ),
-    todayPeople: data?.todayPeople,
-    todayIssued: data?.todayIssued,
-    issued: data ? rows.reduce((sum, r) => sum + r.issued, 0) : undefined,
-  };
-  const overview = (
-    <>
-      {' '}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {Object.entries(summary).map(([k, v]) => (
-          <div key={k} className="bg-card rounded-xl border p-4">
-            <p className="text-muted-foreground text-sm">{label(k)}</p>
-            <strong className="text-2xl">{v ?? '—'}</strong>
-          </div>
-        ))}
-      </div>
-      <p className="text-muted-foreground text-sm">{m['rewards.summary']()}</p>
-    </>
-  );
   const detail = (r: Reward) => (
     <article
       key={r.id}
       className="bg-card space-y-4 rounded-xl border p-4 text-sm"
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold [overflow-wrap:anywhere]">
-          {zh ? r.zh : r.en}
-        </h2>
-        <span className="bg-muted rounded-full px-3 py-1">
-          {['day', 'cap'].includes(rewardState(r, Date.now()))
-            ? tDynamic('ops.' + rewardState(r, Date.now()))
-            : label(rewardState(r, Date.now()))}
-        </span>
+      <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <strong className="text-foreground text-sm">
+          +{r.amount} {m['ops.credit']()}
+        </strong>
         <span>
-          {label(r.kind)} · +{r.amount}
+          UTC{r.offset >= 0 ? '+' : ''}
+          {r.offset / 60}
         </span>
-      </div>
-      <p>
-        {date(r.start)} – {date(r.end)} · UTC{r.offset >= 0 ? '+' : ''}
-        {r.offset / 60}
       </p>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {Object.entries({
@@ -168,10 +184,7 @@ export function useRewardAdmin(
           if (!v && !mutation.isPending) setEdit(undefined);
         }}
       >
-        <DialogContent
-          aria-describedby={undefined}
-          className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
-        >
+        <DialogContent aria-describedby={undefined} className={activityDrawer}>
           <DialogTitle>
             {label(edit?.copy ? 'copy' : edit?.row ? 'edit' : 'new')}
           </DialogTitle>
@@ -179,6 +192,8 @@ export function useRewardAdmin(
             <RewardForm
               initialKind={edit.kind}
               original={edit.row}
+              activityType={edit.activityType}
+              activityTypes={activityTypes}
               copy={edit.copy}
               pending={mutation.isPending}
               save={(config) =>
@@ -211,7 +226,7 @@ export function useRewardAdmin(
         <option value="">{m['rewards.all']()}</option>
         {rows.map((r) => (
           <option key={r.id} value={r.id}>
-            {zh ? r.zh : r.en}
+            {name(r)}
           </option>
         ))}
       </select>
@@ -227,7 +242,7 @@ export function useRewardAdmin(
         onPageChange={setPage}
         columns={[
           { header: label('user'), cell: (r) => r.userId },
-          { header: label('campaign'), cell: (r) => r.title },
+          { header: label('campaign'), cell: (r) => receiptName(r.title) },
           { header: label('date'), cell: (r) => date(r.claimedAt) },
           { header: label('issued'), cell: (r) => r.amount },
           {
@@ -245,5 +260,5 @@ export function useRewardAdmin(
       />
     </>
   );
-  return { query, overview, dialogs, records, detail, mutation, open };
+  return { query, dialogs, records, detail, mutation, open };
 }

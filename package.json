@@ -29,11 +29,11 @@
     "check:contracts": "node --import tsx scripts/check-contracts.ts",
     "check:arch": "node --import tsx scripts/check-arch.ts",
     "test:gates": "node --import tsx --test tests/gates.test.ts",
-    "test:payment": "node --import tsx --test tests/credits-guards.test.ts tests/payment-guards.test.ts tests/payment-idempotency.test.ts tests/refund.test.ts tests/waffo-payment.test.ts tests/waffo-provider.test.ts",
+    "test:payment": "node --import tsx --test tests/credits-guards.test.ts tests/payment-guards.test.ts tests/payment-idempotency.test.ts tests/refund.test.ts tests/waffo-payment.test.ts tests/waffo-provider.test.ts tests/pack-promos.test.ts",
     "check:guides": "node scripts/check-guides.mjs",
     "check:tasks": "node --import tsx scripts/check-tasks.ts",
     "test:tasks": "node --import tsx --test tests/tasks.test.ts tests/guest-access.test.ts",
-    "test:admin": "node --import tsx --test tests/admin-agent.test.ts tests/admin-users-identity.test.ts tests/admin-credits-feature.test.ts tests/admin-guest-dashboard.test.ts tests/site-request-errors.test.ts tests/system-logs.test.ts",
+    "test:admin": "node --import tsx --test tests/admin-agent.test.ts tests/admin-users-identity.test.ts tests/admin-credits-feature.test.ts tests/admin-guest-dashboard.test.ts tests/site-request-errors.test.ts tests/system-logs.test.ts tests/admin-password.test.ts",
     "test:ai": "node --import tsx --test tests/image-providers.test.ts",
     "test:guest-posts": "node --import tsx --test tests/guest-posts.test.ts tests/guest-post-notify.test.ts",
     "test:moderation": "node --import tsx --test tests/moderation-providers.test.ts",
@@ -54,7 +54,8 @@
     "verify:full": "node scripts/verify.mjs full",
     "test:traffic:google": "node --import tsx --test tests/rbac-google-sync-bootstrap.test.ts tests/traffic-ga.test.ts tests/traffic-google-connection.test.ts tests/traffic-google-http.test.ts tests/traffic-google-sync.test.ts tests/traffic-search.test.ts",
     "test:traffic": "node --import tsx --test tests/admin-traffic-api.test.ts tests/client-traffic-probe.test.ts tests/traffic-classifier.test.ts tests/traffic-service.test.ts tests/crawler-activity.test.ts tests/crawler-events.test.ts tests/crawler-report.test.ts tests/crawler-storage.test.ts tests/geo.test.ts tests/geo-edge.test.ts tests/geo-service.test.ts tests/geo-verifier.test.ts tests/googlebot-verifier.test.ts tests/payment-attribution.test.ts tests/site-traffic.test.ts tests/traffic-beacon-origin.test.ts tests/traffic-channels.test.ts tests/traffic-growth.test.ts tests/traffic-pages.test.ts tests/traffic-google-report-ui.test.tsx",
-    "test:product": "node --import tsx --test tests/site*.test.ts tests/template.test.ts"
+    "test:product": "node --import tsx --test tests/site*.test.ts tests/template.test.ts",
+    "test:activities": "node --import tsx --test tests/activity*.test.ts tests/signup-window.test.ts tests/admin-activity-writes.test.ts"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx,mjs,cjs}": "prettier --write",

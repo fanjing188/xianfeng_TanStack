@@ -33,6 +33,7 @@ export function AppLayout({
   userFallback = 'User',
   sidebarLabels,
   requirePermission,
+  requireProductMembership = true,
   unauthorizedRedirect = '/settings',
 }: {
   children: React.ReactNode;
@@ -49,6 +50,7 @@ export function AppLayout({
   userFallback?: string;
   sidebarLabels?: { title: string; description: string; toggle: string };
   requirePermission?: string;
+  requireProductMembership?: boolean;
   unauthorizedRedirect?: string;
 }) {
   const { data: session, isPending } = useSession();
@@ -66,11 +68,15 @@ export function AppLayout({
     queryKey: ['user-info'],
     queryFn: () => apiGet<{ needsInvite?: boolean }>('/api/user/info'),
     staleTime: 60_000,
-    enabled: !!session?.user,
+    enabled: requireProductMembership && !!session?.user,
   });
-  const needsInvite = userInfoQuery.data?.needsInvite === true;
+  const needsInvite =
+    requireProductMembership && userInfoQuery.data?.needsInvite === true;
   const membershipResolved =
-    !session?.user || userInfoQuery.isSuccess || userInfoQuery.isError;
+    !requireProductMembership ||
+    !session?.user ||
+    userInfoQuery.isSuccess ||
+    userInfoQuery.isError;
 
   // Only query permissions once we have a session and a permission gate.
   const permissionsEnabled = !!session?.user && !!requirePermission;
@@ -105,7 +111,7 @@ export function AppLayout({
 
     // Invite-only gate: wait for membership status, then bounce unredeemed
     // (incl. social) users to the redeem page. Admins are exempt server-side.
-    if (userInfoQuery.isPending) return;
+    if (requireProductMembership && userInfoQuery.isPending) return;
     if (needsInvite) {
       if (!redirectingRef.current) {
         redirectingRef.current = true;
@@ -128,6 +134,7 @@ export function AppLayout({
     router,
     pathname,
     requirePermission,
+    requireProductMembership,
     unauthorizedRedirect,
     userInfoQuery.isPending,
     needsInvite,

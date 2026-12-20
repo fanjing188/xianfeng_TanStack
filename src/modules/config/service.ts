@@ -12,29 +12,19 @@ import { envConfigs } from '@/config';
 import { imageTools } from '@/config/ai-tools';
 import { config } from '@/config/db/schema';
 import { validateModerationSettings } from '@/config/moderation';
+import {
+  isPrivateConfigKey,
+  normalizeConfigKey,
+  PRIVATE_CONFIG_KEYS,
+} from '@/config/private-settings';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from '@/lib/crypto';
 
 import { getSettings } from './settings';
 
 export type ConfigMap = Record<string, string>;
 
-const PRIVATE_CONFIG_KEYS = [
-  'traffic_google_gsc_secret',
-  'traffic_google_ga4_secret',
-] as const;
 type PrivateConfigKey = (typeof PRIVATE_CONFIG_KEYS)[number];
 const privateConfigKeys: ReadonlySet<string> = new Set(PRIVATE_CONFIG_KEYS);
-
-function isPrivateConfigKey(name: string) {
-  // MySQL deployments may use case- and accent-insensitive collations.
-  return privateConfigKeys.has(
-    name
-      .normalize('NFKD')
-      .replace(/[\p{M}\p{Cf}]/gu, '')
-      .trim()
-      .toLowerCase()
-  );
-}
 
 export async function readPrivateConfig(name: PrivateConfigKey) {
   if (!privateConfigKeys.has(name)) throw new Error('Unknown private config');
@@ -166,10 +156,15 @@ export async function getDbConfigs(): Promise<ConfigMap> {
     const rows = await db()
       .select()
       .from(config)
-      .where(notInArray(config.name, [...PRIVATE_CONFIG_KEYS]));
+      .where(
+        notInArray(config.name, [
+          ...PROTECTED_CONFIG_KEYS,
+          ...PRIVATE_CONFIG_KEYS,
+        ])
+      );
     const result: ConfigMap = {};
     for (const row of rows) {
-      if (!row.name || isPrivateConfigKey(row.name) || row.value == null)
+      if (!row.name || restrictedConfigKey(row.name) || row.value == null)
         continue;
 
       const plain = await readConfigValue(row.value);
@@ -195,7 +190,10 @@ export async function getDbConfigs(): Promise<ConfigMap> {
  */
 export async function getAllConfigs(): Promise<ConfigMap> {
   const dbConfigs = await getDbConfigs();
-  return { ...envConfigs, ...dbConfigs };
+  const runtimeEnv = Object.fromEntries(
+    Object.entries(envConfigs).filter(([name]) => !isPrivateConfigKey(name))
+  );
+  return { ...runtimeEnv, ...dbConfigs };
 }
 
 async function readModerationSettings(): Promise<ConfigMap> {
@@ -263,14 +261,22 @@ const SECRET_SETTING_NAMES: ReadonlySet<string> = new Set(
     .map((s) => s.name)
 );
 
+function restrictedConfigKey(name: string): boolean {
+  return (
+    PROTECTED_CONFIG_KEYS.has(normalizeConfigKey(name)) ||
+    isPrivateConfigKey(name)
+  );
+}
+
 const SECRET_KEY_PATTERN =
   /(_secret|_secret_key|_token|_password|_private_key|_api_key|_access_key|_api_v3_key)$/;
 
 export function isSecretConfigKey(name: string): boolean {
+  const normalized = normalizeConfigKey(name);
   return (
-    isPrivateConfigKey(name) ||
-    SECRET_SETTING_NAMES.has(name) ||
-    SECRET_KEY_PATTERN.test(name)
+    isPrivateConfigKey(normalized) ||
+    SECRET_SETTING_NAMES.has(normalized) ||
+    SECRET_KEY_PATTERN.test(normalized)
   );
 }
 
@@ -340,13 +346,20 @@ export async function saveConfigs(
   claim?: { name: PrivateConfigKey; expected: string | null | undefined }
 ) {
   if (claim) return savePrivateConfig(configs, claim);
-  const saved = await getAllConfigs();
-  assertEndpointSecretsResupplied(configs, saved);
+
+  const reserved = reservedConfigKeys();
   const changes = Object.entries(configs).filter(
-    ([name, value]) =>
-      !PROTECTED_CONFIG_KEYS.has(name) &&
-      !isPrivateConfigKey(name) &&
-      !isMaskedConfigValue(value)
+    ([name, value]) => !restrictedConfigKey(name) && !isMaskedConfigValue(value)
+  );
+  for (const [name] of changes) {
+    const normalized = normalizeConfigKey(name);
+    if (normalized !== name && reserved.has(normalized))
+      throw new Error(`Use the canonical setting key: ${normalized}`);
+    if (!CUSTOM_KEY_PATTERN.test(name)) throw new Error('Invalid config key');
+  }
+  assertEndpointSecretsResupplied(
+    Object.fromEntries(changes),
+    await getAllConfigs()
   );
   for (const [name, value] of changes) imageTools.validate(name, value);
   if (changes.some(([name]) => MODERATION_RUNTIME_KEYS.includes(name))) {
@@ -419,7 +432,7 @@ export async function getAdminConfigs(): Promise<ConfigMap> {
   const configs = await getAllConfigs();
   const result: ConfigMap = {};
   for (const [name, value] of Object.entries(configs)) {
-    if (PROTECTED_CONFIG_KEYS.has(name)) continue;
+    if (restrictedConfigKey(name)) continue;
     result[name] =
       isSecretConfigKey(name) && value ? maskConfigValue(value) : value;
   }
@@ -436,16 +449,26 @@ const CUSTOM_KEY_PATTERN = /^[A-Za-z0-9_.:-]+$/;
  * config key — and therefore not user-managed custom keys.
  */
 function reservedModelKey(name: string) {
-  return imageTools.tools.length > 0 && /^studio_.*_model$/.test(name);
+  return (
+    imageTools.tools.length > 0 &&
+    /^studio_.*_model$/.test(normalizeConfigKey(name))
+  );
 }
 
 function reservedConfigKeys(): Set<string> {
-  return new Set<string>([
-    ...getSettings().map((s) => s.name),
-    ...Object.keys(envConfigs),
-    ...PROTECTED_CONFIG_KEYS,
-    ...PRIVATE_CONFIG_KEYS,
-  ]);
+  return new Set(
+    [...getSettings().map((s) => s.name), ...Object.keys(envConfigs)].map(
+      normalizeConfigKey
+    )
+  );
+}
+
+function isReservedConfigKey(name: string, reserved: Set<string>): boolean {
+  return (
+    restrictedConfigKey(name) ||
+    reserved.has(normalizeConfigKey(name)) ||
+    reservedModelKey(name)
+  );
 }
 
 export interface CustomConfig {
@@ -462,7 +485,7 @@ export async function getCustomConfigs(): Promise<CustomConfig[]> {
   const reserved = reservedConfigKeys();
   const dbConfigs = await getDbConfigs();
   return Object.entries(dbConfigs)
-    .filter(([name]) => !reserved.has(name) && !reservedModelKey(name))
+    .filter(([name]) => !isReservedConfigKey(name, reserved))
     .map(([key, value]) => ({
       key,
       value: isSecretConfigKey(key) && value ? maskConfigValue(value) : value,
@@ -485,20 +508,28 @@ export async function replaceCustomConfigs(
   for (const pair of pairs) {
     const key = (pair?.key ?? '').trim();
     if (!key) continue; // skip blank rows
-    if (reserved.has(key) || isPrivateConfigKey(key) || reservedModelKey(key))
+    if (isReservedConfigKey(key, reserved))
       throw new Error(`Reserved key not allowed: ${key}`);
     if (!CUSTOM_KEY_PATTERN.test(key)) throw new Error(`Invalid key: ${key}`);
-    if (seen.has(key)) throw new Error(`Duplicate key: ${key}`);
-    seen.add(key);
+    const normalized = normalizeConfigKey(key);
+    if (seen.has(normalized)) throw new Error(`Duplicate key: ${key}`);
+    seen.add(normalized);
     clean.push([key, pair.value ?? '']);
   }
 
   const dbConfigs = await getDbConfigs();
   const existingCustom = Object.keys(dbConfigs).filter(
-    (n) => !reserved.has(n) && !reservedModelKey(n)
+    (n) => !isReservedConfigKey(n, reserved)
   );
   const keep = new Set(clean.map(([k]) => k));
-  const toDelete = existingCustom.filter((k) => !keep.has(k));
+  const keepMasked = new Set(
+    clean
+      .filter(([, value]) => isMaskedConfigValue(value))
+      .map(([name]) => normalizeConfigKey(name))
+  );
+  const toDelete = existingCustom.filter(
+    (name) => !keep.has(name) && !keepMasked.has(normalizeConfigKey(name))
+  );
 
   const entries = await Promise.all(
     clean
@@ -511,23 +542,15 @@ export async function replaceCustomConfigs(
       )
   );
 
-  await db().transaction(async (tx: any) => {
-    for (const name of toDelete) {
-      await tx.delete(config).where(eq(config.name, name));
-    }
-    for (const [name, value] of entries) {
-      const [existing] = await tx
-        .select()
-        .from(config)
-        .where(eq(config.name, name))
-        .limit(1);
-      if (existing) {
-        await tx.update(config).set({ value }).where(eq(config.name, name));
-      } else {
-        await tx.insert(config).values({ name, value });
-      }
-    }
-  });
+  await atomic((q) => [
+    ...toDelete.map((name) => q.delete(config).where(eq(config.name, name))),
+    ...entries.map(([name, value]) =>
+      q
+        .insert(config)
+        .values({ name, value })
+        .onConflictDoUpdate({ target: config.name, set: { value } })
+    ),
+  ]);
 
   // Invalidate cache
   cachedConfigs = null;
@@ -543,7 +566,7 @@ export function filterPublicConfigs(
 ): ConfigMap {
   const result: ConfigMap = {};
   for (const key of publicKeys) {
-    if (PROTECTED_CONFIG_KEYS.has(key) || isSecretConfigKey(key)) continue;
+    if (restrictedConfigKey(key) || isSecretConfigKey(key)) continue;
     if (key in configs) {
       result[key] = configs[key];
     }

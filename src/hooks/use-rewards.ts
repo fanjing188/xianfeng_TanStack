@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { capabilities } from '@/product/capabilities';
 
 import { useSession } from '@/core/auth/client';
-import { apiGet, apiPost } from '@/lib/api-client';
+import { ApiError, apiGet, apiPost } from '@/lib/api-client';
 import type { Rewards } from '@/lib/rewards';
 
 import { useVisitor } from './use-visitor';
@@ -48,11 +48,24 @@ export function useRewards() {
 export function useClaim() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) =>
-      apiPost<{ amount: number; balance: number; repeated: boolean }>(
-        '/api/rewards/claim',
-        { id }
-      ),
+    mutationFn: async (body: { id: string; token?: string }) => {
+      const redeem = () =>
+        apiPost<{ amount: number; balance: number; repeated: boolean }>(
+          '/api/rewards/claim',
+          body
+        );
+      try {
+        return await redeem();
+      } catch (error) {
+        if (
+          !(error instanceof ApiError) ||
+          error.message !== 'reward_device_required'
+        )
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return redeem();
+      }
+    },
     onSettled: async () => {
       // Keep buttons disabled across the short server-side claim interval.
       const cooldown = new Promise((resolve) => setTimeout(resolve, 300));

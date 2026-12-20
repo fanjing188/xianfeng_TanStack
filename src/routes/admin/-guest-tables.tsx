@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Ellipsis, Search } from 'lucide-react';
 
+import { useCurrentLocale } from '@/core/i18n/navigation';
+import { localizeBilingualText } from '@/lib/activity-admin';
 import { formatDateTime } from '@/lib/time';
 import { m } from '@/paraglide/messages.js';
 import { Badge } from '@/components/ui/badge';
@@ -136,6 +138,7 @@ export function AttemptsTable({
   restrict: Restrict;
   busy: boolean;
 }) {
+  const locale = useCurrentLocale();
   const [status, setStatus] = useState('');
 
   const [search, setSearch] = useState('');
@@ -153,11 +156,14 @@ export function AttemptsTable({
   const statuses = attemptStatuses();
   const paid = m['guest.admin.paid_source']();
   const campaignNames = new Map(
-    data.campaigns.map(({ id, name }) => [id, name])
+    data.campaigns.map(({ id, name }) => [
+      id,
+      localizeBilingualText(name, locale) || m['ops.unknownCampaign'](),
+    ])
   );
   for (const row of data.attempts) {
     if (!row.isPaid && !campaignNames.has(row.campaign))
-      campaignNames.set(row.campaign, row.campaign);
+      campaignNames.set(row.campaign, m['ops.unknownCampaign']());
   }
   const all = m['guest.admin.all']();
   const selectClass =

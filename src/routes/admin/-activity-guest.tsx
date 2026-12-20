@@ -1,28 +1,27 @@
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import {
-  Activity,
-  CircleDollarSign,
-  Percent,
-  ShieldAlert,
-  Users,
-} from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { apiGet, apiPatch, apiPost, apiPut } from '@/lib/api-client';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
 import { DialogContent } from '@/blocks/admin-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
+import {
+  activityTypeError,
+  activityTypeId,
+  activityTypesKey,
+  type ActivityType,
+} from './-activity-types';
+import {
+  activityDrawer,
+  activityErrorCode,
+  useActivityConfirmation,
+} from './-activity-ui';
 import { CampaignForm, PolicyForm } from './-guest-forms';
 import {
   badgeTone,
@@ -40,6 +39,39 @@ import {
 } from './-guest-tables';
 
 const url = '/api/admin/guest';
+type GuestDelete = { action: 'delete'; id: string; revision: number };
+
+export function guestError(error: unknown) {
+  const code = activityErrorCode(error);
+  switch (code) {
+    case 'conflict':
+    case 'guest_conflict':
+    case 'guest_campaign_conflict':
+    case 'policy_changed':
+      return m['ops.v5.guestConflict']();
+    case 'guest_not_draft':
+    case 'guest_campaign_not_draft':
+      return m['ops.v5.guestDraftOnly']();
+    case 'guest_campaign_risk_linked':
+      return m['ops.v5.guestRiskLinked']();
+    case 'activity_limit_below_used':
+      return m['ops.v5.limitBelowUsed']();
+    case 'guest_campaign_in_use':
+      return m['ops.v5.guestDraftInUse']();
+    case '活动已过期，请调整草稿时间或复制活动':
+      return m['ops.v5.guestExpired']();
+    case '已结束或周期不可修改，请复制活动':
+      return m['ops.v5.guestClosed']();
+    case '请先启用支付并配置邮件服务':
+      return m['ops.v5.guestNeedsPaymentEmail']();
+    case '请配置 Turnstile 站点密钥和服务端密钥':
+      return m['ops.v5.missingVerification']();
+    case '请先配置可信代理的 GUEST_IP_HEADER':
+      return m['ops.v5.missingNetwork']();
+    default:
+      return activityTypeError(error) ?? m['ops.v5.requestFailed']();
+  }
+}
 
 function BudgetOverview({ data }: { data: Report }) {
   const limit = data.cfg.budget;
@@ -83,10 +115,12 @@ export function useGuestAdmin(
   section: string,
   campaign: string,
   go: (id: string) => void,
-  filter: (id: string) => void
+  filter: (id: string) => void,
+  activityTypes: ReadonlyMap<string, ActivityType>
 ) {
-  const [editing, edit] = useState<GuestActivity>();
-  const [pauseOpen, setPauseOpen] = useState(false);
+  const client = useQueryClient();
+  const [editing, setEdit] = useState<GuestActivity & { typeId?: string }>();
+  const confirmation = useActivityConfirmation();
   const report = useQuery({
     queryKey: ['admin-guest'],
     enabled: can('guest.read'),
@@ -95,108 +129,114 @@ export function useGuestAdmin(
     refetchOnWindowFocus: false,
   });
   const save = useMutation({
-    mutationFn: (
-      value: GuestActivity | GuestPolicy | { id: string; hours: number }
-    ) =>
-      'hours' in value
-        ? apiPatch(url, value)
-        : 'id' in value
-          ? apiPut(url, value)
-          : apiPost(url, value),
+    mutationFn: async (
+      value:
+        | (GuestActivity & { typeId?: string })
+        | GuestPolicy
+        | GuestDelete
+        | { id: string; hours: number }
+    ) => {
+      if ('action' in value)
+        return apiDelete(
+          `${url}?${new URLSearchParams({ id: value.id, revision: String(value.revision) })}`
+        );
+      if ('hours' in value) return apiPatch(url, value);
+      return 'id' in value ? apiPut(url, value) : apiPost(url, value);
+    },
     onSuccess: async (_, value) => {
-      edit(undefined);
-      setPauseOpen(false);
-      await report.refetch();
-      if ('id' in value && !('hours' in value) && !value.revision) go(value.id);
+      setEdit(undefined);
+      await Promise.all([
+        report.refetch(),
+        client.invalidateQueries({ queryKey: ['admin-activity-risk'] }),
+        ...('id' in value && !('hours' in value)
+          ? [client.invalidateQueries({ queryKey: activityTypesKey })]
+          : []),
+      ]);
+      if (
+        'id' in value &&
+        !('hours' in value) &&
+        !('action' in value) &&
+        !value.revision
+      )
+        go(value.id);
       toast.success(m['guest.admin.saved']());
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(guestError(error)),
   });
+  const edit = (value?: GuestActivity & { typeId?: string }) => {
+    save.reset();
+    setEdit(value);
+  };
   const data = report.data;
   const core = { report, edit, save };
   if (!can('guest.read') || !data)
-    return { ...core, overview: null, risk: null, panel: null, dialogs: null };
+    return {
+      ...core,
+      risk: null,
+      panel: null,
+      dialogs: null,
+      status: null,
+      pause: null,
+      policy: null,
+      security: null,
+    };
   const now = Date.now();
   const stopped = data.cfg.paused || !data.cfg.submit;
   const restrict = (id: string, hours: number) => save.mutate({ id, hours });
-  const stats = [
-    { label: m['guest.admin.visitor_total'](), value: data.total, icon: Users },
-    {
-      label: m['guest.admin.participants'](),
-      value: data.participants,
-      icon: Activity,
-    },
-    {
-      label: m['guest.admin.paid'](),
-      value: data.paidVisitors,
-      icon: CircleDollarSign,
-    },
-    {
-      label: m['guest.admin.conversion'](),
-      value: data.participants
-        ? ((100 * data.paid) / data.participants).toFixed(1) + '%'
-        : '—',
-      icon: Percent,
-    },
-  ];
-  const overview = (
-    <>
-      {' '}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {stats.map(({ label, value, icon: Icon }) => (
-          <Card key={label} size="sm" className="min-w-0">
-            <CardContent className="space-y-1">
-              <div className="text-muted-foreground flex items-center gap-2 text-xs">
-                <Icon aria-hidden="true" className="size-4 shrink-0" />
-                {label}
-              </div>
-              <div className="text-2xl font-semibold tracking-tight tabular-nums">
-                {value}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-      <BudgetOverview data={data} />
-    </>
+  const status = (
+    <Badge
+      variant="outline"
+      className={stopped ? badgeTone.amber : badgeTone.green}
+    >
+      {data.cfg.paused
+        ? m['guest.admin.trials_paused']()
+        : stopped
+          ? m['guest.admin.off']()
+          : m['guest.admin.operating']()}
+    </Badge>
   );
-  const risk = (
-    <div className="space-y-4">
-      {' '}
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">
-              {m['guest.admin']()}
-            </h1>
-            <Badge
-              variant="outline"
-              className={stopped ? badgeTone.amber : badgeTone.green}
-            >
-              {data.cfg.paused
-                ? m['guest.admin.trials_paused']()
-                : stopped
-                  ? m['guest.admin.off']()
-                  : m['guest.admin.operating']()}
-            </Badge>
-          </div>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {m['guest.admin.hint']()}
-          </p>
-        </div>
-        {can('guest.configure') && (
-          <Button
-            variant="destructive"
-            disabled={save.isPending || data.cfg.paused}
-            onClick={() => setPauseOpen(true)}
-          >
-            <ShieldAlert data-icon="inline-start" />
-            {m['guest.admin.stop']()}
-          </Button>
-        )}
-      </header>
-      <BudgetOverview data={data} />
-    </div>
+  const pause = can('guest.configure') && !data.cfg.paused && (
+    <Button
+      variant="destructive"
+      size="sm"
+      disabled={save.isPending}
+      onClick={() =>
+        confirmation.confirm({
+          title: m['guest.admin.stop'](),
+          confirmLabel: m['guest.admin.confirm_pause'](),
+          warning: m['guest.admin.pause_confirm'](),
+          destructive: true,
+          run: () => save.mutateAsync({ ...data.cfg, paused: true }),
+          message: guestError,
+        })
+      }
+    >
+      <ShieldAlert data-icon="inline-start" />
+      {m['guest.admin.stop']()}
+    </Button>
+  );
+  const risk = <BudgetOverview data={data} />;
+  const policy = (
+    <fieldset disabled={!can('guest.configure')} className="min-w-0">
+      <PolicyForm
+        key={data.cfg.revision}
+        policy={data.cfg}
+        save={save.mutate}
+        busy={save.isPending}
+        canWrite={can('guest.configure')}
+      />
+    </fieldset>
+  );
+  const security = (
+    <>
+      <BlocksTable
+        blocks={data.blocks ?? []}
+        restrict={restrict}
+        busy={save.isPending || !can('risk.restrict')}
+        now={now}
+      />
+      <EventsTable events={data.events ?? []} />
+    </>
   );
   const panel = (
     <>
@@ -211,25 +251,6 @@ export function useGuestAdmin(
         />
       )}
       {section === 'visitors' && <VisitorsTable visitors={data.visitors} />}
-      {section === 'events' && <EventsTable events={data.events} />}
-      {section === 'blocks' && (
-        <BlocksTable
-          blocks={data.blocks}
-          restrict={restrict}
-          busy={save.isPending || !can('risk.restrict')}
-          now={now}
-        />
-      )}
-      {section === 'policy' && (
-        <fieldset disabled={!can('guest.configure')}>
-          <PolicyForm
-            key={data.cfg.revision}
-            policy={data.cfg}
-            save={save.mutate}
-            busy={save.isPending}
-          />
-        </fieldset>
-      )}
     </>
   );
   const dialogs = (
@@ -242,59 +263,44 @@ export function useGuestAdmin(
         }}
       >
         {editing && (
-          <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+          <DialogContent
+            aria-describedby={undefined}
+            className={activityDrawer}
+          >
             <DialogHeader className="pr-7">
               <DialogTitle>
                 {editing.revision
                   ? m['guest.admin.edit_campaign']()
                   : m['guest.admin.add']()}
               </DialogTitle>
-              <DialogDescription>
-                {m['guest.admin.editor_hint']()}
-              </DialogDescription>
             </DialogHeader>
             <CampaignForm
               key={editing.id}
               activity={editing}
+              activityType={activityTypes.get(activityTypeId(editing, 'guest'))}
               save={save.mutate}
               close={() => edit(undefined)}
               busy={save.isPending}
             />
+            {save.error && (
+              <p role="alert" className="text-destructive text-sm">
+                {guestError(save.error)}
+              </p>
+            )}
           </DialogContent>
         )}
       </Dialog>
-      <Dialog
-        open={pauseOpen}
-        onOpenChange={(open) => {
-          if (!save.isPending) setPauseOpen(open);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader className="pr-7">
-            <DialogTitle>{m['guest.admin.stop']()}</DialogTitle>
-            <DialogDescription>
-              {m['guest.admin.pause_confirm']()}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={save.isPending}
-              onClick={() => setPauseOpen(false)}
-            >
-              {m['guest.admin.cancel']()}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={save.isPending || data.cfg.paused}
-              onClick={() => save.mutate({ ...data.cfg, paused: true })}
-            >
-              {m['guest.admin.confirm_pause']()}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {confirmation.dialog}
     </>
   );
-  return { ...core, overview, risk, panel, dialogs };
+  return {
+    ...core,
+    risk,
+    panel,
+    dialogs,
+    status,
+    pause,
+    policy,
+    security,
+  };
 }

@@ -18,24 +18,33 @@ export const TRAFFIC_GOOGLE_CONFIGURE_PERMISSION =
 export const TRAFFIC_GOOGLE_SYNC_PERMISSION =
   'admin.analytics.traffic.google.sync';
 
+const exactAdminPermissions = new Set([
+  'admin.passwords.reset',
+  'admin.payments.refund',
+  'admin.guest-posts.reject',
+  'admin.tasks.content',
+  'admin.logs.audit.read',
+  'admin.promotions.pack.write',
+  TRAFFIC_GOOGLE_MANAGE_PERMISSION,
+  TRAFFIC_GOOGLE_CONFIGURE_PERMISSION,
+  TRAFFIC_GOOGLE_SYNC_PERMISSION,
+]);
+
+export function requiresExplicitAdminPermission(code: string): boolean {
+  return (
+    exactAdminPermissions.has(code) ||
+    code.startsWith('admin.activity-risk.') ||
+    (code.startsWith('admin.rewards.') && code !== 'admin.rewards.read')
+  );
+}
+
 export function matchPermission(
   permissionCode: string,
   permissionCodes: string[]
 ): boolean {
   if (permissionCodes.includes(permissionCode)) return true;
-  // A Google sync grant must be assigned explicitly, including for super admins.
   if (permissionCode === TRAFFIC_GOOGLE_SYNC_PERMISSION) return false;
-  if (
-    permissionCode === TRAFFIC_GOOGLE_MANAGE_PERMISSION ||
-    permissionCode === TRAFFIC_GOOGLE_CONFIGURE_PERMISSION
-  )
-    return permissionCodes.includes('*');
-  if (
-    permissionCode === 'admin.logs.audit.read' ||
-    permissionCode === 'admin.tasks.content' ||
-    (permissionCode.startsWith('admin.rewards.') &&
-      permissionCode !== 'admin.rewards.read')
-  )
+  if (requiresExplicitAdminPermission(permissionCode))
     return permissionCodes.includes('*');
   const parts = permissionCode.split('.');
   for (let i = parts.length - 1; i > 0; i--) {
@@ -44,6 +53,10 @@ export function matchPermission(
   }
   if (permissionCodes.includes('*')) return true;
   return false;
+}
+
+export function canAccessAdminPanel(codes: string[]): boolean {
+  return codes.includes('admin.access') || matchPermission('admin.*', codes);
 }
 
 export function matchAnyPermission(

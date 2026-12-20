@@ -1,3 +1,5 @@
+import * as activityRisk from './handlers/activity-risk';
+import * as activityTypes from './handlers/activity-types';
 import * as tasks from './handlers/ai-tasks';
 import * as analytics_funnel from './handlers/analytics-funnel';
 import * as google_traffic from './handlers/analytics-google-traffic';
@@ -15,6 +17,7 @@ import * as invite_codes from './handlers/invite-codes';
 import { listLogs } from './handlers/logs';
 import * as orders from './handlers/orders';
 import * as orders_refund from './handlers/orders-refund';
+import * as pack_promos from './handlers/pack-promos';
 import * as permissions from './handlers/permissions';
 import * as posts from './handlers/posts';
 import * as rewards from './handlers/rewards';
@@ -37,12 +40,21 @@ export const handlers: Record<
   string,
   (context: AdminHandlerContext) => Promise<Response>
 > = {
+  pack_promos_read: pack_promos.GET,
+  pack_promos_write: pack_promos.POST,
   rewards_read: rewards.overview,
   rewards_create: rewards.write('create'),
   rewards_update: rewards.write('update'),
   rewards_publish: rewards.write('publish'),
   rewards_pause: rewards.write('pause'),
   rewards_end: rewards.write('end'),
+  activity_types_read: activityTypes.read,
+  activity_types_write: activityTypes.write,
+  activity_risk_read: activityRisk.read,
+  activity_risk_write: activityRisk.write,
+  activity_risk_simulate: activityRisk.simulate,
+  rewards_delete: rewards.write('delete'),
+  guest_campaign_delete: guest.removeCampaign,
   guest_overview: guest.GET,
   guest_configure: guest.configure,
   guest_campaign: guest.campaign,

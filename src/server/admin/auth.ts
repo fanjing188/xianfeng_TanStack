@@ -26,6 +26,11 @@ export async function authenticateAdmin(request: Request): Promise<AdminActor> {
   };
 }
 export function canOperate(actor: AdminActor, permission: string) {
+  if (
+    permission === 'admin.activity-risk.write' &&
+    !matchPermission('admin.activity-risk.read', actor.permissions)
+  )
+    return false;
   return matchPermission(permission, actor.permissions);
 }
 export function requirePermission(actor: AdminActor, permission: string) {

@@ -1,7 +1,18 @@
-import { and, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import {
+  and,
+  countDistinct,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import { matchAnyPermission, matchPermission, ROLES } from '@/core/auth/rbac';
 import { db } from '@/core/db';
+import { atomic, guard } from '@/core/db/atomic';
 import { permission, role, rolePermission, userRole } from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
 
@@ -61,23 +72,58 @@ export async function createPermission(data: {
 
 export async function assignPermissionsToRole(
   roleId: string,
-  permissionIds: string[]
+  permissionIds: string[],
+  expectedPermissionIds?: string[]
 ) {
-  // Remove existing
-  await db().delete(rolePermission).where(eq(rolePermission.roleId, roleId));
-
-  // Insert new
-  if (permissionIds.length > 0) {
-    await db()
-      .insert(rolePermission)
-      .values(
-        permissionIds.map((pid) => ({
-          id: getUuid(),
-          roleId,
-          permissionId: pid,
-        }))
+  const mappings = [...new Set(permissionIds)].map((permissionId) => ({
+    id: getUuid(),
+    roleId,
+    permissionId,
+  }));
+  await atomic((q) => {
+    const inserts = [];
+    // Each mapping binds three parameters. Keep below D1's 100 per statement.
+    for (let start = 0; start < mappings.length; start += 30) {
+      inserts.push(
+        q.insert(rolePermission).values(mappings.slice(start, start + 30))
       );
-  }
+    }
+    const roleMatch = eq(role.id, roleId);
+    const permissionMatch = eq(rolePermission.roleId, roleId);
+    const checks = [];
+    if (expectedPermissionIds) {
+      const countMappings = (ids?: string[]) =>
+        q
+          .select({ total: countDistinct(rolePermission.permissionId) })
+          .from(rolePermission)
+          .where(
+            and(
+              permissionMatch,
+              ids ? inArray(rolePermission.permissionId, ids) : undefined
+            )
+          );
+      const expectCount = (expected: number, ids?: string[]) =>
+        guard({
+          table: role,
+          column: 'name',
+          where: roleMatch,
+          require: sql`(${countMappings(ids)}) = ${expected}`,
+          message: 'Role permissions changed; reload and retry',
+        });
+      checks.push(expectCount(expectedPermissionIds.length));
+      for (let start = 0; start < expectedPermissionIds.length; start += 90) {
+        const ids = expectedPermissionIds.slice(start, start + 90);
+        checks.push(expectCount(ids.length, ids));
+      }
+    }
+    return [
+      // Lock the role even if its current permission list is empty.
+      q.update(role).set({ updatedAt: new Date() }).where(roleMatch),
+      ...checks,
+      q.delete(rolePermission).where(permissionMatch),
+      ...inserts,
+    ];
+  });
 }
 
 // --- User-Role mapping ---
@@ -185,30 +231,22 @@ export async function getUserRoles(
 // --- Permission checks ---
 
 export async function getUserPermissionCodes(
-  userId: string
+  userId: string,
+  { includeInactive = false }: { includeInactive?: boolean } = {}
 ): Promise<string[]> {
-  const now = new Date();
-
-  // Get user's active roles
-  const roles = await db()
-    .select({ roleId: userRole.roleId })
+  const rows: { code: string }[] = await db()
+    .selectDistinct({ code: permission.code })
     .from(userRole)
     .innerJoin(role, eq(userRole.roleId, role.id))
-    .where(and(eq(userRole.userId, userId), effectiveUserRole(now)));
-
-  if (roles.length === 0) return [];
-
-  const roleIds = roles.map((r: any) => r.roleId);
-
-  // Get permissions for those roles
-  const perms = await db()
-    .select({ code: permission.code })
-    .from(rolePermission)
+    .innerJoin(rolePermission, eq(rolePermission.roleId, userRole.roleId))
     .innerJoin(permission, eq(rolePermission.permissionId, permission.id))
-    .where(inArray(rolePermission.roleId, roleIds));
-
-  // Deduplicate
-  return [...new Set(perms.map((p: any) => p.code))] as string[];
+    .where(
+      and(
+        eq(userRole.userId, userId),
+        includeInactive ? undefined : effectiveUserRole(new Date())
+      )
+    );
+  return rows.map((row) => row.code);
 }
 
 export async function hasPermission(

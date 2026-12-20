@@ -23,13 +23,15 @@ test('activity statuses respect schedule, terminal actions and quota precedence'
   );
   assert.equal(campaignStatus(row, 200, false, false), 'ended');
 });
-test('signup editor only sends the original four settings', () => {
+test('signup editor sends award settings and the UTC schedule pair', () => {
   const v = signupValues({
     initial_credits_enabled: 'true',
     initial_credits_amount: '5',
     other: 'ignored',
   });
-  assert.equal(Object.keys(v).length, 4);
+  assert.equal(Object.keys(v).length, 6);
+  assert.equal(v.initial_credits_start, '');
+  assert.equal(v.initial_credits_end, '');
   assert.equal(signupSchema.parse(v).initial_credits_valid_days, '0');
   for (const amount of ['0', '-1', '1.5', '1e3'])
     assert.ok(

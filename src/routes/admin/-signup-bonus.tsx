@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useForm } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -8,15 +9,31 @@ import { apiPost } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
 import { TextField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
+import { Field, FieldLabel } from '@/components/ui/field';
+
+import { ActivityDateInput, activityErrorCode } from './-activity-ui';
+
+const windowKeys = {
+  initial_credits_start: m['ops.v5.signupStart'],
+  initial_credits_end: m['ops.v5.signupEnd'],
+};
+const windowFields = Object.keys(windowKeys) as (keyof typeof windowKeys)[];
+
+function signupError(error: unknown) {
+  switch (activityErrorCode(error)) {
+    case 'Invalid signup bonus':
+      return m['ops.invalid']();
+    default:
+      return m['ops.v5.requestFailed']();
+  }
+}
 
 export function SignupBonus({
   config,
-  locked,
   write,
   close,
 }: {
   config: Record<string, string>;
-  locked: boolean;
   write: boolean;
   close: () => void;
 }) {
@@ -30,23 +47,21 @@ export function SignupBonus({
     },
     onSettled: () =>
       Promise.all(
-        ['admin-config', 'public-config', 'admin-guest'].map((key) =>
+        ['admin-config', 'admin-activity-types'].map((key) =>
           client.invalidateQueries({ queryKey: [key] })
         )
       ),
   });
-  const values = signupValues(config);
+  const [values] = useState(() => signupValues(config));
   const form = useForm({
-    defaultValues: locked
-      ? {
-          ...values,
-          initial_credits_enabled: 'true',
-          initial_credits_amount: '1',
-        }
-      : values,
+    defaultValues: values,
     onSubmit: ({ value }) => {
-      if (write && signupSchema.safeParse(value).success)
-        mutation.mutate(value);
+      if (!write || !signupSchema.safeParse(value).success) return;
+      const input = { ...value };
+      for (const name of windowFields) {
+        if (input[name]) input[name] = new Date(input[name]).toISOString();
+      }
+      mutation.mutate(input);
     },
   });
   return (
@@ -58,15 +73,12 @@ export function SignupBonus({
       }}
     >
       <p className="text-muted-foreground text-sm">{m['ops.auto']()}</p>
-      {locked && (
-        <p className="bg-muted rounded-lg p-3 text-sm">{m['ops.locked']()}</p>
-      )}
       <form.Field name="initial_credits_enabled">
         {(f) => (
           <label className="flex gap-2 text-sm">
             <input
               type="checkbox"
-              disabled={!write || locked}
+              disabled={!write || mutation.isPending}
               checked={f.state.value === 'true'}
               onChange={(e) => f.handleChange(String(e.target.checked))}
             />
@@ -74,30 +86,71 @@ export function SignupBonus({
           </label>
         )}
       </form.Field>
-      {signupKeys.slice(1).map((name) => (
+      {signupKeys
+        .filter(
+          (name) =>
+            name !== 'initial_credits_enabled' &&
+            name !== 'initial_credits_start' &&
+            name !== 'initial_credits_end'
+        )
+        .map((name) => (
+          <form.Field name={name} key={name}>
+            {(field) => (
+              <TextField
+                field={field}
+                label={tDynamic('admin.settings.fields.' + name)}
+                type={
+                  name === 'initial_credits_description' ? 'text' : 'number'
+                }
+                disabled={!write || mutation.isPending}
+              />
+            )}
+          </form.Field>
+        ))}
+      <p id="signup-window-help" className="text-muted-foreground text-sm">
+        {m['ops.signup_window_help']()}
+      </p>
+      {windowFields.map((name) => (
         <form.Field name={name} key={name}>
           {(field) => (
-            <TextField
-              field={field}
-              label={tDynamic('admin.settings.fields.' + name)}
-              type={name === 'initial_credits_description' ? 'text' : 'number'}
-              disabled={!write || (locked && name === 'initial_credits_amount')}
-            />
+            <Field>
+              <FieldLabel htmlFor={name}>{windowKeys[name]()}</FieldLabel>
+              <ActivityDateInput
+                id={name}
+                name={name}
+                aria-describedby="signup-window-help"
+                disabled={!write || mutation.isPending}
+                value={field.state.value}
+                change={field.handleChange}
+                onBlur={field.handleBlur}
+              />
+            </Field>
           )}
         </form.Field>
       ))}
-      {mutation.error && <p role="alert">{mutation.error.message}</p>}
+      {mutation.error && (
+        <p role="alert" className="text-destructive">
+          {signupError(mutation.error)}
+        </p>
+      )}
       {write && (
         <form.Subscribe selector={(s) => s.values}>
-          {(value) =>
-            signupSchema.safeParse(value).success ? (
+          {(value) => {
+            const parsed = signupSchema.safeParse(value);
+            return parsed.success ? (
               <Button disabled={mutation.isPending} type="submit">
                 {m['rewards.save']()}
               </Button>
             ) : (
-              <p role="alert">{m['ops.invalid']()}</p>
-            )
-          }
+              <p role="alert">
+                {parsed.error.issues.some(
+                  ({ path }) => path[0] === 'initial_credits_end'
+                )
+                  ? m['ops.signup_window_invalid']()
+                  : m['ops.invalid']()}
+              </p>
+            );
+          }}
         </form.Subscribe>
       )}
     </form>

@@ -14,6 +14,7 @@ import { and, eq } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 
 import * as schema from '../src/config/db/schema';
+import { requiresExplicitAdminPermission } from '../src/core/auth/rbac';
 
 // ─── Create DB connection based on provider ─────────────────────────────────
 async function createScriptDb() {
@@ -166,11 +167,39 @@ const defaultPermissions = [
     description: 'View guest settings, activity, budgets and risk diagnostics',
   },
   {
+    code: 'admin.activity-risk.read',
+    resource: 'activity-risk',
+    action: 'read',
+    title: 'Read activity abuse protection',
+    description: 'View activity protection, masked events and simulations',
+  },
+  {
+    code: 'admin.activity-risk.write',
+    resource: 'activity-risk',
+    action: 'write',
+    title: 'Manage activity abuse protection',
+    description: 'Change the isolated activity abuse policy and its scope',
+  },
+  {
     code: 'admin.guest.configure',
     resource: 'guest',
     action: 'configure',
     title: 'Configure Guest Access',
     description: 'Change site guest access and budget settings',
+  },
+  {
+    code: 'admin.promotions.read',
+    resource: 'promotions',
+    action: 'read',
+    title: 'Read Pack Bonus Campaigns',
+    description: 'View purchase bonus schedules and budget totals',
+  },
+  {
+    code: 'admin.promotions.pack.write',
+    resource: 'promotions',
+    action: 'pack.write',
+    title: 'Manage Pack Bonus Campaigns',
+    description: 'Manage purchase bonus campaigns and budgets',
   },
   {
     code: 'admin.promotions.write',
@@ -651,7 +680,11 @@ async function initializeRBAC() {
         if (permCode.endsWith('.*')) {
           const prefix = permCode.slice(0, -2);
           const matchingPerms = Object.entries(createdPermissions)
-            .filter(([code]) => code.startsWith(prefix + '.'))
+            .filter(
+              ([code]) =>
+                code.startsWith(prefix + '.') &&
+                !requiresExplicitAdminPermission(code)
+            )
             .map(([, id]) => id);
           for (const permId of matchingPerms) {
             await db.insert(schema.rolePermission).values({

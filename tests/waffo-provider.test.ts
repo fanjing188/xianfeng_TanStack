@@ -179,14 +179,14 @@ for (const [name, privateType, publicType, format] of keyVariants) {
                     id: 'PROD_recurring',
                     status: 'active',
                     billingPeriod: 'monthly',
-                    version: { isTestVersion: true },
+                    hasProdVersion: false,
+                    versions: [{ isTestVersion: true, isProdVersion: false }],
                     prices: [
                       {
                         currency: 'USD',
                         priceInfo: {
                           amount: '10.00',
                           taxCategory: 'saas',
-                          taxIncluded: true,
                         },
                       },
                     ],
@@ -202,7 +202,6 @@ for (const [name, privateType, publicType, format] of keyVariants) {
         assert.deepEqual(params.priceSnapshot, {
           amount: '10.00',
           taxCategory: 'saas',
-          taxIncluded: true,
         });
         assert.equal(params.allowPromotionCodes, false);
         assert.equal(params.withTrial, false);
@@ -245,8 +244,8 @@ test('Waffo correlates recovered renewals to the successful charge for their exa
     orderMerchantExternalId: 'ORD_local',
     status: 'succeeded',
     periodNumber: 2,
-    amountDetails: {
-      amount: '10.80',
+    amount: { amount: '1080', currency: 'USD' },
+    pspAmountDetails: {
       settlementCurrency: 'HKD',
       settlementAmount: '84.22',
     },
@@ -305,6 +304,7 @@ test('Waffo finds an existing refund by its reference before submitting another 
               refundTicketMerchantExternalId: 'ORD_local',
               status: 'succeeded',
               amount: { amount: '1080', currency: 'USD' },
+              requestedAmountDetails: { amount: '10.80', currency: 'USD' },
             },
           ],
           refundTickets: [],
@@ -356,4 +356,43 @@ test('Waffo checkout rejects redirects without forwarding its signature', async 
     /Waffo API request failed \(302\)/
   );
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('Waffo matches pending refund tickets by subject and display amount', async (t) => {
+  const ticket = {
+    id: 'TKT_test',
+    subjectId: 'PAY_test',
+    refundTicketMerchantExternalId: 'ORD_local',
+    status: 'processing',
+    versionData: { requestedAmount: { amount: '10.80', currency: 'USD' } },
+  };
+  const calls = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: RequestInfo | URL, init?: RequestInit) => {
+      assert.equal(new URL(String(url)).pathname, '/v1/graphql');
+      const { query } = JSON.parse(String(init?.body));
+      assert.match(query, /id subjectId status refundTicketMerchantExternalId/);
+      assert.doesNotMatch(query, /\bisAmountMismatch\b/);
+      return Response.json({ data: { refunds: [], refundTickets: [ticket] } });
+    }
+  );
+  const request = {
+    orderNo: 'ORD_local',
+    transactionId: 'PAY_test',
+    amount: 1080,
+    currency: 'usd',
+  };
+  const pending = await merchant.refundPayment(request);
+  assert.equal(pending.status, RefundStatus.PENDING);
+  assert.equal(pending.refundId, ticket.id);
+  await assert.rejects(
+    merchant.getRefund({ ...request, amount: 1081 }),
+    /ticket amount must be reconciled/
+  );
+  await assert.rejects(
+    merchant.getRefund({ ...request, transactionId: 'PAY_different' }),
+    /reference mismatch/
+  );
+  assert.equal(calls.mock.callCount(), 3);
 });

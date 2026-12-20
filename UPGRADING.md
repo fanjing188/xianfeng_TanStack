@@ -4,6 +4,12 @@ Read this when a project built from this template pulls newer template code.
 Entries are newest first. Apply **every entry dated after the template version
 the project last pulled**, oldest of those first.
 
+## 2026-12-20 后台细分权限与活动运营
+
+查阅[权限边界](docs/admin-access-boundaries.md)、[活动与防刷](docs/rewards.md)和[购包加赠](docs/pack-promotions.md)。现有站点同步权限定义后，按职责补充 admin.access、活动风控读写、购包读取及写入等单项权限。原有局部通配不再继承退款、重置密码等敏感权限。不要重置现有角色。账本回收优先原订单，再按到期顺序。
+
+活动沿用现有访客、奖励、风控和预算表。检查旧站表结构及活动数据，先在隔离库验证。防刷默认关闭，注册奖励不限制为 1 积分。动态加赠限已配置 Waffo 的合格一次性 USD 积分包。静态加赠优先，不叠加。回退前暂停新活动并核对已预留订单，保留活动与预算记录，继续使用能处理已有预留的结算版本直至全部对账完成。
+
 ## 2026-12-20 流量中心、爬虫与 Google 只读同步
 
 保留子站在 src/product/traffic.ts 中登记的页面和事件。按[流量中心](docs/traffic-center.md)升级已有流量表，逐次爬虫观测与 [Google 同步](docs/google-traffic-sync.md)分别使用对应方言的 002 和 003 脚本。同步需要日志中心、独立的 googleTrafficSync 开关、加密配置和显式授权。第一方采集、逐次观测和 Google 同步均默认关闭。回退时关闭新开关，保留表、历史与既有角色。

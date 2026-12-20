@@ -272,6 +272,57 @@ test('order lists, task lists and rejections distinguish registered and guest ow
   );
 });
 
+test('order reads hide identity and return independent edit and refund grants', async () => {
+  const reader = ['admin.payments.read'];
+  const listing = await admin('orders_list', { userType: 'guest' }, reader);
+  assert.equal(listing.items[0].userType, 'guest');
+  for (const field of [
+    'guestEmail',
+    'userEmail',
+    'userAccountEmail',
+    'userName',
+    'userImage',
+  ])
+    assert.equal(Object.hasOwn(listing.items[0], field), false);
+  assert.equal(listing.canEdit, false);
+  assert.equal(listing.canRefund, false);
+  assert.equal(
+    (await admin('orders_list', { search: guestEmail }, reader)).total,
+    0
+  );
+
+  const wildcard = await admin('orders_list', {}, ['admin.*']);
+  assert.equal(wildcard.canEdit, true);
+  assert.equal(wildcard.canRefund, false);
+  const refunds = await admin('orders_list', {}, [
+    ...reader,
+    'admin.payments.refund',
+  ]);
+  assert.equal(refunds.canEdit, false);
+  assert.equal(refunds.canRefund, true);
+});
+
+test('order updates accept clearing metadata and require the write grant', async () => {
+  const operation = findOperation('orders_update');
+  const patch = {
+    orderNo: 'order-tagged',
+    productName: null,
+    description: null,
+  };
+  await assert.rejects(
+    () =>
+      executeAdmin(operation, patch, {
+        userId: 'tagged',
+        permissions: ['admin.payments.read'],
+      }),
+    { status: 403 }
+  );
+  await admin('orders_update', patch, ['admin.payments.write']);
+  const { items } = await admin('orders_list', { search: 'order-tagged' });
+  assert.equal(items[0].productName, null);
+  assert.equal(items[0].description, null);
+});
+
 test('guest identity is available in user, ticket and task details', async () => {
   const { user } = await admin('users_get', { id: 'guest-owner' });
   assert.equal(user.type, 'guest');

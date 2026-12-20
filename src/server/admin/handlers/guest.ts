@@ -7,15 +7,28 @@ import {
   countDistinct,
   desc,
   eq,
+  gte,
   inArray,
+  like,
+  lt,
+  lte,
   ne,
+  notExists,
+  notLike,
   or,
   sql,
 } from 'drizzle-orm';
 
+import {
+  activityScopeGuard,
+  ensureActivityRiskRow,
+  matchingActivity,
+  unlinkedActivityGuard,
+} from '@/core/activity-risk-policy';
+import { assertActivityTypeUsable } from '@/core/activity-types';
 import { getEmailProvider } from '@/core/auth';
 import { db } from '@/core/db';
-import { atomic, guard } from '@/core/db/atomic';
+import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
 import { row } from '@/core/guest-ledger';
 import {
   aiTask,
@@ -30,7 +43,12 @@ import {
   user,
 } from '@/config/db/schema';
 import { getAllConfigs } from '@/modules/config/service';
-import { campaignSchema, policySchema } from '@/lib/guest-policy';
+import { activityWeek } from '@/lib/activity-admin';
+import {
+  campaignSchema,
+  guestDraftRef,
+  policySchema,
+} from '@/lib/guest-policy';
 import { respData, respErr } from '@/lib/resp';
 
 import type { AdminHandlerContext } from '../types';
@@ -84,6 +102,30 @@ async function dailyCampaignUsage(ids: string[], today: string) {
 
 export async function GET() {
   const cfg = await policy();
+  const trend = await Promise.all(
+    activityWeek().map(async ({ day, start, end }) => {
+      const [stats] = await db()
+        .select({
+          attempts: count(),
+          success: count(sql`case when ${res.state} = 'success' then 1 end`),
+          spent: sql`sum(case when ${res.state} in ('success','failed') then ${res.cost} else 0 end)`,
+        })
+        .from(res)
+        .where(
+          and(
+            ne(res.campaign, 'paid'),
+            gte(res.created, start),
+            lt(res.created, end)
+          )
+        );
+      return {
+        day,
+        attempts: Number(stats.attempts),
+        success: Number(stats.success),
+        spent: Number(stats.spent ?? 0),
+      };
+    })
+  );
   const today = dayKey(cfg.zone);
   const campaigns = await available();
   const budgets = await db()
@@ -108,6 +150,9 @@ export async function GET() {
         campaign: res.campaign,
         total: count(),
         success: count(sql`case when ${res.state} = 'success' then 1 end`),
+        occupied: count(
+          sql`case when ${res.state} in ('held', 'success') then 1 end`
+        ),
       })
       .from(res)
       .where(ne(res.campaign, 'paid'))
@@ -115,13 +160,15 @@ export async function GET() {
   ]);
   const attemptsByCampaign = new Map<
     string,
-    { total: number; success: number }
+    { total: number; success: number; occupied: number }
   >(
     campaignAttempts.map(
-      (row: { campaign: string; total: number; success: number }) => [
-        row.campaign,
-        row,
-      ]
+      (row: {
+        campaign: string;
+        total: number;
+        success: number;
+        occupied: number;
+      }) => [row.campaign, row]
     )
   );
   const campaignStats = Object.fromEntries(
@@ -136,6 +183,7 @@ export async function GET() {
           dayCount: daily.usage.get(`${id}:day:${today}`) ?? 0,
           totalAttempts: counts?.total ?? 0,
           successAttempts: counts?.success ?? 0,
+          occupied: counts?.occupied ?? 0,
         },
       ];
     })
@@ -143,6 +191,7 @@ export async function GET() {
   const events = await db()
     .select()
     .from(riskEvent)
+    .where(notLike(riskEvent.reason, 'v5|%'))
     .orderBy(desc(riskEvent.created))
     .limit(50);
   const visitors = await db()
@@ -226,6 +275,7 @@ export async function GET() {
   return respData(
     {
       cfg,
+      trend,
       campaigns,
       budgets,
       today,
@@ -250,17 +300,28 @@ async function save(
   id: string,
   revision: number,
   data: string,
-  enableRecovery = false
+  enableRecovery = false,
+  checks: ReturnType<typeof guard>[] = [],
+  typeGuard?: ReturnType<typeof guard>
 ) {
   const where = eq(t.id, id);
   const old = await row(t, id);
   if (!old && revision !== 0) throw Error('conflict');
+  const existingCampaign = t === promotionCampaign && !!old;
+  if (existingCampaign) await ensureActivityRiskRow();
   const activate = enableRecovery && !(await row(riskRule, 'recovery'));
   await atomic((q) => [
+    typeGuard,
     activate &&
       q.insert(riskRule).values({ id: 'recovery', revision: 1, data: 'true' }),
     ...(old
       ? [
+          existingCampaign && activityScopeGuard(sql`true`, 'conflict'),
+          existingCampaign &&
+            activityScopeGuard(
+              matchingActivity(promotionCampaign, id),
+              'conflict'
+            ),
           guard({
             table: t,
             column: 'revision',
@@ -268,6 +329,7 @@ async function save(
             require: eq(t.revision, revision),
             message: 'conflict',
           }),
+          ...checks,
           q
             .update(t)
             .set({ revision: revision + 1, data })
@@ -280,6 +342,16 @@ async function save(
 export async function configure({ request }: AdminHandlerContext) {
   const { revision, ...input } = await request.json();
   const c = policySchema.parse(input);
+  // An emergency pause must work even when a required service is down.
+  if (c.paused) {
+    const { revision: current, ...before } = await policy();
+    if (
+      !before.paused &&
+      current === revision &&
+      JSON.stringify({ ...before, paused: true }) === JSON.stringify(c)
+    )
+      return save(riskRule, 'site', revision, JSON.stringify(c));
+  }
   if (
     c.purchase &&
     (!capabilities.billing || !getEmailProvider(await getAllConfigs()))
@@ -298,17 +370,150 @@ export async function campaign({ request }: AdminHandlerContext) {
   const { id, revision, ...input } = await request.json();
   const c = campaignSchema.parse(input);
   const old = await row(promotionCampaign, id);
-  if (old) {
-    const before = campaignSchema.parse(JSON.parse(old.data));
+  if ((old?.revision ?? 0) !== revision)
+    return respErr('conflict', { status: 409 });
+  const now = Date.now();
+  const checks: ReturnType<typeof guard>[] = [];
+  if (c.status === 'active' && Date.parse(c.end) <= now)
+    return respErr('活动已过期，请调整草稿时间或复制活动', { status: 409 });
+  const before = old && campaignSchema.parse(JSON.parse(old.data));
+  if (before) {
+    c.typeId ??= before.typeId;
     if (
       before.status === 'ended' ||
       (before.status !== 'draft' &&
-        (c.daily !== before.daily || c.status === 'draft'))
+        (Date.parse(before.end) <= now ||
+          before.start !== c.start ||
+          c.daily !== before.daily ||
+          (before.totalCount === undefined) !== (c.totalCount === undefined) ||
+          c.status === 'draft'))
     )
       return respErr('已结束或周期不可修改，请复制活动');
+    const checkBudget = (key: string, cap: number) =>
+      guard({
+        table: promotionBudget,
+        column: 'held',
+        where: eq(promotionBudget.id, key),
+        require: sql`${promotionBudget.held}+${promotionBudget.spent}<=${cap}`,
+        message: 'activity_limit_below_used',
+      });
+    const checkCount = (key: string, cap: number) =>
+      guard({
+        table: promotionUsage,
+        column: 'used',
+        where: eq(promotionUsage.id, key),
+        require: lte(promotionUsage.used, cap),
+        message: 'activity_limit_below_used',
+      });
+    const day = dayKey((await policy()).zone);
+    if (c.budget < before.budget) checks.push(checkBudget(id, c.budget));
+    if (c.dayBudget < before.dayBudget)
+      checks.push(checkBudget(`${id}:${day}`, c.dayBudget));
+    if (c.dayCount < before.dayCount)
+      checks.push(checkCount(`${id}:day:${day}`, c.dayCount));
+    if (
+      c.totalCount !== undefined &&
+      before.totalCount !== undefined &&
+      c.totalCount < before.totalCount
+    )
+      checks.push(checkCount(`${id}:total`, c.totalCount));
   }
-  return save(promotionCampaign, id, revision, JSON.stringify(c));
+  try {
+    const typeGuard = await assertActivityTypeUsable(
+      c.typeId,
+      'guest_trial',
+      before?.typeId
+    );
+    return await save(
+      promotionCampaign,
+      id,
+      revision,
+      JSON.stringify(c),
+      false,
+      checks,
+      typeGuard
+    );
+  } catch (error) {
+    if (error instanceof AtomicGuardError)
+      return respErr(error.message, { status: 409 });
+    if (
+      (error instanceof Error && error.message === 'conflict') ||
+      (revision === 0 && (await row(promotionCampaign, id)))
+    )
+      return respErr('conflict', { status: 409 });
+    throw error;
+  }
 }
+
+export async function removeCampaign({ request }: AdminHandlerContext) {
+  const { id, revision } = guestDraftRef.parse(
+    Object.fromEntries(new URL(request.url).searchParams)
+  );
+  const old = await row(promotionCampaign, id);
+  if (!old || old.revision !== revision)
+    return respErr('guest_campaign_conflict', { status: 409 });
+  if (campaignSchema.parse(JSON.parse(old.data)).status !== 'draft')
+    return respErr('guest_campaign_not_draft', { status: 409 });
+  const target = eq(promotionCampaign.id, id);
+  const pools = or(
+    eq(promotionBudget.id, id),
+    like(promotionBudget.id, id + ':%')
+  );
+  try {
+    const unlinked = await unlinkedActivityGuard(
+      'guest:' + id,
+      'guest_campaign_risk_linked',
+      'guest_campaign_conflict'
+    );
+    await atomic((q) => [
+      unlinked,
+      activityScopeGuard(
+        matchingActivity(promotionCampaign, id),
+        'guest_campaign_conflict',
+        'data'
+      ),
+      guard({
+        table: promotionCampaign,
+        column: 'revision',
+        where: target,
+        require: eq(promotionCampaign.revision, revision),
+        message: 'guest_campaign_conflict',
+      }),
+      guard({
+        table: promotionCampaign,
+        column: 'data',
+        where: target,
+        require: and(
+          eq(promotionCampaign.data, old.data),
+          notExists(
+            q
+              .select({ present: sql`1` })
+              .from(res)
+              .where(eq(res.campaign, id))
+          )
+        )!,
+        message: 'guest_campaign_in_use',
+      }),
+      guard({
+        table: promotionBudget,
+        column: 'held',
+        where: pools,
+        require: and(
+          eq(promotionBudget.held, 0),
+          eq(promotionBudget.spent, 0)
+        )!,
+        message: 'guest_campaign_in_use',
+      }),
+      q.delete(promotionCampaign).where(target),
+    ]);
+    return respData({ id });
+  } catch (error) {
+    if (error instanceof AtomicGuardError)
+      return respErr(error.message, { status: 409 });
+    throw error;
+  }
+}
+
 export async function restrict({ request }: AdminHandlerContext) {
   const { id, hours } = await request.json();
   const r = await row(riskRule, id);

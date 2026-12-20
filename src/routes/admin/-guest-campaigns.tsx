@@ -1,11 +1,15 @@
-import { formatDateTime } from '@/lib/time';
+import { tDynamic } from '@/core/i18n/dynamic';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 
 import {
-  ActivityBadge,
+  guestTypeDefaults,
+  submittedType,
+  type ActivityType,
+} from './-activity-types';
+import {
   money,
   Quota,
   relativeTime,
@@ -14,26 +18,30 @@ import {
   type Report,
 } from './-guest-shared';
 
-export function fresh(): Activity {
+export function fresh(type?: ActivityType): Activity & { typeId?: string } {
+  const preset = guestTypeDefaults.safeParse(type?.defaults);
   return {
     id: crypto.randomUUID(),
     revision: 0,
     name: '',
     status: 'draft',
     start: new Date().toISOString(),
-    end: new Date(Date.now() + 604_800_000).toISOString(),
+    end: '',
     daily: false,
-    n: 3,
-    ip: 3,
+    n: 1,
+    ip: 2,
     tools: [],
     models: [],
-    specs: [],
+    specs: ['smart-auto'],
     quantity: 1,
     dayCount: 500,
+    totalCount: 1000,
     dayBudget: 2000,
     budget: 20000,
     maxCost: 5,
     alert: 80,
+    ...(preset.success ? preset.data : {}),
+    ...submittedType(type?.id),
   };
 }
 
@@ -43,6 +51,7 @@ const emptyStats = {
   dayCount: 0,
   totalAttempts: 0,
   successAttempts: 0,
+  occupied: 0,
 };
 
 export function GuestDetail({
@@ -64,11 +73,19 @@ export function GuestDetail({
     ? m['guest.admin.expired']()
     : upcoming
       ? m['guest.admin.upcoming']({ time: relativeTime(item.start, now) })
-      : m['guest.admin.ends_in']({ time: relativeTime(item.end, now) });
+      : item.end
+        ? m['guest.admin.ends_in']({ time: relativeTime(item.end, now) })
+        : m['ops.ongoing']();
   const rules = [
     [m['guest.admin.n'](), item.n],
     [m['guest.admin.ip'](), item.ip],
     [m['guest.admin.quantity'](), item.quantity],
+    [
+      tDynamic('ops.v5.totalUses'),
+      item.totalCount === undefined
+        ? '—'
+        : `${stats.occupied ?? 0} / ${item.totalCount}`,
+    ],
     [m['guest.admin.cost_cap'](), money(item.maxCost)],
     [
       m['guest.admin.tools_label'](),
@@ -92,22 +109,13 @@ export function GuestDetail({
       )}
     >
       <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="break-all">{item.name}</CardTitle>
-              <ActivityBadge status={item.status} />
-              <Badge variant="secondary">
-                {item.daily
-                  ? m['guest.admin.daily_cycle']()
-                  : m['guest.admin.full_cycle']()}
-              </Badge>
-            </div>
-            <p className="text-muted-foreground text-xs">
-              {formatDateTime(item.start)} – {formatDateTime(item.end)} ·{' '}
-              {timing}
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Badge variant="secondary">
+            {item.daily
+              ? m['guest.admin.daily_cycle']()
+              : m['guest.admin.full_cycle']()}
+          </Badge>
+          <p className="text-muted-foreground text-xs">{timing}</p>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">

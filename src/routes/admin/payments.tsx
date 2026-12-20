@@ -1,15 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useForm } from '@tanstack/react-form';
-import {
-  keepPreviousData,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Pencil, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { useSession } from '@/core/auth/client';
 import { tDynamic } from '@/core/i18n/dynamic';
 import { PaymentType, RefundStatus } from '@/core/payment/types';
 import { adminErrorMessage } from '@/lib/admin-error-message';
@@ -67,7 +63,7 @@ interface Order {
   id: string;
   orderNo: string;
   userId: string;
-  userEmail: string | null;
+  userEmail?: string | null;
   status: string;
   amount: number;
   currency: string;
@@ -83,11 +79,25 @@ interface Order {
   subscriptionNo: string | null;
   refundAmount: number | null;
   refundedAt: string | null;
-  userName: string | null;
-  userImage: string | null;
-  userAccountEmail: string | null;
+  userName?: string | null;
+  userImage?: string | null;
+  userAccountEmail?: string | null;
   userType: string | null;
-  guestEmail: string | null;
+  guestEmail?: string | null;
+}
+
+interface OrdersPage extends PageResult<Order> {
+  canEdit?: boolean;
+  canRefund?: boolean;
+}
+
+function orderEditValues(order: Order | null) {
+  return {
+    status: order?.status ?? '',
+    productId: order?.productId ?? '',
+    productName: order?.productName ?? '',
+    description: order?.description ?? '',
+  };
 }
 
 const PAGE_SIZE = 20;
@@ -96,7 +106,27 @@ const TABS = ['all', 'subscription', 'one_time'] as const;
 type Tab = (typeof TABS)[number];
 
 function PaymentsPage() {
+  const { data, error, isPending, isRefetching } = useSession();
+  const viewer = error ? undefined : data?.user.id;
+  return (
+    <Payments
+      key={viewer}
+      viewer={viewer}
+      checkingSession={isPending || isRefetching}
+    />
+  );
+}
+
+function Payments({
+  viewer,
+  checkingSession,
+}: {
+  viewer?: string;
+  checkingSession: boolean;
+}) {
   const queryClient = useQueryClient();
+  const queryKey = ['admin-payments', viewer] as const;
+  const mayLoad = !!viewer && !checkingSession;
   // `?search=` prefills the filter (deep links from payment notifications).
   const initialSearch = Route.useSearch().search ?? '';
   const [page, setPage] = useState(1);
@@ -111,25 +141,6 @@ function PaymentsPage() {
   const [refundReason, setRefundReason] = useState('');
   const [refundCancelSub, setRefundCancelSub] = useState(true);
 
-  const editForm = useForm({
-    defaultValues: {
-      status: '',
-      productId: '',
-      productName: '',
-      description: '',
-    },
-    onSubmit: async ({ value }) => {
-      if (!editingOrder) return;
-      await editMutation.mutateAsync({
-        orderNo: editingOrder.orderNo,
-        status: value.status,
-        productId: value.productId || null,
-        productName: value.productName || null,
-        description: value.description || null,
-      });
-    },
-  });
-
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(timer);
@@ -140,15 +151,8 @@ function PaymentsPage() {
   }, [tab, statusFilter, userType, debouncedSearch]);
 
   const query = useQuery({
-    queryKey: [
-      'admin-payments',
-      page,
-      tab,
-      statusFilter,
-      userType,
-      debouncedSearch,
-    ],
-    queryFn: () => {
+    queryKey: [...queryKey, page, tab, statusFilter, userType, debouncedSearch],
+    queryFn: ({ signal }) => {
       const params = new URLSearchParams({
         page: String(page),
         pageSize: String(PAGE_SIZE),
@@ -159,61 +163,101 @@ function PaymentsPage() {
       if (userType) params.set('userType', userType);
       if (statusFilter !== 'all') params.set('status', statusFilter);
       if (debouncedSearch) params.set('search', debouncedSearch);
-      return apiGet<PageResult<Order>>(`/api/admin/orders?${params}`);
+      return apiGet<OrdersPage>(`/api/admin/orders?${params}`, { signal });
     },
-    placeholderData: keepPreviousData,
+    enabled: mayLoad,
+    staleTime: 0,
   });
+
+  const loading =
+    checkingSession ||
+    (mayLoad && (query.isPending || query.fetchStatus !== 'idle'));
+  // A fresh response is required for both customer details and write grants.
+  const data =
+    mayLoad && !loading && query.isSuccess && query.isFetchedAfterMount
+      ? query.data
+      : undefined;
+  const canEdit = data?.canEdit === true;
+  const canRefund = data?.canRefund === true;
+
+  useEffect(() => {
+    if (!canEdit) setEditingOrder(null);
+    if (!canRefund) setRefundingOrder(null);
+  }, [canEdit, canRefund]);
 
   const editMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       apiPatch('/api/admin/orders', body),
-    onSuccess: () => {
-      toast.success(m['admin.payments.update_success']());
-      setEditingOrder(null);
-      queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey });
     },
-    onError: (e: Error) => toast.error(adminErrorMessage(e)),
+  });
+
+  const editForm = useForm({
+    defaultValues: orderEditValues(editingOrder),
+    onSubmit: async ({ value }) => {
+      if (!canEdit || !editingOrder || editMutation.isPending) return;
+      await editMutation
+        .mutateAsync(
+          {
+            orderNo: editingOrder.orderNo,
+            status:
+              value.status === editingOrder.status ? undefined : value.status,
+            productId: value.productId || null,
+            productName: value.productName || null,
+            description: value.description || null,
+          },
+          {
+            onSuccess: () => {
+              toast.success(m['admin.payments.update_success']());
+              setEditingOrder(null);
+            },
+            onError: (e: Error) => toast.error(adminErrorMessage(e)),
+          }
+        )
+        .catch(() => {});
+    },
   });
 
   const refundMutation = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       apiPost<RefundResult>('/api/admin/orders/refund', body),
-    onSuccess: (result) => {
-      toast.success(
-        result.refundStatus === 'pending'
-          ? m['admin.payments.refund_pending']()
-          : m['admin.payments.refund_success']({
-              credits: result.creditsDeducted,
-            })
-      );
-      if (
-        result.refundStatus !== RefundStatus.PENDING &&
-        result.creditsDeducted < result.creditsRequested
-      ) {
-        toast.warning(
-          m['admin.payments.refund_credits_short']({
-            deducted: result.creditsDeducted,
-            requested: result.creditsRequested,
-          })
-        );
-      }
-      if (result.subscriptionError) {
-        toast.error(
-          m['admin.payments.refund_cancel_failed']({
-            error: adminErrorMessage(result.subscriptionError),
-          })
-        );
-      }
-      setRefundingOrder(null);
-      queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
-    },
-    onError: (e: Error) => {
-      toast.error(adminErrorMessage(e));
-      queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey });
     },
   });
 
+  function finishRefund(result: RefundResult) {
+    toast.success(
+      result.refundStatus === 'pending'
+        ? m['admin.payments.refund_pending']()
+        : m['admin.payments.refund_success']({
+            credits: result.creditsDeducted,
+          })
+    );
+    if (
+      result.refundStatus !== RefundStatus.PENDING &&
+      result.creditsDeducted < result.creditsRequested
+    ) {
+      toast.warning(
+        m['admin.payments.refund_credits_short']({
+          deducted: result.creditsDeducted,
+          requested: result.creditsRequested,
+        })
+      );
+    }
+    if (result.subscriptionError) {
+      toast.error(
+        m['admin.payments.refund_cancel_failed']({
+          error: adminErrorMessage(result.subscriptionError),
+        })
+      );
+    }
+    setRefundingOrder(null);
+  }
+
   function openRefund(order: Order) {
+    if (!canRefund) return;
     setRefundCredits(String(order.creditsAmount ?? 0));
     setRefundReason('');
     setRefundCancelSub(true);
@@ -221,22 +265,28 @@ function PaymentsPage() {
   }
 
   function submitRefund() {
-    if (!refundingOrder) return;
+    if (!canRefund || !refundingOrder || refundMutation.isPending) return;
     const credits = Number(refundCredits);
     if (!Number.isInteger(credits) || credits < 0) {
       toast.error(m['admin.payments.refund_credits_invalid']());
       return;
     }
-    refundMutation.mutate({
-      orderNo: refundingOrder.orderNo,
-      deductCredits: credits,
-      reason: refundReason.trim() || undefined,
-      cancelSubscription: !!refundingOrder.subscriptionNo && refundCancelSub,
-    });
+    refundMutation.mutate(
+      {
+        orderNo: refundingOrder.orderNo,
+        deductCredits: credits,
+        reason: refundReason.trim() || undefined,
+        cancelSubscription: !!refundingOrder.subscriptionNo && refundCancelSub,
+      },
+      {
+        onSuccess: finishRefund,
+        onError: (e: Error) => toast.error(adminErrorMessage(e)),
+      }
+    );
   }
 
-  const orders = query.data?.items ?? [];
-  const total = query.data?.total ?? 0;
+  const orders = data?.items ?? [];
+  const total = data?.total ?? 0;
 
   function formatAmount(amount: number, currency: string) {
     const value = amount / 100;
@@ -254,12 +304,8 @@ function PaymentsPage() {
   };
 
   function openEdit(order: Order) {
-    editForm.reset({
-      status: order.status,
-      productId: order.productId || '',
-      productName: order.productName || '',
-      description: order.description || '',
-    });
+    if (!canEdit) return;
+    editForm.reset(orderEditValues(order));
     setEditingOrder(order);
   }
 
@@ -330,12 +376,15 @@ function PaymentsPage() {
         </span>
       ),
     },
-    {
+  ];
+
+  if (canEdit || canRefund)
+    columns.push({
       header: '',
       className: 'w-[88px]',
       cell: (o) => (
         <div className="flex items-center gap-1">
-          {(o.status === 'paid' || o.status === 'refunding') && (
+          {canRefund && (o.status === 'paid' || o.status === 'refunding') && (
             <Button
               variant="ghost"
               size="icon"
@@ -347,18 +396,21 @@ function PaymentsPage() {
               <Undo2 className="size-4" />
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            onClick={() => openEdit(o)}
-          >
-            <Pencil className="size-4" />
-          </Button>
+          {canEdit && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              title={m['admin.payments.edit_title']()}
+              aria-label={m['admin.payments.edit_title']()}
+              onClick={() => openEdit(o)}
+            >
+              <Pencil className="size-4" />
+            </Button>
+          )}
         </div>
       ),
-    },
-  ];
+    });
 
   return (
     <div className="space-y-6 p-6">
@@ -396,7 +448,11 @@ function PaymentsPage() {
             pageSize={PAGE_SIZE}
             onPageChange={setPage}
             rowKey={(o) => o.id}
-            emptyText={m['admin.payments.no_payments']()}
+            emptyText={
+              query.isError
+                ? adminErrorMessage(query.error)
+                : m['admin.payments.no_payments']()
+            }
             search={search}
             onSearchChange={setSearch}
             searchPlaceholder={m['admin.payments.search_placeholder']()}
@@ -430,14 +486,14 @@ function PaymentsPage() {
                 </Select>
               </div>
             }
-            onRefresh={() => query.refetch()}
-            loading={query.isFetching || query.isPending}
+            onRefresh={mayLoad ? () => query.refetch() : undefined}
+            loading={loading}
           />
         </CardContent>
       </Card>
 
       <Dialog
-        open={!!editingOrder}
+        open={canEdit && !!editingOrder}
         onOpenChange={(open) => {
           if (!open && !editMutation.isPending) setEditingOrder(null);
         }}
@@ -546,7 +602,7 @@ function PaymentsPage() {
       </Dialog>
 
       <Dialog
-        open={!!refundingOrder}
+        open={canRefund && !!refundingOrder}
         onOpenChange={(open) => {
           if (!open && !refundMutation.isPending) setRefundingOrder(null);
         }}

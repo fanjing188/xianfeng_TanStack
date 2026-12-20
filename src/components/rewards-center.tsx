@@ -4,13 +4,17 @@ import { CalendarCheck, CheckCircle2, Gift } from 'lucide-react';
 
 import { tDynamic } from '@/core/i18n/dynamic';
 import { Link, useCurrentLocale } from '@/core/i18n/navigation';
-import { apiGet } from '@/lib/api-client';
+import { localizeBilingualText } from '@/lib/activity-admin';
+import { ApiError, apiGet } from '@/lib/api-client';
 import type { Receipt } from '@/lib/rewards';
 import { m } from '@/paraglide/messages.js';
 import { useClaim, useRewards } from '@/hooks/use-rewards';
 import { Button } from '@/components/ui/button';
 
-const date = (v: string) => new Date(v).toLocaleString();
+import { ActivityTime } from './activity-time';
+import { CheckinStamps } from './checkin-stamps';
+import { GuestChallenge } from './guest-challenge';
+
 export function RewardsCenter({
   history = false,
   onEvent,
@@ -20,8 +24,19 @@ export function RewardsCenter({
 }) {
   const { query, key } = useRewards(),
     claim = useClaim(),
-    zh = useCurrentLocale() === 'zh';
+    locale = useCurrentLocale(),
+    zh = locale === 'zh';
   const [page, setPage] = useState(1);
+  const [token, setToken] = useState('');
+  const errorCode = claim.error instanceof ApiError ? claim.error.message : '';
+  const challengeKey =
+    errorCode === 'challenge_required' && claim.error instanceof ApiError
+      ? (claim.error.data as { siteKey?: unknown } | undefined)?.siteKey
+      : undefined;
+  const challengedId =
+    typeof challengeKey === 'string' && challengeKey
+      ? claim.variables?.id
+      : undefined;
   const data = query.data,
     eligible = data?.identity === 'eligible';
   const balance = useQuery({
@@ -84,19 +99,29 @@ export function RewardsCenter({
           </div>
           <h3 className="text-lg font-semibold">{zh ? o.zh : o.en}</h3>
           <p>{zh ? o.descriptionZh : o.descriptionEn}</p>
+          {o.stamps && <CheckinStamps {...o.stamps} locale={locale} />}
           <div className="text-muted-foreground space-y-1 text-xs">
-            <p>
-              {m['rewards.ends']()} · {date(o.end)}
-            </p>
+            {o.end && (
+              <p>
+                {m['rewards.ends']()} ·{' '}
+                <ActivityTime instant={o.end} locale={locale} />
+              </p>
+            )}
             {o.reset && (
               <p>
-                {m['rewards.reset']()} · {date(o.reset)}
+                {m['rewards.reset']()} ·{' '}
+                <ActivityTime instant={o.reset} locale={locale} />
               </p>
             )}
             <p>
-              {o.expiresAt
-                ? m['rewards.expires']() + ' · ' + date(o.expiresAt)
-                : m['rewards.forever']()}
+              {o.expiresAt ? (
+                <>
+                  {m['rewards.expires']()} ·{' '}
+                  <ActivityTime instant={o.expiresAt} locale={locale} />
+                </>
+              ) : (
+                m['rewards.forever']()
+              )}
             </p>
           </div>
           {o.state !== 'available' ? (
@@ -105,22 +130,41 @@ export function RewardsCenter({
               {tDynamic('rewards.' + o.state)}
             </p>
           ) : eligible ? (
-            <Button
-              className="w-full"
-              disabled={claim.isPending}
-              data-testid="reward-claim"
-              onClick={() =>
-                claim.mutate(o.id, {
-                  onSuccess: () => {
-                    setPage(1);
-                    onEvent?.('claim');
-                  },
-                  onError: () => onEvent?.('error'),
-                })
-              }
-            >
-              {m['rewards.claim']()} +{o.amount}
-            </Button>
+            <>
+              {challengedId === o.id && typeof challengeKey === 'string' && (
+                <div className="space-y-2">
+                  <p role="status">{m['ops.v5.publicVerify']()}</p>
+                  <GuestChallenge
+                    key={claim.submittedAt}
+                    action="reward_claim"
+                    siteKey={challengeKey}
+                    onChange={setToken}
+                  />
+                </div>
+              )}
+              <Button
+                className="w-full"
+                disabled={claim.isPending || (challengedId === o.id && !token)}
+                data-testid="reward-claim"
+                onClick={() => {
+                  const submittedToken =
+                    challengedId === o.id ? token : undefined;
+                  setToken('');
+                  claim.mutate(
+                    { id: o.id, token: submittedToken },
+                    {
+                      onSuccess: () => {
+                        setPage(1);
+                        onEvent?.('claim');
+                      },
+                      onError: () => onEvent?.('error'),
+                    }
+                  );
+                }}
+              >
+                {m['rewards.claim']()} +{o.amount}
+              </Button>
+            </>
           ) : data.identity === 'verify' ? (
             <p>{m['rewards.verify']()}</p>
           ) : (
@@ -137,7 +181,16 @@ export function RewardsCenter({
           )}
         </article>
       ))}
-      {claim.isError && <p role="alert">{m['rewards.failed']()}</p>}
+      {claim.isError && !challengedId && (
+        <p role="alert">
+          {errorCode === 'activity_risk_blocked'
+            ? m['rewards.risk_blocked']()
+            : errorCode === 'activity_risk_unavailable' ||
+                errorCode === 'activity_risk_changed'
+              ? m['rewards.risk_unavailable']()
+              : m['rewards.failed']()}
+        </p>
+      )}
       {!history && eligible && (
         <Link className="block text-center underline" href="/settings/rewards">
           {m['rewards.history']()}
@@ -157,13 +210,14 @@ export function RewardsCenter({
               className="flex justify-between gap-3 border-b pb-3"
             >
               <div>
-                {r.title}
+                {localizeBilingualText(r.title, locale)}
                 <p className="text-muted-foreground text-xs">
-                  {date(r.claimedAt)}
+                  <ActivityTime instant={r.claimedAt} locale={locale} />
                 </p>
                 {r.expiresAt && (
                   <small>
-                    {m['rewards.expires']()} · {date(r.expiresAt)}
+                    {m['rewards.expires']()} ·{' '}
+                    <ActivityTime instant={r.expiresAt} locale={locale} />
                   </small>
                 )}
               </div>

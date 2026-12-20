@@ -1,7 +1,33 @@
-import { and, countDistinct, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import {
+  and,
+  countDistinct,
+  desc,
+  eq,
+  gte,
+  lt,
+  lte,
+  notExists,
+  sql,
+} from 'drizzle-orm';
 
+import {
+  activityScopeGuard,
+  ensureActivityRiskRow,
+  matchingActivity,
+  unlinkedActivityGuard,
+} from '@/core/activity-risk-policy';
+import {
+  assertActivityTypeUsable,
+  readActivityTypesRegistry,
+} from '@/core/activity-types';
 import { db } from '@/core/db';
-import { atomic, guard, type AtomicStep } from '@/core/db/atomic';
+import {
+  atomic,
+  AtomicGuardError,
+  guard,
+  type AtomicStep,
+} from '@/core/db/atomic';
+import { engineForRewardKind } from '@/config/activity-engines';
 import {
   rewardCampaign as campaigns,
   rewardClaim as claims,
@@ -9,6 +35,11 @@ import {
   rewardDailyUsage as usage,
   user,
 } from '@/config/db/schema';
+import { activityWeek } from '@/lib/activity-admin';
+import {
+  builtinActivityTypeId,
+  builtinActivityTypeSlug,
+} from '@/lib/activity-types';
 import { getUuid } from '@/lib/hash';
 import {
   rewardConfig,
@@ -45,15 +76,21 @@ async function daily(
 }
 export async function create(config: RewardConfig) {
   const id = getUuid();
-  await db()
-    .insert(campaigns)
-    .values({
+  const parsed = rewardConfig.parse(config);
+  const typeGuard = await assertActivityTypeUsable(
+    parsed.typeId,
+    engineForRewardKind(parsed.kind)
+  );
+  await atomic((q) => [
+    typeGuard,
+    q.insert(campaigns).values({
       id,
-      config: JSON.stringify(rewardConfig.parse(config)),
+      config: JSON.stringify(parsed),
       revision: 1,
       status: 'draft',
       issued: 0,
-    });
+    }),
+  ]);
   return id;
 }
 export async function change(
@@ -65,20 +102,21 @@ export async function change(
   const row = await find(id),
     old = parse(row),
     now = Date.now();
+  if (row.revision !== revision) throw Error('reward_conflict');
   if (
-    row.revision !== revision ||
     row.status === 'ended' ||
     (row.status !== 'draft' && Date.parse(old.end) <= now)
   )
-    throw Error('closed');
+    throw Error('reward_closed');
   const c = action === 'update' ? rewardConfig.parse(input) : old;
+  c.typeId ??= old.typeId;
   let status = row.status;
   if (action === 'publish') {
     if (!['draft', 'paused'].includes(status) || Date.parse(c.end) <= now)
-      throw Error('closed');
+      throw Error('reward_closed');
     status = 'active';
   } else if (action === 'pause') {
-    if (status !== 'active') throw Error('closed');
+    if (status !== 'active') throw Error('reward_closed');
     status = 'paused';
   } else if (action === 'end') status = 'ended';
   else if (
@@ -88,30 +126,104 @@ export async function change(
       c.start !== old.start ||
       Date.parse(c.end) <= now)
   )
-    throw Error('locked');
+    throw Error('reward_locked');
+  const typeGuard = await assertActivityTypeUsable(
+    c.typeId,
+    engineForRewardKind(c.kind),
+    old.typeId
+  );
   const dailyId = id + ':' + windowFor(c, now).day;
+  const target = eq(campaigns.id, id);
+  await ensureActivityRiskRow();
   await atomic((q) => [
+    typeGuard,
+    activityScopeGuard(sql`true`, 'reward_conflict'),
+    activityScopeGuard(matchingActivity(campaigns, id), 'reward_conflict'),
     guard({
       table: campaigns,
       column: 'revision',
-      where: eq(campaigns.id, id),
-      require: and(
-        eq(campaigns.revision, revision),
-        lte(campaigns.issued, c.totalCap)
-      )!,
-      message: 'conflict',
+      where: target,
+      require: eq(campaigns.revision, revision),
+      message: 'reward_conflict',
+    }),
+    guard({
+      table: campaigns,
+      column: 'issued',
+      where: target,
+      require: lte(campaigns.issued, c.totalCap),
+      message: 'reward_limit_below_used',
     }),
     guard({
       table: usage,
       column: 'issued',
       where: eq(usage.id, dailyId),
       require: lte(usage.issued, c.dailyCap),
-      message: 'limit',
+      message: 'reward_limit_below_used',
     }),
     q
       .update(campaigns)
       .set({ revision: revision + 1, status, config: JSON.stringify(c) })
-      .where(eq(campaigns.id, id)),
+      .where(target),
+  ]);
+}
+export async function removeDraft(id: string, revision: number) {
+  const campaign = await find(id);
+  if (campaign.revision !== revision)
+    throw new AtomicGuardError('reward_conflict');
+  if (campaign.status !== 'draft')
+    throw new AtomicGuardError('reward_not_draft');
+  const unlinked = await unlinkedActivityGuard(
+    'reward:' + id,
+    'reward_locked',
+    'reward_conflict'
+  );
+  const target = eq(campaigns.id, id);
+  const dailyRows = eq(usage.campaignId, id);
+  await atomic((q) => [
+    unlinked,
+    activityScopeGuard(
+      matchingActivity(campaigns, id),
+      'reward_conflict',
+      'data'
+    ),
+    guard({
+      table: campaigns,
+      column: 'revision',
+      where: target,
+      require: eq(campaigns.revision, revision),
+      message: 'reward_conflict',
+    }),
+    guard({
+      table: campaigns,
+      column: 'status',
+      where: target,
+      require: eq(campaigns.status, 'draft'),
+      message: 'reward_not_draft',
+    }),
+    guard({
+      table: campaigns,
+      column: 'issued',
+      where: target,
+      require: and(
+        eq(campaigns.issued, 0),
+        notExists(
+          q
+            .select({ present: sql`1` })
+            .from(claims)
+            .where(eq(claims.campaignId, id))
+        )
+      )!,
+      message: 'reward_locked',
+    }),
+    guard({
+      table: usage,
+      column: 'issued',
+      where: dailyRows,
+      require: and(eq(usage.issued, 0), eq(usage.claims, 0))!,
+      message: 'reward_locked',
+    }),
+    q.delete(usage).where(dailyRows),
+    q.delete(campaigns).where(target),
   ]);
 }
 function claimKey(campaignId: string, userId: string, period: string) {
@@ -135,19 +247,27 @@ export async function list(uid?: string): Promise<Rewards> {
     .select()
     .from(campaigns)
     .where(eq(campaigns.status, 'active'));
+  const campaignsWithConfig = rows
+    .map((row) => ({ row, c: parse(row) }))
+    .sort((a, b) => a.c.sort - b.c.sort);
+  const hasCustomTypes = campaignsWithConfig.some(
+    ({ c }) =>
+      c.typeId &&
+      c.typeId !== builtinActivityTypeId(engineForRewardKind(c.kind))
+  );
+  const types = hasCustomTypes ? (await readActivityTypesRegistry()).items : [];
+  const typesById = new Map(types.map((type) => [type.id, type]));
   const offers: Offer[] = [];
   let next = Infinity;
-  for (const { row, c } of rows
-    .map((row) => ({ row, c: parse(row) }))
-    .sort((a, b) => a.c.sort - b.c.sort)) {
-    if (Date.parse(c.start) > now) next = Math.min(next, Date.parse(c.start));
+  for (const { row, c } of campaignsWithConfig) {
     if (!open(c, now)) continue;
     const { period, day, expiresAt, reset } = windowFor(c, now);
     const claimed =
       actor === 'eligible' && uid && (await receipt(row.id, uid, period));
     const used = (await daily(row.id + ':' + day))?.issued ?? 0;
-    const canReset = Date.parse(reset) < Date.parse(c.end);
-    next = Math.min(next, Date.parse(reset), Date.parse(c.end));
+    const endAt = c.end ? Date.parse(c.end) : Infinity;
+    const canReset = Date.parse(reset) < endAt;
+    next = Math.min(next, Date.parse(reset), endAt);
     const { en, zh, descriptionEn, descriptionZh, image, amount, kind, end } =
       c;
     const state = claimed
@@ -159,7 +279,35 @@ export async function list(uid?: string): Promise<Rewards> {
             ? 'tomorrow'
             : 'empty'
           : 'available';
+    const recentPeriods: { period: string }[] =
+      kind === 'daily' && actor === 'eligible' && uid
+        ? await db()
+            .select({ period: claims.period })
+            .from(claims)
+            .where(
+              and(
+                eq(claims.campaignId, row.id),
+                eq(claims.userId, uid),
+                gte(
+                  claims.period,
+                  new Date(Date.parse(day) - 6 * 86400000)
+                    .toISOString()
+                    .slice(0, 10)
+                ),
+                lte(claims.period, day)
+              )
+            )
+        : [];
+    const engine = engineForRewardKind(kind);
+    const type = c.typeId && typesById.get(c.typeId);
     offers.push({
+      typeSlug:
+        type && type.engine === engine
+          ? type.slug
+          : builtinActivityTypeSlug(engine),
+      ...(kind === 'daily' && {
+        stamps: { day, periods: recentPeriods.map((r) => r.period) },
+      }),
       id: row.id,
       en,
       zh,
@@ -189,7 +337,12 @@ type Plan = (params: {
   kind: RewardConfig['kind'];
   period: string;
 }) => { creditId: string; step: (q: any) => AtomicStep };
-export async function redeem(id: string, uid: string, plan: Plan) {
+export async function redeem(
+  id: string,
+  uid: string,
+  plan: Plan,
+  prepare?: () => Promise<(q: any) => AtomicStep[]>
+) {
   if ((await identity(uid)) !== 'eligible') throw Error('forbidden');
   const row = await find(id),
     c = parse(row),
@@ -199,6 +352,15 @@ export async function redeem(id: string, uid: string, plan: Plan) {
   if (prior) return { ...prior, repeated: true };
   if (row.status !== 'active' || !open(c, now)) throw Error('closed');
   const key = id + ':' + day;
+  if (
+    row.issued > c.totalCap - c.amount ||
+    ((await daily(key))?.issued ?? 0) > c.dailyCap - c.amount
+  ) {
+    const winner = await receipt(id, uid, period);
+    if (winner) return { ...winner, repeated: true };
+    throw Error('limit');
+  }
+  const extra = await prepare?.();
   // An empty counter is harmless. Never delete counters while claims are possible.
   if (!(await daily(key))) {
     try {
@@ -216,6 +378,7 @@ export async function redeem(id: string, uid: string, plan: Plan) {
   if (!open(c, t) || windowFor(c, t).day !== day) throw Error('closed');
   try {
     await atomic((q) => [
+      ...(extra?.(q) ?? []),
       guard({
         table: campaigns,
         column: 'revision',
@@ -329,19 +492,27 @@ export async function dashboard() {
       remaining: left - expired,
     });
   }
-  const todayStart = new Date(
-    Math.floor((now + 28800000) / 86400000) * 86400000 - 28800000
-  ).toISOString();
+  const week = activityWeek(now);
+  const { start: todayStart, end: todayEnd } = week[week.length - 1];
   const [today] = await db()
-    .select({
-      people: countDistinct(claims.userId),
-      issued: sql`sum(${claims.amount})`,
-    })
+    .select({ people: countDistinct(claims.userId) })
     .from(claims)
-    .where(gte(claims.claimedAt, todayStart));
+    .where(
+      and(gte(claims.claimedAt, todayStart), lt(claims.claimedAt, todayEnd))
+    );
+  const trend = await Promise.all(
+    week.map(async ({ day, start, end }) => {
+      const [value] = await db()
+        .select({ credits: sql`sum(${claims.amount})` })
+        .from(claims)
+        .where(and(gte(claims.claimedAt, start), lt(claims.claimedAt, end)));
+      return { day, credits: Number(value.credits ?? 0) };
+    })
+  );
   return {
     campaigns: result.sort((a, b) => a.sort - b.sort),
     todayPeople: Number(today.people),
-    todayIssued: Number(today.issued),
+    todayIssued: trend[trend.length - 1].credits,
+    trend,
   };
 }

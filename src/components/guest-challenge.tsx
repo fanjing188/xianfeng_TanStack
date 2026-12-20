@@ -19,9 +19,11 @@ function load() {
 }
 export function GuestChallenge({
   siteKey,
+  action = 'guest_trial',
   onChange,
 }: {
   siteKey: string;
+  action?: 'guest_trial' | 'reward_claim';
   onChange: (value: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -33,7 +35,7 @@ export function GuestChallenge({
         if (!live || !ref.current) return;
         const id = api.render(ref.current, {
           sitekey: siteKey,
-          action: 'guest_trial',
+          action,
           size: 'flexible',
           callback: onChange,
           'expired-callback': () => onChange(''),
@@ -49,6 +51,6 @@ export function GuestChallenge({
       live = false;
       remove?.();
     };
-  }, [siteKey, onChange]);
+  }, [action, siteKey, onChange]);
   return <div ref={ref} />;
 }

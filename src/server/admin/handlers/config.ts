@@ -58,6 +58,13 @@ export async function POST({ request, actor }: AdminHandlerContext) {
       }
     }
 
+    // The start and end are one schedule. Requiring the pair prevents partial
+    // schedule edits from composing an invalid interval during concurrent saves.
+    if (
+      Object.hasOwn(body, 'initial_credits_start') !==
+      Object.hasOwn(body, 'initial_credits_end')
+    )
+      return respErr('Invalid signup bonus');
     const signupChanged = signupKeys.some((key) => Object.hasOwn(body, key));
     if (
       signupChanged &&

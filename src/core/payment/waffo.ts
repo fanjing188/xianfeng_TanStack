@@ -32,6 +32,8 @@ export type WaffoConfigs = {
   environment: 'test' | 'prod';
 };
 
+export class WaffoCheckoutRejected extends Error {}
+
 export class WaffoInvalidWebhookError extends Error {
   readonly invalidWaffoWebhook = true;
 }
@@ -63,13 +65,16 @@ type WaffoPrice = {
   discountAmount?: string;
 };
 
+type WaffoMetadata = string | Record<string, unknown> | null;
+type WaffoMoney = { amount: string; currency: string };
+
 type WaffoPayload = {
   orderId?: string;
   orderStatus?: string;
   orderMerchantExternalId?: string;
   buyerEmail?: string;
   currency?: string;
-  orderMetadata?: Record<string, unknown>;
+  orderMetadata?: WaffoMetadata;
   chargedAmount?: string;
   listPrice?: WaffoPrice;
   amount?: string;
@@ -103,10 +108,11 @@ type WaffoProduct = {
   id: string;
   status: string;
   billingPeriod?: string;
-  version?: { isTestVersion?: boolean; isProdVersion?: boolean };
+  hasProdVersion: boolean;
+  versions: { isTestVersion: boolean; isProdVersion: boolean }[];
   prices: {
     currency: string;
-    priceInfo: { amount: string; taxCategory: string; taxIncluded?: boolean };
+    priceInfo: { amount: string; taxCategory: string };
   }[];
 };
 
@@ -115,10 +121,10 @@ type WaffoPayment = {
   orderId: string;
   orderMerchantExternalId: string;
   status: string;
-  amountDetails?: {
-    amount: string;
-    settlementCurrency?: string;
-    settlementAmount?: string;
+  amount?: WaffoMoney;
+  pspAmountDetails?: {
+    settlementCurrency?: string | null;
+    settlementAmount?: string | null;
   };
   snapshotAmountDetails?: WaffoPrice & { currency: string };
   createdAt?: string;
@@ -132,7 +138,7 @@ type WaffoOrder = {
   status: string;
   buyerEmail?: string;
   currency?: string;
-  metadata?: Record<string, unknown>;
+  metadata?: WaffoMetadata;
   billingPeriod?: string;
   currentPeriodNumber?: number;
   currentPeriodStart?: string;
@@ -142,11 +148,10 @@ type WaffoOrder = {
 
 type WaffoRefundTicket = {
   id: string;
-  subjectId?: string;
-  paymentId?: string;
+  subjectId: string;
   status: string;
   refundTicketMerchantExternalId: string;
-  versionData?: { requestedAmount?: { amount: string; currency: string } };
+  versionData?: { requestedAmount?: WaffoMoney | null } | null;
 };
 
 type WaffoRefundRecord = {
@@ -155,7 +160,8 @@ type WaffoRefundRecord = {
   ticketId: string;
   status: string;
   refundTicketMerchantExternalId: string;
-  amount?: { amount: string; currency: string };
+  amount?: WaffoMoney;
+  requestedAmountDetails?: WaffoMoney | null;
   isAmountMismatch?: boolean;
 };
 
@@ -163,6 +169,21 @@ const ORDER_FIELDS =
   'id orderMerchantExternalId status currency buyerEmail metadata';
 const SUBSCRIPTION_FIELDS =
   'billingPeriod currentPeriodNumber currentPeriodStart currentPeriodEnd canceledAt';
+
+function parseOrderMetadata(value: WaffoMetadata | undefined) {
+  if (value == null) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = typeof value === 'string' ? JSON.parse(value) : value;
+  } catch {
+    throw new Error('Invalid Waffo order metadata');
+  }
+  if (parsed === null) return undefined;
+  if (typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Invalid Waffo order metadata');
+  }
+  return parsed as Record<string, unknown>;
+}
 
 function date(value?: string): Date | undefined {
   if (!value) return undefined;
@@ -204,7 +225,7 @@ function minorAmount(value?: string): number {
   return amount;
 }
 
-function minorMoney(value: { amount: string; currency: string }): number {
+function minorMoney(value: WaffoMoney): number {
   usd(value.currency);
   if (
     !/^\d+$/.test(value.amount) ||
@@ -251,8 +272,10 @@ export class WaffoProvider implements PaymentProvider {
 
   async createPayment({
     order,
+    beforeCreateSession,
   }: {
     order: PaymentOrder;
+    beforeCreateSession?: () => Promise<void>;
   }): Promise<CheckoutSession> {
     const orderNo = externalId(order.orderNo);
     const productId = providerId(order.productId, 'PROD_');
@@ -266,8 +289,9 @@ export class WaffoProvider implements PaymentProvider {
     if (
       product?.status !== 'active' ||
       !(this.configs.environment === 'test'
-        ? product.version?.isTestVersion
-        : product.version?.isProdVersion) ||
+        ? product.versions.some((version) => version.isTestVersion)
+        : product.hasProdVersion &&
+          product.versions.some((version) => version.isProdVersion)) ||
       !price?.taxCategory ||
       minorAmount(price.amount) !== amount ||
       (subscription &&
@@ -280,7 +304,6 @@ export class WaffoProvider implements PaymentProvider {
       throw new Error('Waffo checkout requires an HTTPS return URL');
     }
 
-    const metadata = { waffoTaxIncluded: price.taxIncluded === true };
     const checkoutParams = {
       productId,
       currency,
@@ -290,12 +313,11 @@ export class WaffoProvider implements PaymentProvider {
       priceSnapshot: {
         amount: displayAmount(amount),
         taxCategory: price.taxCategory,
-        taxIncluded: metadata.waffoTaxIncluded,
       },
       ...(subscription ? { withTrial: false } : {}),
       allowPromotionCodes: false,
-      metadata,
     };
+    await beforeCreateSession?.();
     const result = await this.request<{
       sessionId: string;
       checkoutUrl: string;
@@ -330,7 +352,7 @@ export class WaffoProvider implements PaymentProvider {
         ...this.context(),
         productId,
       },
-      metadata,
+      metadata: { waffoTaxIncluded: false },
     };
   }
 
@@ -357,6 +379,15 @@ export class WaffoProvider implements PaymentProvider {
     const orders = [...onetimeOrders, ...subscriptionOrders];
     const order = orders.find((entry) => entry.orderMerchantExternalId === ref);
     if (orders.length > 1) throw new Error('Ambiguous Waffo order reference');
+    if (order && onetimeOrders.includes(order) && order.status === 'canceled') {
+      return {
+        provider: this.name,
+        checkoutSessionId: ref,
+        paymentStatus: PaymentStatus.CANCELED,
+        metadata: this.context(),
+        paymentResult: { status: 'canceled' },
+      };
+    }
     if (
       !order ||
       (order.status !== 'completed' && order.currentPeriodNumber !== 1)
@@ -577,8 +608,9 @@ export class WaffoProvider implements PaymentProvider {
           id
           products: ${productField} {
             id status ${subscription ? 'billingPeriod' : ''}
-            version { isTestVersion isProdVersion }
-            prices { currency priceInfo { amount taxCategory taxIncluded } }
+            hasProdVersion
+            versions { isTestVersion isProdVersion }
+            prices { currency priceInfo { amount taxCategory } }
           }
         }
       }`,
@@ -605,7 +637,8 @@ export class WaffoProvider implements PaymentProvider {
         id orderMerchantExternalId store { id }
         payments {
           id orderId orderMerchantExternalId status createdAt periodNumber
-          amountDetails { amount settlementCurrency settlementAmount }
+          amount { amount currency }
+          pspAmountDetails { settlementCurrency settlementAmount }
           snapshotAmountDetails { currency subtotal taxAmount total listTotal discountAmount }
         }
       }
@@ -659,7 +692,10 @@ export class WaffoProvider implements PaymentProvider {
     return {
       transactionId: providerId(paymentId, 'PAY_'),
       currency: normalizedCurrency,
-      amount: data.orderMetadata?.waffoTaxIncluded === true ? total : subtotal,
+      amount:
+        parseOrderMetadata(data.orderMetadata)?.waffoTaxIncluded === true
+          ? total
+          : subtotal,
       paymentCurrency: normalizedCurrency,
       paymentAmount: charged,
       paymentEmail: data.buyerEmail,
@@ -679,12 +715,18 @@ export class WaffoProvider implements PaymentProvider {
     event?: WaffoWebhook
   ): PaymentSession {
     const snapshot = payment?.snapshotAmountDetails;
-    if (!info && payment?.amountDetails && snapshot) {
+    if (!info && payment?.amount && snapshot) {
+      if (
+        payment.amount.currency?.toLowerCase() !==
+        snapshot.currency?.toLowerCase()
+      ) {
+        throw new Error('Waffo charge currency mismatch');
+      }
       info = this.paymentInfo(
         data,
         snapshot,
-        minorAmount(payment.amountDetails.amount),
-        snapshot.currency,
+        minorMoney(payment.amount),
+        payment.amount.currency,
         payment.id,
         payment.createdAt
       );
@@ -701,8 +743,8 @@ export class WaffoProvider implements PaymentProvider {
       paymentResult: {
         orderId: providerId(data.orderId, 'ORD_'),
         paymentId: info.transactionId,
-        settlementCurrency: payment?.amountDetails?.settlementCurrency,
-        settlementAmount: payment?.amountDetails?.settlementAmount,
+        settlementCurrency: payment?.pspAmountDetails?.settlementCurrency,
+        settlementAmount: payment?.pspAmountDetails?.settlementAmount,
         ...this.context(event),
       },
       subscriptionId: subscriptionInfo?.subscriptionId,
@@ -832,11 +874,12 @@ export class WaffoProvider implements PaymentProvider {
     }>(
       `query RefundForOrder($ref: String!) {
       refunds(filter: { refundTicketMerchantExternalId: { eq: $ref } }) {
-        id paymentId ticketId status refundTicketMerchantExternalId isAmountMismatch
+        id paymentId ticketId status refundTicketMerchantExternalId
         amount { amount currency }
+        requestedAmountDetails { amount currency }
       }
       refundTickets(filter: { refundTicketMerchantExternalId: { eq: $ref } }) {
-        id paymentId status refundTicketMerchantExternalId
+        id subjectId status refundTicketMerchantExternalId
         versionData { requestedAmount { amount currency } }
       }
     }`,
@@ -851,9 +894,21 @@ export class WaffoProvider implements PaymentProvider {
     const ticket = refundTickets.find(
       (entry) =>
         entry.refundTicketMerchantExternalId === ref &&
-        entry.paymentId === paymentId &&
+        entry.subjectId === paymentId &&
         (!request.refundId || request.refundId === entry.id)
     );
+    for (const requested of [
+      record?.requestedAmountDetails,
+      ticket?.versionData?.requestedAmount,
+    ]) {
+      if (
+        requested &&
+        (usd(requested.currency) !== currency ||
+          minorAmount(requested.amount) !== request.amount)
+      ) {
+        throw new Error('Waffo refund ticket amount must be reconciled');
+      }
+    }
     if (record?.status === 'succeeded') {
       if (
         record.isAmountMismatch ||
@@ -871,14 +926,6 @@ export class WaffoProvider implements PaymentProvider {
       };
     }
     if (ticket || record) {
-      const requested = ticket?.versionData?.requestedAmount;
-      if (
-        requested &&
-        (usd(requested.currency) !== currency ||
-          minorMoney(requested) !== request.amount)
-      ) {
-        throw new Error('Waffo refund ticket amount must be reconciled');
-      }
       const failed =
         record?.status === 'failed' ||
         ticket?.status === 'failed' ||
@@ -996,6 +1043,11 @@ export class WaffoProvider implements PaymentProvider {
       redirect: 'manual',
       signal: AbortSignal.timeout(15_000),
     });
+    if (
+      path === '/v1/actions/checkout/create-session' &&
+      [400, 401, 403, 422].includes(response.status)
+    )
+      throw new WaffoCheckoutRejected('Checkout session rejected');
     if (!response.ok)
       throw new Error(`Waffo API request failed (${response.status})`);
     const payload = (await response.json()) as {

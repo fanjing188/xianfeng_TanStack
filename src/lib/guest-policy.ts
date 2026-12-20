@@ -37,12 +37,13 @@ export const defaults: z.infer<typeof policySchema> = {
   challenge: 'off',
   siteKey: '',
 };
-export const campaignSchema = z
+const campaignFields = z
   .object({
     name: z.string().trim().min(1).max(80),
+    typeId: z.string().trim().min(1).max(64).optional(),
     status: z.enum(['draft', 'active', 'paused', 'ended']),
     start: z.iso.datetime(),
-    end: z.iso.datetime(),
+    end: z.union([z.iso.datetime(), z.literal('')]),
     daily: z.boolean(),
     n: count,
     ip: count,
@@ -51,14 +52,33 @@ export const campaignSchema = z
     specs: z.array(z.string().max(100)).max(100),
     quantity: count,
     dayCount: count,
+    totalCount: count.optional(),
     dayBudget: count,
     budget: count,
     maxCost: count,
     alert: count.max(100),
   })
-  .strict()
-  .refine((c) => Date.parse(c.end) > Date.parse(c.start));
-export type Campaign = z.infer<typeof campaignSchema>;
+  .strict();
+export const guestActivityTypeDefaults = campaignFields
+  .pick({
+    n: true,
+    ip: true,
+    daily: true,
+    quantity: true,
+    dayCount: true,
+    totalCount: true,
+    budget: true,
+    dayBudget: true,
+    maxCost: true,
+    alert: true,
+  })
+  .partial();
+export const campaignSchema = campaignFields.refine(
+  (c) => !c.end || Date.parse(c.end) > Date.parse(c.start)
+);
+export type CampaignConfig = z.infer<typeof campaignSchema>;
+// Keep the field set used by the legacy guest form separate from its binding.
+export type Campaign = Omit<CampaignConfig, 'typeId'>;
 export type Policy = z.infer<typeof policySchema>;
 export type GuestInfo = {
   submit: boolean;
@@ -74,3 +94,8 @@ export type GuestInfo = {
 export function guestCenterAvailable(info: GuestInfo | undefined) {
   return !!(info && (info.active || info.purchase || info.recoverable));
 }
+
+export const guestDraftRef = z.strictObject({
+  id: z.uuid(),
+  revision: z.coerce.number().int().positive(),
+});

@@ -127,6 +127,44 @@ test("a user whose roles exceed the caller's permissions is refused", async () =
   assert.equal(await credentialHash('boss'), before);
 });
 
+test('inactive roles and expired assignments still count toward the reset ceiling', async () => {
+  await db().insert(schema.role).values({
+    id: 'disabled',
+    name: 'disabled',
+    title: 'Disabled',
+    status: 'disabled',
+  });
+  await db().insert(schema.rolePermission).values({
+    id: 'rp-disabled',
+    roleId: 'disabled',
+    permissionId: 'p-all',
+  });
+  for (const [roleId, expiresAt] of [
+    ['disabled', null],
+    ['super', new Date(0)],
+  ] as const) {
+    const userId = `disabled-reset-${roleId}`;
+    await db()
+      .insert(schema.user)
+      .values({
+        id: userId,
+        name: userId,
+        email: `${userId}@example.test`,
+      });
+    await db().insert(schema.userRole).values({
+      id: userId,
+      userId,
+      roleId,
+      expiresAt,
+    });
+    const { getUserPermissionCodes } =
+      await import('../src/modules/rbac/service');
+    assert.deepEqual(await getUserPermissionCodes(userId), []);
+    assert.notEqual(await call(passwordAdmin, userId, 'restricted-reset'), 0);
+    assert.equal(await credentialHash(userId), undefined);
+  }
+});
+
 test('agent API keys and short passwords are refused', async () => {
   assert.notEqual(
     await call({ ...superAdmin, tokenId: 'key-1' }, 'member', 'agent-pass-1'),

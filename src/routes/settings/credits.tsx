@@ -7,6 +7,7 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { Link, useCurrentLocale } from '@/core/i18n/navigation';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import {
+  creditDescriptionLabel,
   creditFeatureLabel,
   creditSceneLabel,
   creditTypeLabel,
@@ -93,13 +94,15 @@ function CreditsPage() {
       header: m['settings.credits.description_col'](),
       cell: (r) => {
         const feature = creditFeatureLabel(r.feature);
+        const description = creditDescriptionLabel(
+          r.transactionScene,
+          r.description
+        );
         return (
           <div>
-            <div>{feature || r.description || '—'}</div>
-            {feature && r.description && feature !== r.description && (
-              <div className="text-muted-foreground text-xs">
-                {r.description}
-              </div>
+            <div>{feature || description || '—'}</div>
+            {feature && description && feature !== description && (
+              <div className="text-muted-foreground text-xs">{description}</div>
             )}
           </div>
         );

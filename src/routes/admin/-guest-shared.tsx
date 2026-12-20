@@ -15,6 +15,7 @@ export type CampaignStats = {
   dayCount: number;
   totalAttempts: number;
   successAttempts: number;
+  occupied?: number;
 };
 export type Attempt = {
   id: string;
@@ -34,6 +35,7 @@ export type Report = {
   cfg: GuestPolicy;
   campaigns: Activity[];
   today: string;
+  trend: { day: string; attempts: number; success: number; spent: number }[];
   campaignStats: Record<string, CampaignStats>;
   budgets: { id: string; held: number; spent: number }[];
   attempts: Attempt[];

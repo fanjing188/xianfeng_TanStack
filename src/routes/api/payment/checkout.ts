@@ -2,11 +2,16 @@ import { createFileRoute } from '@tanstack/react-router';
 import { businessSession } from '@/server/guest/identity';
 import { paymentLandingForCheckout } from '@/server/payment-landing-cookie';
 import { resolveCharge } from '@/server/payment/charge';
+import {
+  isPackOfferChanged,
+  resolvePackCheckoutTerms,
+} from '@/server/payment/pack-offers';
 
-import { checkoutCreditTerms, getPricingProduct } from '@/config/pricing';
+import { getPricingProduct } from '@/config/pricing';
 import { getAllConfigs } from '@/modules/config/service';
 import { createCheckout } from '@/modules/payment/service';
 import { localizedPath } from '@/lib/locale-path';
+import { publicBonusQuote } from '@/lib/pack-promo';
 import { enforceMinIntervalRateLimit } from '@/lib/rate-limit';
 import { respData, respErr } from '@/lib/resp';
 
@@ -49,7 +54,11 @@ async function POST({ request }: { request: Request }) {
     if (userLimited) return userLimited;
 
     const body = await request.json().catch(() => ({}));
-    const { product_id, payment_provider, redirect, locale } = body;
+    const { product_id, payment_provider, redirect, locale, purchase_bonus } =
+      body ?? {};
+    const quote = publicBonusQuote.optional().safeParse(purchase_bonus);
+    if (!quote.success)
+      return respErr('Invalid purchase offer', { status: 400 });
 
     if (!product_id || typeof product_id !== 'string') {
       return respErr('Missing product_id');
@@ -95,12 +104,19 @@ async function POST({ request }: { request: Request }) {
     const successUrl = `${baseUrl}/api/payment/callback?redirect=${encodeURIComponent(finalRedirect)}`;
     const cancelUrl = `${baseUrl}${localizedPath('/pricing', locale)}`;
 
+    const terms = await resolvePackCheckoutTerms(
+      product,
+      charge.providerKey,
+      !('guest' in session),
+      quote.data
+    );
+
     const checkout = await createCheckout({
       userId: session.user.id,
       userEmail: session.user.email,
       productName: product.productName,
       planName: product.planName,
-      ...checkoutCreditTerms(product),
+      ...terms,
       paymentLanding: paymentLandingForCheckout(request),
       paymentOrder: {
         productId: product.productId,
@@ -125,7 +141,9 @@ async function POST({ request }: { request: Request }) {
     });
 
     return respData({ checkout_url: checkout.checkoutInfo.checkoutUrl });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    if (isPackOfferChanged(error))
+      return respErr('offer_changed', { status: 409 });
     return respErr('Checkout failed');
   }
 }

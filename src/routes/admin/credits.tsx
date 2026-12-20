@@ -5,6 +5,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { tDynamic } from '@/core/i18n/dynamic';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import {
+  creditDescriptionLabel,
   creditSceneLabel,
   creditScenes,
   creditTypeLabel,
@@ -175,7 +176,7 @@ function CreditsPage() {
       header: m['admin.credits.description'](),
       cell: (c) => (
         <span className="text-muted-foreground block max-w-[200px] truncate text-sm">
-          {c.description || '—'}
+          {creditDescriptionLabel(c.transactionScene, c.description) || '—'}
         </span>
       ),
     },

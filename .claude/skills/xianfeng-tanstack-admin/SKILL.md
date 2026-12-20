@@ -48,3 +48,5 @@ Success is `code: 0`; an HTTP response or a tool invocation alone is not proof o
 - **Orders:** updating local order status does not charge, refund, cancel subscriptions, or trigger payment fulfillment. Do not claim a provider-side action occurred. If `orders_refund` is present, it performs a real full refund and may deduct credits/cancel a subscription; use it only for an authorized refund and report its returned outcome.
 
 Operate only on the site, records, and actions authorized in the conversation. No blanket approval prompt is needed for work already authorized. Stop on unresolved identity ambiguity, insufficient permission, or an uncertain write outcome, and state exactly what is missing.
+
+按[后台权限边界](../../../docs/admin-access-boundaries.md)核对操作权限。活动类型还按底层引擎鉴权，参考[活动运营](../../../docs/rewards.md)和[购包加赠](../../../docs/pack-promotions.md)。[日志中心](../../../docs/system-logs.md)的管理审计仅供有权浏览器会话读取。Agent 不得替代站长授权 Google 同步。

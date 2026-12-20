@@ -1,12 +1,13 @@
 import { useState } from 'react';
 
+import { tDynamic } from '@/core/i18n/dynamic';
 import {
   campaignSchema,
+  defaults,
   policySchema,
   type Campaign,
   type Policy,
 } from '@/lib/guest-policy';
-import { formatDateTime } from '@/lib/time';
 import { m } from '@/paraglide/messages.js';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,16 +16,16 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 
 import {
-  activityStatus,
-  money,
-  type Activity,
-  type GuestPolicy,
-} from './-guest-shared';
+  submittedType,
+  TypeContext,
+  type ActivityType,
+} from './-activity-types';
+import { ActivityDateInput } from './-activity-ui';
+import { type Activity, type GuestPolicy } from './-guest-shared';
 
 function labels() {
   return {
     name: m['guest.admin.name'](),
-    status: m['guest.admin.status'](),
     start: m['guest.admin.start'](),
     end: m['guest.admin.end'](),
     daily: m['guest.admin.daily'](),
@@ -35,6 +36,7 @@ function labels() {
     specs: m['guest.admin.specs'](),
     quantity: m['guest.admin.quantity'](),
     dayCount: m['guest.admin.dayCount'](),
+    totalCount: tDynamic('ops.v5.totalUses'),
     dayBudget: m['guest.admin.dayBudget'](),
     budget: m['guest.admin.budget'](),
     maxCost: m['guest.admin.maxCost'](),
@@ -51,11 +53,14 @@ function labels() {
   };
 }
 
-type FieldKey = keyof (Campaign & Policy);
-const campaignGroups: { title: () => string; keys: (keyof Campaign)[] }[] = [
+type FieldKey = Exclude<keyof (Campaign & Policy), 'status'>;
+const campaignGroups: {
+  title: () => string;
+  keys: Exclude<keyof Campaign, 'status'>[];
+}[] = [
   {
     title: m['guest.admin.basic_group'],
-    keys: ['name', 'status', 'start', 'end'],
+    keys: ['name', 'start', 'end'],
   },
   {
     title: m['guest.admin.scope_group'],
@@ -68,6 +73,7 @@ const campaignGroups: { title: () => string; keys: (keyof Campaign)[] }[] = [
       'models',
       'specs',
       'dayCount',
+      'totalCount',
     ],
   },
   {
@@ -121,25 +127,19 @@ function Field({
   const time = name === 'start' || name === 'end';
   const currency =
     name === 'budget' || name === 'dayBudget' || name === 'maxCost';
-  const statuses = locked
-    ? (['active', 'paused', 'ended'] as const)
-    : (['draft', 'active', 'paused', 'ended'] as const);
   return (
     <label className="grid min-w-0 content-start gap-1.5 text-sm">
       <span className="font-medium">{label}</span>
-      {name === 'status' ? (
-        <select
-          disabled
-          className={selectClass}
+      {time ? (
+        <ActivityDateInput
+          aria-label={label}
+          disabled={locked && name === 'start'}
           value={String(value)}
-          onChange={(e) => change(e.target.value)}
-        >
-          {statuses.map((status) => (
-            <option key={status} value={status}>
-              {activityStatus(status)}
-            </option>
-          ))}
-        </select>
+          change={change}
+          required
+        />
+      ) : currency ? (
+        <DollarField label={label} cents={Number(value)} change={change} />
       ) : name === 'challenge' ? (
         <select
           className={selectClass}
@@ -164,53 +164,83 @@ function Field({
         />
       ) : (
         <Input
-          type={
-            time
-              ? 'datetime-local'
-              : typeof value === 'number'
-                ? 'number'
-                : 'text'
+          type={typeof value === 'number' ? 'number' : 'text'}
+          placeholder={
+            name === 'name' ? m['ops.bilingual_name_hint']() : undefined
           }
-          value={time ? String(value).slice(0, 16) : value}
-          onChange={(e) => {
-            const input = e.target.value;
+          value={Number.isNaN(value) ? '' : (value ?? '')}
+          onChange={(e) =>
             change(
-              time && input
-                ? input + ':00.000Z'
-                : typeof value === 'number'
-                  ? Number(input)
-                  : input
-            );
-          }}
+              typeof value === 'number'
+                ? e.target.valueAsNumber
+                : e.target.value
+            )
+          }
         />
-      )}
-      {time && (
-        <span className="text-muted-foreground text-xs">
-          {m['guest.admin.local_time']({ time: formatDateTime(String(value)) })}
-        </span>
-      )}
-      {currency && (
-        <span className="text-muted-foreground text-xs tabular-nums">
-          {money(Number(value))}
-        </span>
       )}
     </label>
   );
 }
 
+function DollarField({
+  label,
+  cents,
+  change,
+}: {
+  label: string;
+  cents: number;
+  change: (cents: number) => void;
+}) {
+  const [value, setValue] = useState((cents / 100).toFixed(2));
+  const valid = Number.isSafeInteger(cents);
+  return (
+    <>
+      <Input
+        type="text"
+        aria-label={label}
+        inputMode="decimal"
+        value={value}
+        required
+        aria-invalid={!valid}
+        onChange={(event) => {
+          const raw = event.target.value;
+          setValue(raw);
+          const normalized = raw.trim().replace(',', '.');
+          if (!/^\d+(?:\.\d{0,2})?$/.test(normalized)) {
+            change(NaN);
+            return;
+          }
+          const [dollars, fractional = ''] = normalized.split('.');
+          const amount =
+            Number(dollars) * 100 + Number(fractional.padEnd(2, '0'));
+          change(Number.isSafeInteger(amount) ? amount : NaN);
+        }}
+      />
+      <span className="text-muted-foreground text-xs tabular-nums">
+        {valid
+          ? m['ops.v5.centsValue']({ cents })
+          : m['ops.v5.invalidDollar']()}
+      </span>
+    </>
+  );
+}
+
 export function CampaignForm({
   activity,
+  activityType,
   save,
   close,
   busy,
 }: {
-  activity: Activity;
-  save: (activity: Activity) => void;
+  activity: Activity & { typeId?: string };
+  activityType?: ActivityType;
+  save: (activity: Activity & { typeId?: string }) => void;
   close: () => void;
   busy: boolean;
 }) {
-  const { id, revision, ...initial } = activity;
+  const { id, revision, typeId, ...initial } = activity;
   const [draft, setDraft] = useState(initial);
+  const [lasting, setLasting] = useState(!initial.end);
   const valid = campaignSchema.safeParse(draft);
   const locked = revision > 0 && initial.status !== 'draft';
   return (
@@ -218,39 +248,74 @@ export function CampaignForm({
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!busy && valid.success)
+        if (!busy && valid.success && (lasting || draft.end))
           save({
             id,
             revision,
             ...valid.data,
+            ...submittedType(typeId),
             status: revision === 0 ? 'draft' : activity.status,
           });
       }}
     >
+      <TypeContext type={activityType} id={typeId} />
       {campaignGroups.map(({ title, keys }) => (
         <fieldset
           key={keys[0]}
           className="grid min-w-0 gap-3 rounded-lg border p-3 sm:grid-cols-2"
         >
           <legend className="px-1 text-sm font-semibold">{title()}</legend>
-          {keys.map((name) => (
-            <Field
-              key={name}
-              name={name}
-              value={draft[name]}
-              change={(value) =>
-                setDraft((current) => ({ ...current, [name]: value }))
-              }
-              locked={locked}
-            />
-          ))}
+          {keys[0] === 'name' && (
+            <label className="flex flex-wrap gap-3 text-sm sm:col-span-2">
+              <span>{tDynamic('ops.v5.period')}</span>
+              <select
+                value={lasting ? 'ongoing' : 'limited'}
+                onChange={(e) => {
+                  const next = e.target.value === 'ongoing';
+                  setLasting(next);
+                  setDraft((c) => ({
+                    ...c,
+                    end: next
+                      ? ''
+                      : new Date(
+                          Math.max(Date.now(), Date.parse(c.start) || 0) +
+                            604_800_000
+                        ).toISOString(),
+                  }));
+                }}
+              >
+                <option value="ongoing">{m['ops.ongoing']()}</option>
+                <option value="limited">{tDynamic('ops.v5.limited')}</option>
+              </select>
+            </label>
+          )}
+          {keys
+            .filter(
+              (name) =>
+                (name !== 'end' || !lasting) &&
+                (name !== 'totalCount' || draft.totalCount !== undefined)
+            )
+            .map((name) => (
+              <Field
+                key={name}
+                name={name}
+                value={draft[name]}
+                change={(value) =>
+                  setDraft((current) => ({ ...current, [name]: value }))
+                }
+                locked={locked}
+              />
+            ))}
         </fieldset>
       ))}
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={close}>
           {m['guest.admin.cancel']()}
         </Button>
-        <Button type="submit" disabled={busy || !valid.success}>
+        <Button
+          type="submit"
+          disabled={busy || !valid.success || (!lasting && !draft.end)}
+        >
           {m['guest.admin.save']()}
         </Button>
       </DialogFooter>
@@ -272,22 +337,27 @@ export function PolicyForm({
   policy,
   save,
   busy,
+  canWrite = true,
 }: {
   policy: GuestPolicy;
   save: (policy: GuestPolicy) => void;
   busy: boolean;
+  canWrite?: boolean;
 }) {
   const { revision, ...initial } = policy;
-  const [draft, setDraft] = useState<Policy>(
-    revision ? initial : { ...initial, challenge: 'first' }
-  );
+  const [draft, setDraft] = useState<Policy>({
+    ...defaults,
+    ...initial,
+    challenge: revision ? (initial.challenge ?? defaults.challenge) : 'first',
+  });
   const valid = policySchema.safeParse(draft);
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!busy && valid.success) save({ revision, ...valid.data });
+        if (canWrite && !busy && valid.success)
+          save({ revision, ...valid.data });
       }}
     >
       {policyGroups.map(({ title, keys }) => (
@@ -310,9 +380,11 @@ export function PolicyForm({
           </CardContent>
         </Card>
       ))}
-      <Button type="submit" disabled={busy || !valid.success}>
-        {m['guest.admin.save']()}
-      </Button>
+      {canWrite && (
+        <Button type="submit" disabled={busy || !valid.success}>
+          {m['guest.admin.save']()}
+        </Button>
+      )}
       {!valid.success && <FieldError path={valid.error.issues[0]?.path[0]} />}
     </form>
   );

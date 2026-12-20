@@ -3,11 +3,12 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { atomic } from '@/core/db/atomic';
-import { account, session, user, userRole } from '@/config/db/schema';
+import { account, session, user } from '@/config/db/schema';
+import { getUserPermissionCodes } from '@/modules/rbac/service';
 import { getUuid } from '@/lib/hash';
 import { respErr, respOk } from '@/lib/resp';
 
-import { beyondCeiling, roleCodes } from '../ceiling';
+import { beyondCeiling } from '../ceiling';
 import type { AdminHandlerContext } from '../types';
 
 /**
@@ -43,17 +44,6 @@ export async function POST({ request, actor }: AdminHandlerContext) {
     if (target.type !== 'user')
       return respErr('Agent accounts sign in with API keys, not passwords');
 
-    // Taking over an account is as good as holding its roles.
-    const roles: { roleId: string }[] = await db()
-      .select({ roleId: userRole.roleId })
-      .from(userRole)
-      .where(eq(userRole.userId, userId));
-    const denied = beyondCeiling(
-      actor,
-      await roleCodes(roles.map((r) => r.roleId))
-    );
-    if (denied) return denied;
-
     const [credential] = await db()
       .select({ id: account.id })
       .from(account)
@@ -62,6 +52,12 @@ export async function POST({ request, actor }: AdminHandlerContext) {
       )
       .limit(1);
     const hash = await hashPassword(password);
+    // Any assigned role may become effective after the credential changes.
+    const denied = beyondCeiling(
+      actor,
+      await getUserPermissionCodes(userId, { includeInactive: true })
+    );
+    if (denied) return denied;
     const now = new Date();
 
     await atomic((q) => [
@@ -83,7 +79,7 @@ export async function POST({ request, actor }: AdminHandlerContext) {
     ]);
 
     return respOk();
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+  } catch {
+    return respErr('Internal error', { status: 500 });
   }
 }

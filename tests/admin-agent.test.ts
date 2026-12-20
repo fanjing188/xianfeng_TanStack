@@ -41,6 +41,7 @@ const schema = await import('../src/config/db/schema');
 const access = await import('../src/modules/admin-access/service');
 const { getBalance } = await import('../src/modules/credits/service');
 const { getUserPermissionCodes } = await import('../src/modules/rbac/service');
+const { matchPermission } = await import('../src/core/auth/rbac');
 const { authenticateAdmin } = await import('../src/server/admin/auth');
 const { getAuth } = await import('../src/core/auth');
 const { getAdminPageAccess } = await import('../src/server/admin/page-access');
@@ -1042,6 +1043,118 @@ test('credential CLI creates agents, writes a private key file and never prints 
     assert.equal((await stat(file)).mode & 0o777, 0o600);
   }
   assert.equal((await request('users_list', {}, token)).status, 200);
+});
+
+test('namespace wildcards do not grant sensitive operations', async () => {
+  for (const code of [
+    'admin.passwords.reset',
+    'admin.payments.refund',
+    'admin.guest-posts.reject',
+    'admin.tasks.content',
+    'admin.rewards.publish',
+  ]) {
+    const domain = code.split('.').slice(0, -1).join('.');
+    assert.equal(
+      matchPermission(code, ['admin.*', domain + '.*']),
+      false,
+      code
+    );
+    assert.equal(matchPermission(code, [code]), true, code);
+    assert.equal(matchPermission(code, ['*']), true, code);
+  }
+  assert.equal(
+    matchPermission('admin.guest-posts.review', ['admin.guest-posts.*']),
+    true
+  );
+  await assert.rejects(
+    () =>
+      executeAdmin(
+        findOperation('orders_refund'),
+        { orderNo: 'missing' },
+        {
+          userId: 'owner',
+          permissions: ['admin.*'],
+        }
+      ),
+    { status: 403 }
+  );
+});
+
+test('scoped browser roles get only authorized pages under the configured admin path', async () => {
+  await db()
+    .insert(schema.permission)
+    .values([
+      {
+        id: 'panel-access',
+        code: 'admin.access',
+        resource: 'admin',
+        action: 'access',
+        title: 'Access',
+      },
+      {
+        id: 'guest-post-read',
+        code: 'admin.guest-posts.read',
+        resource: 'guest-posts',
+        action: 'read',
+        title: 'Read guest posts',
+      },
+    ]);
+  await db()
+    .insert(schema.rolePermission)
+    .values([
+      {
+        id: 'viewer-panel',
+        roleId: 'viewer-role',
+        permissionId: 'panel-access',
+      },
+      {
+        id: 'viewer-posts',
+        roleId: 'viewer-role',
+        permissionId: 'guest-post-read',
+      },
+    ]);
+  await db()
+    .insert(schema.account)
+    .values({
+      id: 'viewer-password',
+      accountId: 'viewer',
+      userId: 'viewer',
+      providerId: 'credential',
+      password: await hashPassword('test-viewer-password-123'),
+    });
+  const signedIn = await getAuth().api.signInEmail({
+    body: {
+      email: 'viewer@example.test',
+      password: 'test-viewer-password-123',
+    },
+    asResponse: true,
+    headers: new Headers({ Origin: 'http://localhost:3000' }),
+  });
+  assert.equal(signedIn.status, 200);
+  const headers = new Headers({
+    Cookie: signedIn.headers
+      .getSetCookie()
+      .map((value: string) => value.split(';')[0])
+      .join('; '),
+  });
+  const assertPage = async (path: string, expected: string) => {
+    assert.equal(
+      await getAdminPageAccess(
+        new Request(`http://localhost:3000${path}`, { headers }),
+        path
+      ),
+      expected,
+      path
+    );
+  };
+  await assertPage('/private-test-panel', 'allowed');
+  await assertPage('/private-test-panel/users/target', 'allowed');
+  await assertPage('/private-test-panel/guest-posts', 'allowed');
+  await assertPage('/private-test-panel/payments', 'denied');
+  await assertPage('/private-test-panel/PAYMENTS/', 'denied');
+  await assertPage('/private-test-panel/%70ayments', 'denied');
+  await assertPage('/private-test-panel/agent', 'denied');
+  await assertPage('/admin/guest-posts', 'denied');
 });
 
 test('browser sessions still read and write, while foreign origins and bad bearer headers are rejected', async () => {

@@ -525,6 +525,20 @@ export function getSettings(): Setting[] {
       tab: 'user',
     },
     {
+      name: 'initial_credits_start',
+      title: 'Signup bonus start',
+      type: 'text',
+      tab: 'user',
+      group: 'credit',
+    },
+    {
+      name: 'initial_credits_end',
+      title: 'Signup bonus end',
+      type: 'text',
+      tab: 'user',
+      group: 'credit',
+    },
+    {
       name: 'initial_credits_description',
       title: 'Description',
       type: 'text',

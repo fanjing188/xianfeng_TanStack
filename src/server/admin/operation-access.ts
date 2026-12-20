@@ -3,7 +3,9 @@ import { capabilities } from '@/product/capabilities';
 
 import type { AdminOperation } from '@/lib/admin-operations';
 
-import { AdminError } from './types';
+import { activityEngineAccess } from './activity-type-access';
+import { canOperate } from './auth';
+import { AdminError, type AdminActor } from './types';
 
 export function operationEnabled(
   operation: AdminOperation,
@@ -40,5 +42,14 @@ export function providerTestEnabled(group: string, flags = capabilities) {
     ].includes(group)
   )
     return flags.ai;
+  return true;
+}
+
+export function canUseOperation(operation: AdminOperation, actor: AdminActor) {
+  if (!canOperate(actor, operation.permission)) return false;
+  if (operation.name === 'activity_types_read')
+    return activityEngineAccess(actor).some(({ canRead }) => canRead);
+  if (operation.name === 'activity_types_write')
+    return activityEngineAccess(actor).some(({ canWrite }) => canWrite);
   return true;
 }

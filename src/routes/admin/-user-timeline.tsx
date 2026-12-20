@@ -11,6 +11,7 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { getEventDefinition, type EventTone } from '@/config/events';
 import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiGet } from '@/lib/api-client';
+import { creditDescriptionLabel } from '@/lib/credit-labels';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
@@ -94,7 +95,13 @@ function describe(kind: string, d: Detail): string {
       case 'subscription_canceled':
         return [d.product, d.reason];
       case 'credits_granted':
-        return [`+${d.credits}`, d.description || d.scene];
+        return [
+          `+${d.credits}`,
+          creditDescriptionLabel(
+            typeof d.scene === 'string' ? d.scene : undefined,
+            typeof d.description === 'string' ? d.description : undefined
+          ) || d.scene,
+        ];
       case 'credits_consumed':
         return [`-${d.credits}`, d.description || d.scene];
       case 'task_created':

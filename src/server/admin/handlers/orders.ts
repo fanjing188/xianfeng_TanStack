@@ -1,10 +1,22 @@
-import { and, count, desc, eq, inArray, type SQL } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  notLike,
+  or,
+  type SQL,
+} from 'drizzle-orm';
 
 import { affectedRows, db } from '@/core/db';
 import { guestIdentity, order, user } from '@/config/db/schema';
-import { respErr, respOk, respPage } from '@/lib/resp';
+import { packReferencePrefix } from '@/lib/pack-promo';
+import { respData, respErr, respOk } from '@/lib/resp';
 import { keywordMatch } from '@/lib/sql-search';
 
+import { canOperate } from '../auth';
 import type { AdminHandlerContext } from '../types';
 
 /**
@@ -36,19 +48,24 @@ export async function GET({ request, actor }: AdminHandlerContext) {
       eq(user.id, guestIdentity.id),
       eq(user.type, 'guest')
     );
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = [isNull(order.deletedAt)];
     if (userType) conditions.push(eq(user.type, userType));
     if (userId) conditions.push(eq(order.userId, userId));
     if (status) conditions.push(eq(order.status, status));
     if (paymentType) conditions.push(eq(order.paymentType, paymentType));
+    const identity = canOperate(actor, 'admin.users.read');
     const keyword = keywordMatch(search, {
       contains: [
         order.orderNo,
-        order.userEmail,
-        order.paymentEmail,
-        user.email,
-        guestIdentity.email,
-        user.name,
+        ...(identity
+          ? [
+              order.userEmail,
+              order.paymentEmail,
+              user.email,
+              guestIdentity.email,
+              user.name,
+            ]
+          : []),
       ],
       exact: [
         order.userId,
@@ -59,7 +76,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
     });
     if (keyword) conditions.push(keyword);
 
-    const where = conditions.length > 0 ? and(...conditions) : undefined;
+    const where = and(...conditions);
 
     const [totalResult] = await db()
       .select({ count: count() })
@@ -74,7 +91,6 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         id: order.id,
         orderNo: order.orderNo,
         userId: order.userId,
-        userEmail: order.userEmail,
         status: order.status,
         amount: order.amount,
         currency: order.currency,
@@ -90,23 +106,33 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         subscriptionNo: order.subscriptionNo,
         refundAmount: order.refundAmount,
         refundedAt: order.refundedAt,
-        userName: user.name,
         userType: user.type,
-        guestEmail: guestIdentity.email,
-        userImage: user.image,
-        userAccountEmail: user.email,
+        ...(identity
+          ? {
+              userName: user.name,
+              userEmail: order.userEmail,
+              guestEmail: guestIdentity.email,
+              userImage: user.image,
+              userAccountEmail: user.email,
+            }
+          : {}),
       })
       .from(order)
       .leftJoin(user, eq(order.userId, user.id))
       .leftJoin(guestIdentity, guestLink)
       .where(where)
-      .orderBy(desc(order.createdAt))
+      .orderBy(desc(order.createdAt), desc(order.id))
       .limit(pageSize)
       .offset(offset);
 
-    return respPage(orders, total);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    return respData({
+      items: orders,
+      total,
+      canEdit: canOperate(actor, 'admin.payments.write'),
+      canRefund: canOperate(actor, 'admin.payments.refund'),
+    });
+  } catch {
+    return respErr('Internal error', { status: 500 });
   }
 }
 
@@ -116,9 +142,9 @@ export async function PATCH({ request, actor }: AdminHandlerContext) {
       await request.json();
     if (!orderNo) return respErr('orderNo is required');
     const [current] = await db()
-      .select({ status: order.status })
+      .select({ status: order.status, reference: order.reference })
       .from(order)
-      .where(eq(order.orderNo, orderNo))
+      .where(and(eq(order.orderNo, orderNo), isNull(order.deletedAt)))
       .limit(1);
     if (!current) return respErr('Order not found');
     // The edit form always sends the current status; only a real change is checked.
@@ -130,6 +156,11 @@ export async function PATCH({ request, actor }: AdminHandlerContext) {
     )
       return respErr(
         'Only an unpaid (created/pending) order can be closed as failed; payment states change through checkout and refunds'
+      );
+
+    if (statusChange && current.reference?.startsWith(packReferencePrefix))
+      return respErr(
+        'A promotional checkout must be closed through payment reconciliation'
       );
 
     const patch: Record<string, unknown> = {};
@@ -147,16 +178,25 @@ export async function PATCH({ request, actor }: AdminHandlerContext) {
         .where(
           and(
             eq(order.orderNo, orderNo),
-            inArray(order.status, CLOSABLE_STATUSES)
+            isNull(order.deletedAt),
+            inArray(order.status, CLOSABLE_STATUSES),
+            or(
+              isNull(order.reference),
+              notLike(order.reference, `${packReferencePrefix}%`)
+            )
           )
         );
       if (affectedRows(result) === 0)
         return respErr('Order status changed; reload and retry');
       return respOk();
     }
-    await db().update(order).set(patch).where(eq(order.orderNo, orderNo));
+    const result = await db()
+      .update(order)
+      .set(patch)
+      .where(and(eq(order.orderNo, orderNo), isNull(order.deletedAt)));
+    if (affectedRows(result) === 0) return respErr('Order not found');
     return respOk();
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+  } catch {
+    return respErr('Internal error', { status: 500 });
   }
 }

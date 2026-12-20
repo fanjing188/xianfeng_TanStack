@@ -3,7 +3,6 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   copyFileSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -18,7 +17,6 @@ import { chromium, expect } from '@playwright/test';
 import { appEnv, choosePort } from './site-local-dev.mjs';
 import { copyWorkingTree } from './working-copy.mjs';
 
-const studio = existsSync('src/components/studio-rewards.tsx');
 const cwd = mkdtempSync(join(tmpdir(), 'verify-rewards-'));
 const port = await choosePort(0),
   origin = 'http://127.0.0.1:' + port;
@@ -33,6 +31,7 @@ const env = {
   HOST: '127.0.0.1',
   PORT: String(port),
   NODE_ENV: 'production',
+  GUEST_IP_HEADER: 'x-real-ip',
 };
 let server;
 try {
@@ -76,6 +75,7 @@ try {
     for (const width of [1440, 390]) {
       const ctx = await browser.newContext({
         viewport: { width, height: 900 },
+        timezoneId: 'America/New_York',
         baseURL: origin,
       });
       const req = ctx.request;
@@ -143,7 +143,6 @@ try {
       );
       const base = '/api/admin/rewards';
       const title = 'Daily ' + id.slice(0, 6);
-      p.on('dialog', (d) => d.accept());
       for (const old of ['guest', 'rewards'])
         assert.equal(
           (await req.get('/admin/' + old, { maxRedirects: 0 })).status(),
@@ -151,22 +150,33 @@ try {
         );
       await p.goto('/admin/activities?kind=guest');
       await expect(p).toHaveURL(/activities.*guest/);
-      await p.getByRole('button', { name: /Risk & budget|风控与预算/ }).click();
+      await p.getByRole('button', { name: /Risk settings|风控设置/ }).click();
       await expect(p.locator('form').first()).toBeVisible();
       await p.goto('/admin/activities?kind=signup');
       await p
         .locator('[data-campaign=signup]')
-        .getByRole('button', { name: /Edit|编辑/ })
+        .getByRole('button', { name: /Edit settings and schedule|编辑/ })
         .click();
       const form = p.getByRole('dialog');
       await form.locator('[type=checkbox]').check();
-      await form.locator('[name=initial_credits_amount]').fill('1');
+      await form.locator('[name=initial_credits_amount]').fill('7');
       await form.locator('[name=initial_credits_valid_days]').fill('30');
+      await form
+        .locator('[name=initial_credits_start]')
+        .fill('2020-01-01T00:00');
+      await form.locator('[name=initial_credits_end]').fill('2099-01-01T00:00');
+      await expect(form.getByText(/2020-01-01 05:00:00/)).toBeVisible();
       await form.getByRole('button', { name: /Save|保存/ }).click();
       await expect(form).toHaveCount(0);
+      const signupConfig = await get('/api/admin/config');
+      assert.equal(signupConfig.initial_credits_amount, '7');
       assert.equal(
-        (await get('/api/admin/config')).initial_credits_amount,
-        '1'
+        signupConfig.initial_credits_start,
+        '2020-01-01T05:00:00.000Z'
+      );
+      assert.equal(
+        signupConfig.initial_credits_end,
+        '2099-01-01T05:00:00.000Z'
       );
       await p.goto('/admin/settings');
       await p
@@ -187,19 +197,29 @@ try {
           k.startsWith('initial_credits_')
         )
       );
-      await p.goto('/admin/activities');
+      await p.goto('/admin/activities?tab=list');
       await expect(p.locator('[data-campaign=signup]')).toBeVisible();
-      if (width === 390) assert.equal((await get('/api/credits')).balance, 1);
+      if (width === 390) assert.equal((await get('/api/credits')).balance, 7);
 
       await p.getByRole('button', { name: /New campaign|新建活动/ }).click();
       await p.locator('[data-create=daily]').click();
       await p.locator('[name=en]').fill(title);
       await p.locator('[name=zh]').fill(title);
       await p.getByRole('button', { name: /^Save$|^保存$/ }).click();
-      const row = p.locator('article').filter({ hasText: title });
-      await row.getByRole('button', { name: /Activate|启用/ }).click();
+      const row = p
+        .locator('button[data-campaign^="reward:"]')
+        .filter({ hasText: title });
+      await row.click();
+      const detail = p
+        .getByRole('dialog')
+        .filter({ has: p.getByRole('heading', { name: title, exact: true }) });
+      await detail.getByRole('button', { name: /Activate|启用/ }).click();
+      const confirm = p
+        .getByRole('dialog')
+        .filter({ has: p.getByRole('heading', { name: /Activate|启用/ }) });
+      await confirm.getByRole('button', { name: /Activate|启用/ }).click();
       await expect(
-        row.getByRole('button', { name: /Pause|暂停/ })
+        detail.getByRole('button', { name: /Pause|暂停/ })
       ).toBeVisible();
       const testLayout = async (name) => {
         await p.screenshot({
@@ -214,8 +234,10 @@ try {
         );
       };
       await p.goto('/admin/activities?tab=overview');
-      await expect(p.getByText(/Guest cost today|今日访客成本/)).toBeVisible();
-      await p.goto('/admin/activities');
+      await expect(
+        p.getByText(/Guest cost · today's submissions|今日提交的访客成本/)
+      ).toBeVisible();
+      await p.goto('/admin/activities?tab=list');
       await expect(p.getByText(title, { exact: true })).toBeVisible();
       await testLayout('admin');
       const report = await get(base),
@@ -242,13 +264,24 @@ try {
       const once = await post(base, { config });
       await post(base + '/publish', { id: once.id, revision: 1 });
       const before = (await get('/api/credits')).balance;
-      await p.goto(studio ? '/' : '/settings/rewards');
-
-      if (studio) {
-        await p.locator('#studio-prompt').fill('Keep this test draft');
-        await p.getByTestId('rewards-open').click();
-        await expect(p.getByRole('dialog')).toBeVisible();
+      const publicGuest = await browser.newContext({ baseURL: origin });
+      try {
+        const anonymous = await publicGuest.request.get('/api/rewards');
+        const data = (await anonymous.json()).data;
+        assert.equal(data.identity, 'login');
+        const offer = data.offers.find(({ id }) => id === r.id);
+        assert.ok(offer);
+        assert.equal(Object.hasOwn(offer, 'totalCap'), false);
+        const denied = await publicGuest.request.post('/api/rewards/claim', {
+          headers: { origin },
+          data: { id: r.id },
+        });
+        assert.equal(denied.status(), 403);
+      } finally {
+        await publicGuest.close();
       }
+      await p.goto('/settings/rewards');
+
       await expect(
         p.locator('article').filter({ hasText: title })
       ).toBeVisible();
@@ -259,15 +292,6 @@ try {
         await expect(card.getByRole('status')).toHaveText(/Claimed|已领取/, {
           timeout: 7000,
         });
-      }
-      if (studio) {
-        await p.keyboard.press('Escape');
-        await expect(p.locator('#studio-prompt')).toHaveValue(
-          'Keep this test draft'
-        );
-        await expect(p.getByTestId('rewards-open').locator('span')).toHaveCount(
-          0
-        );
       }
       await p.goto('/settings/rewards');
       await expect(

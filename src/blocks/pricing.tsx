@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMemo, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Check,
   Folder,
@@ -23,9 +23,11 @@ import {
   type PaymentProvider,
 } from '@/config/payment-providers';
 import { apiPost } from '@/lib/api-client';
+import { packCheckoutQuote, type PackOffer } from '@/lib/pack-promo';
 import { currentPathWithQuery } from '@/lib/redirect';
 import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
+import { useCheckoutRestoration } from '@/hooks/use-pack-offers';
 import { usePublicConfig } from '@/hooks/use-public-config';
 import { useVisitor } from '@/hooks/use-visitor';
 import { PaymentProviderModal } from '@/components/payment-provider-modal';
@@ -37,13 +39,19 @@ import {
 
 export function Pricing({ title }: { title?: string } = {}) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { data: session } = useSession();
   const visitor = useVisitor().data;
 
   const { data: configsData } = usePublicConfig();
   const configs = configsData ?? {};
+  const navigating = useRef(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [pendingPlan, setPendingPlan] = useState<PricingPlan | null>(null);
+  const [pending, setPending] = useState<{
+    plan: PricingPlan;
+    offer?: PackOffer;
+  } | null>(null);
+  const pendingPlan = pending?.plan;
   const [loadingProvider, setLoadingProvider] =
     useState<PaymentProvider | null>(null);
 
@@ -235,9 +243,11 @@ export function Pricing({ title }: { title?: string } = {}) {
     mutationFn: ({
       plan,
       provider,
+      offer,
     }: {
       plan: PricingPlan;
       provider: PaymentProvider;
+      offer?: PackOffer;
     }) =>
       apiPost<{ checkout_url?: string }>('/api/payment/checkout', {
         product_id: plan.productId,
@@ -251,6 +261,7 @@ export function Pricing({ title }: { title?: string } = {}) {
         credits: plan.credits,
         credits_valid_days: plan.creditsValidDays,
         payment_provider: provider,
+        purchase_bonus: packCheckoutQuote(offer, provider),
         // Land on the order list so the user sees the payment they just made.
         redirect: '/settings/payments',
         locale: getLocale(),
@@ -261,20 +272,65 @@ export function Pricing({ title }: { title?: string } = {}) {
         setLoadingProvider(null);
         return;
       }
+      navigating.current = true;
       window.location.href = data.checkout_url;
     },
-    onError: (err: any) => {
-      toast.error(err?.message || 'Checkout failed');
+    onError: (error) => {
+      if (error.message === 'offer_changed') {
+        toast.error(m['common.pricing.offer_changed']());
+        setModalOpen(false);
+        setPending(null);
+        void queryClient.invalidateQueries({
+          queryKey: ['payment', 'pack-offers'],
+        });
+      } else {
+        toast.error(error.message || 'Checkout failed');
+      }
       setLoadingProvider(null);
     },
   });
 
-  function startCheckout(plan: PricingPlan, provider: PaymentProvider) {
+  useCheckoutRestoration(checkoutMutation.isPending, navigating, () => {
+    setModalOpen(false);
+    setPending(null);
+    setLoadingProvider(null);
+    checkoutMutation.reset();
+  });
+
+  function startCheckout(
+    plan: PricingPlan,
+    provider: PaymentProvider,
+    offer?: PackOffer
+  ) {
+    if (loadingProvider || checkoutMutation.isPending) return;
     setLoadingProvider(provider);
-    checkoutMutation.mutate({ plan, provider });
+    checkoutMutation.mutate({ plan, provider, offer });
   }
 
-  function handleCheckout(plan: PricingPlan) {
+  function paymentOptions(plan: PricingPlan) {
+    const providers = providersFor(plan);
+    const configuredDefault = configs.default_payment_provider as
+      | PaymentProvider
+      | undefined;
+    const defaultProvider =
+      configuredDefault === 'waffo' && !providers.includes('waffo')
+        ? providers[0]
+        : configuredDefault ||
+          providers[0] ||
+          (enabledProviders.includes('waffo') ? undefined : 'stripe');
+    const showPicker =
+      configs.select_payment_enabled === 'true' && providers.length > 1;
+    return { providers, defaultProvider, showPicker };
+  }
+
+  function canUseWaffo(plan: PricingPlan) {
+    const { providers, defaultProvider, showPicker } = paymentOptions(plan);
+    return showPicker
+      ? providers.includes('waffo')
+      : defaultProvider === 'waffo';
+  }
+
+  function handleCheckout(plan: PricingPlan, offer?: PackOffer) {
     if (
       (visitor?.linked && !visitor.purchase) ||
       (!session?.user && visitor?.purchase && !visitor.verified)
@@ -288,35 +344,25 @@ export function Pricing({ title }: { title?: string } = {}) {
       return;
     }
 
-    const selectEnabled = configs.select_payment_enabled === 'true';
-    const providers = providersFor(plan);
-    const configuredDefault = configs.default_payment_provider as
-      | PaymentProvider
-      | undefined;
-    const defaultProvider =
-      configuredDefault === 'waffo' && !providers.includes('waffo')
-        ? providers[0]
-        : configuredDefault ||
-          providers[0] ||
-          (enabledProviders.includes('waffo') ? undefined : 'stripe');
+    const { defaultProvider, showPicker } = paymentOptions(plan);
 
     if (!defaultProvider) {
       toast.error(m['common.pricing.no_payment_method']());
       return;
     }
 
-    if (selectEnabled && providers.length > 1) {
-      setPendingPlan(plan);
+    if (showPicker) {
+      setPending({ plan, offer });
       setModalOpen(true);
       return;
     }
 
-    startCheckout(plan, defaultProvider);
+    startCheckout(plan, defaultProvider, offer);
   }
 
   function handleProviderSelect(provider: PaymentProvider) {
-    if (!pendingPlan || !providersFor(pendingPlan).includes(provider)) return;
-    startCheckout(pendingPlan, provider);
+    if (!pending || !providersFor(pending.plan).includes(provider)) return;
+    startCheckout(pending.plan, provider, pending.offer);
   }
 
   return (
@@ -333,7 +379,11 @@ export function Pricing({ title }: { title?: string } = {}) {
             {m['landing.pricing.description']()}
           </p>
         </div>
-        <PricingTable groups={groups} onCheckout={handleCheckout} />
+        <PricingTable
+          groups={groups}
+          onCheckout={handleCheckout}
+          canUseWaffo={canUseWaffo}
+        />
       </div>
 
       <PaymentProviderModal
@@ -341,7 +391,7 @@ export function Pricing({ title }: { title?: string } = {}) {
         onOpenChange={(open) => {
           setModalOpen(open);
           if (!open) {
-            setPendingPlan(null);
+            setPending(null);
             setLoadingProvider(null);
           }
         }}

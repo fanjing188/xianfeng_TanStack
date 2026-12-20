@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Gift } from 'lucide-react';
+import { CalendarCheck, Gift } from 'lucide-react';
 
 import { m } from '@/paraglide/messages.js';
 import { useRewards } from '@/hooks/use-rewards';
@@ -18,21 +18,33 @@ export function RewardsTrigger({
   const [open, setOpen] = useState(false);
   if (!open && (!query.data?.offers.length || (inline && !available)))
     return null;
+  const daily =
+    query.data?.offers.length &&
+    query.data.offers.every((offer) => offer.kind === 'daily');
+  const label = daily
+    ? m['rewards.checkIn']()
+    : inline
+      ? m['rewards.offer']()
+      : m['rewards.title']();
   return (
     <>
       <button
         type="button"
         data-testid={inline ? 'reward-offer' : 'rewards-open'}
-        aria-label={inline ? m['rewards.offer']() : m['rewards.title']()}
+        aria-label={label}
         onClick={() => {
           setOpen(true);
           onEvent?.('open');
         }}
         className="hover:bg-muted relative inline-flex min-h-9 min-w-9 items-center justify-center gap-2 rounded-full px-2 text-sm font-medium"
       >
-        <Gift className="size-5" />
+        {daily ? (
+          <CalendarCheck className="size-5" />
+        ) : (
+          <Gift className="size-5" />
+        )}
         {inline
-          ? m['rewards.offer']()
+          ? label
           : available && (
               <span className="ring-background absolute top-1 right-1 size-2 rounded-full bg-red-500 ring-2" />
             )}

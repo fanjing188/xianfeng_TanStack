@@ -17,5 +17,5 @@ export function windowFor(c: RewardConfig, now: number) {
   return { day, period: c.kind === 'daily' ? day : 'once', reset, expiresAt };
 }
 export function open(c: RewardConfig, now: number) {
-  return Date.parse(c.start) <= now && now < Date.parse(c.end);
+  return Date.parse(c.start) <= now && (!c.end || now < Date.parse(c.end));
 }

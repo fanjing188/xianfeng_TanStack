@@ -96,10 +96,19 @@ const { atomic, AtomicGuardError, guard, setAtomicModeForTests } =
 const schema = await import('@/config/db/schema');
 const { settleCheckoutOrder, handleSubscriptionRenewal } =
   await import('../src/modules/payment/service');
-const { consume, revoke, getBalance } =
+const { consume, revoke, getBalance, planDeductForRefund } =
   await import('../src/modules/credits/service');
-const { getAdminConfigs, saveConfigs } =
-  await import('../src/modules/config/service');
+const {
+  getAdminConfigs,
+  getAllConfigs,
+  getCustomConfigs,
+  replaceCustomConfigs,
+  saveConfigs,
+  filterPublicConfigs,
+} = await import('../src/modules/config/service');
+const { assignPermissionsToRole, getRolePermissions } =
+  await import('../src/modules/rbac/service');
+const { permissionCodes } = await import('../src/server/admin/ceiling');
 const { AITaskStatus, createTask, getTasks, updateTask } =
   await import('../src/modules/ai-tasks/service');
 const {
@@ -193,6 +202,184 @@ const grantsFor = (orderNo: string) =>
 
 let user = 0;
 for (const mode of MODES) {
+  test(`[${mode}] role replacement batches permissions and rolls back if a later insert fails`, async () => {
+    const roleId = id('role');
+    await db().insert(schema.role).values({
+      id: roleId,
+      name: roleId,
+      title: roleId,
+      status: 'active',
+    });
+    const permissions = Array.from({ length: 105 }, () => id('p'));
+    for (const pid of permissions) {
+      await db().insert(schema.permission).values({
+        id: pid,
+        code: pid,
+        resource: 'tests',
+        action: 'read',
+        title: pid,
+      });
+    }
+    const current = async () =>
+      (await getRolePermissions(roleId))
+        .map((row: { permissionId: string }) => row.permissionId)
+        .sort();
+    await assignPermissionsToRole(roleId, [...permissions, permissions[0]], []);
+    assert.deepEqual(await current(), [...permissions].sort());
+    await assert.rejects(
+      () => assignPermissionsToRole(roleId, [], permissions.slice(0, 104)),
+      AtomicGuardError
+    );
+    await assert.rejects(
+      () =>
+        assignPermissionsToRole(
+          roleId,
+          [],
+          [...permissions.slice(0, 104), 'missing-permission']
+        ),
+      AtomicGuardError
+    );
+    assert.deepEqual(await current(), [...permissions].sort());
+    assert.deepEqual(
+      (await permissionCodes(permissions)).sort(),
+      [...permissions].sort()
+    );
+    await assert.rejects(() =>
+      assignPermissionsToRole(roleId, [
+        ...permissions.slice(0, 90),
+        'missing-permission',
+      ])
+    );
+    assert.deepEqual(await current(), [...permissions].sort());
+    const left = permissions.slice(0, 51).sort();
+    const right = permissions.slice(51).sort();
+    const results = await Promise.allSettled([
+      assignPermissionsToRole(roleId, left, permissions),
+      assignPermissionsToRole(roleId, right, permissions),
+    ]);
+    assert.equal(
+      results.filter((result) => result.status === 'fulfilled').length,
+      1
+    );
+    assert(
+      results.some(
+        (result) =>
+          result.status === 'rejected' &&
+          result.reason instanceof AtomicGuardError
+      )
+    );
+    const final = await current();
+    assert(
+      final.join(',') === left.join(',') || final.join(',') === right.join(',')
+    );
+  });
+
+  test(`[${mode}] private config aliases are excluded from generic reads and writes`, async () => {
+    const aliases = [
+      'traffic_google_gsc_secret',
+      'TRÁFFIC_GOOGLE_GA4_SECRET',
+      'AUTH_SECRET ',
+    ];
+    for (const name of aliases)
+      await db()
+        .insert(schema.config)
+        .values({ name, value: 'fixture-private' });
+    await saveConfigs(
+      Object.fromEntries(aliases.map((name) => [name, 'changed']))
+    );
+    for (const name of aliases) {
+      assert.equal((await getAdminConfigs())[name], undefined);
+      assert.equal((await getAllConfigs())[name] === 'fixture-private', false);
+      assert.deepEqual(
+        filterPublicConfigs({ [name]: 'fixture-private' }, [name]),
+        {}
+      );
+      await assert.rejects(
+        () => replaceCustomConfigs([{ key: name, value: 'changed' }]),
+        /Reserved key/
+      );
+    }
+    await replaceCustomConfigs([{ key: 'backport-fixture', value: 'value' }]);
+    assert.deepEqual(await getCustomConfigs(), [
+      { key: 'backport-fixture', value: 'value' },
+    ]);
+    for (const name of aliases) {
+      const [row] = await db()
+        .select()
+        .from(schema.config)
+        .where(eq(schema.config.name, name));
+      assert.equal(row.value, 'fixture-private');
+      await db().delete(schema.config).where(eq(schema.config.name, name));
+    }
+    await replaceCustomConfigs([]);
+    assert.deepEqual(await getCustomConfigs(), []);
+  });
+
+  test(`[${mode}] refund spends its grant first, then earliest expiry and stable ties before permanent credits`, async () => {
+    const owner = 'u39';
+    const orderNo = id('refund-order');
+    const now = Date.now();
+    const rows = [
+      {
+        id: 'own-permanent',
+        orderNo,
+        expiresAt: null,
+        createdAt: new Date(now),
+      },
+      {
+        id: 'other-permanent',
+        expiresAt: null,
+        createdAt: new Date(now - 10_000),
+      },
+      {
+        id: 'expiry-z',
+        expiresAt: new Date(now + 86_400_000),
+        createdAt: new Date(now),
+      },
+      {
+        id: 'expiry-a',
+        expiresAt: new Date(now + 86_400_000),
+        createdAt: new Date(now),
+      },
+      {
+        id: 'expiry-later',
+        expiresAt: new Date(now + 172_800_000),
+        createdAt: new Date(now - 10_000),
+      },
+    ];
+    for (const row of rows) {
+      await db()
+        .insert(schema.credit)
+        .values({
+          ...row,
+          userId: owner,
+          transactionNo: id('refund-grant'),
+          credits: 1,
+          remainingCredits: 1,
+          transactionType: 'grant',
+          status: 'active',
+        });
+    }
+    const deduction = await planDeductForRefund({
+      userId: owner,
+      orderNo,
+      credits: 2,
+    });
+    await atomic(deduction.steps);
+    for (const row of rows) {
+      const [grant] = await db()
+        .select()
+        .from(schema.credit)
+        .where(eq(schema.credit.id, row.id));
+      assert.equal(
+        grant.remainingCredits,
+        ['own-permanent', 'expiry-a'].includes(row.id) ? 0 : 1,
+        row.id
+      );
+    }
+    await db().delete(schema.credit).where(eq(schema.credit.userId, owner));
+  });
+
   test(`[${mode}] a failing statement rolls back every earlier one`, async () => {
     setAtomicModeForTests(mode);
     const u = `u${user++}`;

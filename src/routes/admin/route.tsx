@@ -5,8 +5,6 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import { createServerFn } from '@tanstack/react-start';
-import { sitePathAccess } from '@/product/access';
-import { capabilities } from '@/product/capabilities';
 import {
   Activity,
   Bot,
@@ -39,14 +37,14 @@ const checkAdminPage = createServerFn()
     if (url.origin !== new URL(request.url).origin) {
       return { access: 'denied' as const };
     }
-    const { access, activity, logs } = await resolveAdminPage(
+    const { access, activity, sections } = await resolveAdminPage(
       request,
       url.pathname
     );
     return {
       access,
       activity,
-      logs,
+      sections,
       signInHref:
         access === 'sign-in' ? getAdminSignInHref(request, url) : null,
     };
@@ -54,11 +52,11 @@ const checkAdminPage = createServerFn()
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: async ({ location }) => {
-    const { access, signInHref, activity, logs } = await checkAdminPage({
+    const { access, signInHref, activity, sections } = await checkAdminPage({
       data: location.publicHref,
     });
     if (access === 'allowed')
-      return { activity: activity ?? [], logs: logs ?? false };
+      return { activity: activity ?? [], sections: sections ?? [] };
     if (signInHref) throw redirect({ href: signInHref, reloadDocument: true });
     throw notFound();
   },
@@ -66,7 +64,7 @@ export const Route = createFileRoute('/admin')({
 });
 
 function AdminLayout() {
-  const { activity, logs } = Route.useRouteContext();
+  const { sections } = Route.useRouteContext();
   const group = m['common.systems.admin']();
   const navItems = [
     {
@@ -131,8 +129,7 @@ function AdminLayout() {
   ];
 
   const allowed = (href: string) =>
-    sitePathAccess(href, capabilities) === 'allowed' &&
-    (href !== '/admin/logs' || logs);
+    sections.some((section) => href === '/admin' + section);
   const visibleItems = navItems.flatMap<(typeof navItems)[number]>((item) => {
     if (!item.items) return allowed(item.href) ? [item] : [];
     const items = item.items.filter((child) => allowed(child.href));
@@ -156,13 +153,7 @@ function AdminLayout() {
       icon: Settings,
     },
     { href: '/', label: m['common.systems.home'](), icon: Home, newTab: true },
-  ].filter(
-    ({ href }) =>
-      href === '/' ||
-      (allowed(href) &&
-        (href !== '/admin/activities' ||
-          activity.some((code) => code.endsWith('.read'))))
-  );
+  ].filter(({ href }) => href === '/' || allowed(href));
 
   return (
     <AppLayout
@@ -180,7 +171,8 @@ function AdminLayout() {
         description: m['admin.sidebar.description'](),
         toggle: m['admin.sidebar.toggle'](),
       }}
-      requirePermission="admin.*"
+      requirePermission="admin.access"
+      requireProductMembership={false}
     >
       <Outlet />
     </AppLayout>

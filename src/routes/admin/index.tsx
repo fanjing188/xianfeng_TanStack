@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, redirect } from '@tanstack/react-router';
 import { DollarSign, LifeBuoy, Repeat, Users } from 'lucide-react';
 
 import { apiGet } from '@/lib/api-client';
@@ -120,5 +120,10 @@ function AdminPage() {
 }
 
 export const Route = createFileRoute('/admin/')({
+  beforeLoad: ({ context }) => {
+    const firstSection = context.sections[0];
+    if (firstSection && !context.sections.includes(''))
+      throw redirect({ to: `/admin${firstSection}` });
+  },
   component: AdminPage,
 });

@@ -7,17 +7,23 @@ import {
   getExecution,
   reserveExecution,
 } from '@/modules/admin-access/service';
+import {
+  isBuiltinActivityTypeId,
+  type ActivityTypesReport,
+} from '@/lib/activity-types';
 import { adminOperations, type AdminOperation } from '@/lib/admin-operations';
 import { getUuid } from '@/lib/hash';
 import { respErr } from '@/lib/resp';
 
 import {
-  authenticateAdmin,
-  checkSessionOrigin,
-  requirePermission,
-} from './auth';
+  activityEngineAccess,
+  activityTypeEngineHeader,
+  activityTypesCacheControl,
+} from './activity-type-access';
+import { authenticateAdmin, checkSessionOrigin } from './auth';
 import { handlers } from './handlers';
 import {
+  canUseOperation,
   providerTestEnabled,
   requireOperationEnabled,
 } from './operation-access';
@@ -96,7 +102,26 @@ export async function executeAdmin(
   idempotencyKey?: string | null
 ) {
   requireOperationEnabled(operation);
-  requirePermission(actor, operation.permission);
+  if (!canUseOperation(operation, actor))
+    throw new AdminError('Forbidden', 403);
+  const activityTypesWrite = operation.name === 'activity_types_write';
+  const cacheControl =
+    activityTypesWrite || operation.name === 'activity_types_read'
+      ? activityTypesCacheControl
+      : 'no-store';
+  // Built-in IDs are deliberately outside the UUID command contract.
+  if (
+    activityTypesWrite &&
+    rawInput &&
+    typeof rawInput === 'object' &&
+    'id' in rawInput &&
+    typeof rawInput.id === 'string' &&
+    isBuiltinActivityTypeId(rawInput.id)
+  )
+    return respErr('activity_type_builtin', {
+      status: 409,
+      headers: { 'Cache-Control': cacheControl },
+    });
   const input = operation.schema.parse(rawInput) as Record<string, unknown>;
   if (
     operation.name === 'settings_test' &&
@@ -155,11 +180,29 @@ export async function executeAdmin(
     const replay = JSON.parse(previous.response) as {
       status: number;
       body: unknown;
+      activityTypeEngine?: string;
     };
+    if (activityTypesWrite && replay.status === 200) {
+      const body = replay.body as { data: ActivityTypesReport };
+      const engines = activityEngineAccess(actor);
+      if (
+        !engines.some(
+          ({ key, canWrite }) => key === replay.activityTypeEngine && canWrite
+        )
+      )
+        throw new AdminError('Forbidden', 403);
+      body.data = {
+        ...body.data,
+        engines,
+        items: body.data.items.filter(({ engine }) =>
+          engines.some(({ key, canRead }) => key === engine && canRead)
+        ),
+      };
+    }
     return Response.json(replay.body, {
       status: replay.status,
       headers: {
-        'Cache-Control': 'no-store',
+        'Cache-Control': cacheControl,
         'X-Request-Id': executionId,
         'Idempotency-Replayed': 'true',
       },
@@ -201,11 +244,25 @@ export async function executeAdmin(
     await finishExecution(
       executionId,
       result.code === 0 ? 'completed' : 'failed',
-      operation.readOnly ? null : JSON.stringify({ status, body: result })
+      operation.readOnly
+        ? null
+        : JSON.stringify({
+            status,
+            body: result,
+            ...(activityTypesWrite &&
+              result.code === 0 && {
+                activityTypeEngine: response.headers.get(
+                  activityTypeEngineHeader
+                ),
+              }),
+          })
     );
     return Response.json(result, {
       status,
-      headers: { 'Cache-Control': 'no-store', 'X-Request-Id': executionId },
+      headers: {
+        'Cache-Control': cacheControl,
+        'X-Request-Id': executionId,
+      },
     });
   } catch {
     // A handler or journaling failure can happen AFTER a side effect. Keep the reservation forever;
@@ -227,7 +284,8 @@ export async function runAdminRoute(
     checkSessionOrigin(context.request, actor);
     const operation = findOperation(name);
     requireOperationEnabled(operation);
-    requirePermission(actor, operation.permission);
+    if (!canUseOperation(operation, actor))
+      throw new AdminError('Forbidden', 403);
     const input = ['GET', 'DELETE'].includes(operation.method)
       ? Object.fromEntries(new URL(context.request.url).searchParams)
       : await readAdminJson(context.request);

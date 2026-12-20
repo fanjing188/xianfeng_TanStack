@@ -8,7 +8,11 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { adminErrorMessage } from '@/lib/admin-error-message';
 import { adminPaymentProvider, adminStatusLabel } from '@/lib/admin-labels';
 import { apiGet, type PageResult } from '@/lib/api-client';
-import { creditSceneLabel, type CreditFeature } from '@/lib/credit-labels';
+import {
+  creditDescriptionLabel,
+  creditSceneLabel,
+  type CreditFeature,
+} from '@/lib/credit-labels';
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
@@ -649,7 +653,7 @@ function UserCredits({ userId }: { userId: string }) {
       header: m['admin.credits.description'](),
       cell: (c) => (
         <span className="text-muted-foreground block max-w-[240px] truncate text-sm">
-          {c.description || '—'}
+          {creditDescriptionLabel(c.transactionScene, c.description) || '—'}
         </span>
       ),
     },

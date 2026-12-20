@@ -6,14 +6,13 @@ import {
   operationDescriptor,
 } from '@/lib/admin-operations';
 
-import { canOperate } from './auth';
-import { operationEnabled } from './operation-access';
+import { canUseOperation, operationEnabled } from './operation-access';
 import type { AdminActor } from './types';
 
 export function availableOperations(actor: AdminActor) {
   return adminOperations.filter(
     (operation) =>
-      operationEnabled(operation) && canOperate(actor, operation.permission)
+      operationEnabled(operation) && canUseOperation(operation, actor)
   );
 }
 export function operationCatalog(actor: AdminActor) {

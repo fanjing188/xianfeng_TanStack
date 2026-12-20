@@ -16,7 +16,7 @@ type Access = 'allowed' | 'page' | 'api';
 
 // Classify before the router applies locale rewriting, case-insensitive
 // matching and URL decoding. Never pass this normalized path to a handler.
-function normalizePath(pathname: string): string | null {
+export function normalizePath(pathname: string): string | null {
   try {
     while (/%[0-9a-f]{2}/i.test(pathname)) {
       pathname = decodeURIComponent(pathname);
@@ -102,6 +102,7 @@ function classifyPath(
         [enabled.ai, ['/api/admin/ai-tasks']],
         [enabled.tasks, ['/api/admin/tasks']],
         [billing, ['/api/admin/orders', '/api/admin/subscriptions']],
+        [billing && credits, ['/api/admin/pack-promos']],
         [
           credits,
           [
