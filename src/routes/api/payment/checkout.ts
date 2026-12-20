@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { businessSession } from '@/server/guest/identity';
+import { paymentLandingForCheckout } from '@/server/payment-landing-cookie';
 import { resolveCharge } from '@/server/payment/charge';
 
 import { checkoutCreditTerms, getPricingProduct } from '@/config/pricing';
@@ -100,6 +101,7 @@ async function POST({ request }: { request: Request }) {
       productName: product.productName,
       planName: product.planName,
       ...checkoutCreditTerms(product),
+      paymentLanding: paymentLandingForCheckout(request),
       paymentOrder: {
         productId: product.productId,
         price: { amount: chargeAmount, currency },

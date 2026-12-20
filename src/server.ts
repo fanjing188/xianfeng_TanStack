@@ -3,6 +3,7 @@ import handler from '@tanstack/react-start/server-entry';
 import { envConfigs } from './config';
 import { getAdminPanelPath } from './config/admin-panel';
 import { runWithDbScope } from './core/db/request-scope';
+import { isCloudflareWorker } from './core/db/runtime';
 import {
   hasPathPrefix,
   INTERNAL_ADMIN_PATH,
@@ -29,6 +30,22 @@ import {
   getAdminSignInHref,
 } from './server/admin/page-access';
 import { observeRequestErrors } from './server/request-errors';
+
+// The recurring timer belongs to the long-lived Node server.
+if (
+  import.meta.env.PROD &&
+  capabilities.googleTrafficSync &&
+  !isCloudflareWorker &&
+  typeof process !== 'undefined' &&
+  process.release?.name === 'node' &&
+  envConfigs.database_url
+) {
+  void import('./server/traffic/google-sync')
+    .then(({ startGoogleSyncScheduler }) => startGoogleSyncScheduler())
+    .catch(() =>
+      console.error('Google traffic sync scheduler failed to start')
+    );
+}
 
 const adminReturnPath = /^\/(?:zh\/)?(?:sign-in|sign-up|verify-email)\/?$/;
 
@@ -85,9 +102,9 @@ const ATTRIBUTION_COOKIE_ATTRS = 'Max-Age=2592000; Path=/; SameSite=Lax';
 
 // Behind a proxy req.url can carry an internal host, so also treat the public
 // app URL as "self" when filtering referrers.
-function appHost(): string {
+function appHost(part: 'host' | 'hostname' = 'host'): string {
   try {
-    return new URL(envConfigs.app_url).host;
+    return new URL(envConfigs.app_url)[part];
   } catch {
     return '';
   }
@@ -104,11 +121,16 @@ export default {
     return capabilities.database
       ? runWithDbScope(async () => {
           const serve = async () => {
+            const observedAtMs = Date.now();
+            const started = performance.now();
             const response = await handleRequest(req);
             if (capabilities.trafficAnalytics) {
               const { observeServerRequest } =
                 await import('@/server/traffic/collector');
-              await observeServerRequest(req, response);
+              await observeServerRequest(req, response, {
+                observedAtMs,
+                durationMs: performance.now() - started,
+              });
             }
             return response;
           };
@@ -264,6 +286,20 @@ async function handleRequest(req: Request): Promise<Response> {
   // stamp them onto the user row. Never overwrite an existing cookie.
   const params = url.searchParams;
   const cookieHeader = req.headers.get('cookie');
+  if (capabilities.trafficAnalytics && capabilities.billing) {
+    const { capturePaymentLandingCookie } =
+      await import('./server/payment-landing-cookie');
+    const landingCookie = capturePaymentLandingCookie(
+      req,
+      response,
+      appHost('hostname'),
+      { secureSite: envConfigs.app_url.startsWith('https:') }
+    );
+    if (landingCookie) {
+      response.headers.append('Set-Cookie', landingCookie);
+      response.headers.set('Cache-Control', 'private, no-store');
+    }
+  }
   for (const key of UTM_COOKIE_KEYS) {
     const value = params.get(key);
     if (!value || getCookieFromHeader(cookieHeader, key)) continue;

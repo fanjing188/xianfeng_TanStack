@@ -1,5 +1,6 @@
 import * as tasks from './handlers/ai-tasks';
 import * as analytics_funnel from './handlers/analytics-funnel';
+import * as google_traffic from './handlers/analytics-google-traffic';
 import * as analytics_overview from './handlers/analytics-overview';
 import * as analytics_report from './handlers/analytics-report';
 import * as analytics_traffic from './handlers/analytics-traffic';
@@ -59,6 +60,10 @@ export const handlers: Record<
   analytics_funnel: analytics_funnel.GET,
   analytics_overview: analytics_overview.GET,
   analytics_report: analytics_report.GET,
+  analytics_traffic_google_search_summary: google_traffic.searchSummary,
+  analytics_traffic_google_search: google_traffic.search,
+  analytics_traffic_google_ga4: google_traffic.ga4,
+  analytics_traffic_google_history: google_traffic.history,
   analytics_traffic_overview: analytics_traffic.overview,
   analytics_traffic_bots: analytics_traffic.bots,
   analytics_traffic_funnel: analytics_traffic.funnel,

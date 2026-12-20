@@ -1,7 +1,12 @@
 import { capabilities } from '@/product/capabilities';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 
-import { db, hasDatabaseConfigured, isCloudflareWorker } from '@/core/db';
+import {
+  affectedRows,
+  db,
+  hasDatabaseConfigured,
+  isCloudflareWorker,
+} from '@/core/db';
 import { atomic } from '@/core/db/atomic';
 import { envConfigs } from '@/config';
 import { imageTools } from '@/config/ai-tools';
@@ -12,6 +17,105 @@ import { decryptSecret, encryptSecret, isEncryptedSecret } from '@/lib/crypto';
 import { getSettings } from './settings';
 
 export type ConfigMap = Record<string, string>;
+
+const PRIVATE_CONFIG_KEYS = [
+  'traffic_google_gsc_secret',
+  'traffic_google_ga4_secret',
+] as const;
+type PrivateConfigKey = (typeof PRIVATE_CONFIG_KEYS)[number];
+const privateConfigKeys: ReadonlySet<string> = new Set(PRIVATE_CONFIG_KEYS);
+
+function isPrivateConfigKey(name: string) {
+  // MySQL deployments may use case- and accent-insensitive collations.
+  return privateConfigKeys.has(
+    name
+      .normalize('NFKD')
+      .replace(/[\p{M}\p{Cf}]/gu, '')
+      .trim()
+      .toLowerCase()
+  );
+}
+
+export async function readPrivateConfig(name: PrivateConfigKey) {
+  if (!privateConfigKeys.has(name)) throw new Error('Unknown private config');
+  const [row]: { value: string | null }[] = await db()
+    .select({ value: config.value })
+    .from(config)
+    .where(eq(config.name, name));
+  return {
+    stored: row?.value,
+    plain:
+      row?.value && isEncryptedSecret(row.value)
+        ? await decryptSecret(row.value)
+        : null,
+  };
+}
+
+export class PrivateConfigConflict extends Error {}
+
+/** Inspect only the sign-in client ID, never its secret or the full config map. */
+export async function readGoogleSignInClientId(): Promise<string | undefined> {
+  const [row]: { value: string | null }[] = await db()
+    .select({ value: config.value })
+    .from(config)
+    .where(eq(config.name, 'google_client_id'));
+  if (row?.value == null)
+    return envConfigs.google_client_id?.trim() || undefined;
+  const id = await readConfigValue(row.value);
+  if (id === null) throw new Error('Sign-in client ID unreadable');
+  return id.trim() || undefined;
+}
+
+async function savePrivateConfig(
+  configs: ConfigMap,
+  {
+    name,
+    expected,
+  }: { name: PrivateConfigKey; expected: string | null | undefined }
+) {
+  const entries = Object.entries(configs);
+  if (
+    !privateConfigKeys.has(name) ||
+    entries.length !== 1 ||
+    entries[0][0] !== name
+  )
+    throw new Error('Invalid private config write');
+  const value = entries[0][1];
+  if (isEncryptedSecret(value)) throw new Error('Invalid private config value');
+  if (!process.env.CONFIG_ENCRYPTION_KEY?.trim())
+    throw new Error('Private config requires encryption');
+  const sealed = await encryptSecret(value);
+  if (!isEncryptedSecret(sealed))
+    throw new Error('Private config requires encryption');
+
+  // A single conditional write claims this exact revision across workers.
+  if (expected === undefined) {
+    try {
+      await db().insert(config).values({ name, value: sealed });
+    } catch (error) {
+      if ((await readPrivateConfig(name)).stored !== undefined)
+        throw new PrivateConfigConflict();
+      throw error;
+    }
+  } else {
+    const changed = affectedRows(
+      await db()
+        .update(config)
+        .set({ value: sealed })
+        .where(
+          and(
+            eq(config.name, name),
+            expected === null
+              ? isNull(config.value)
+              : envConfigs.database_provider === 'mysql'
+                ? sql`cast(${config.value} as binary) = cast(${expected} as binary)`
+                : eq(config.value, expected)
+          )
+        )
+    );
+    if (changed !== 1) throw new PrivateConfigConflict();
+  }
+}
 
 const MODERATION_RUNTIME_KEYS = [
   ...getSettings()
@@ -59,10 +163,14 @@ export async function getDbConfigs(): Promise<ConfigMap> {
       return {};
     }
 
-    const rows = await db().select().from(config);
+    const rows = await db()
+      .select()
+      .from(config)
+      .where(notInArray(config.name, [...PRIVATE_CONFIG_KEYS]));
     const result: ConfigMap = {};
     for (const row of rows) {
-      if (!row.name || row.value === null || row.value === undefined) continue;
+      if (!row.name || isPrivateConfigKey(row.name) || row.value == null)
+        continue;
 
       const plain = await readConfigValue(row.value);
       if (plain === null) {
@@ -159,7 +267,11 @@ const SECRET_KEY_PATTERN =
   /(_secret|_secret_key|_token|_password|_private_key|_api_key|_access_key|_api_v3_key)$/;
 
 export function isSecretConfigKey(name: string): boolean {
-  return SECRET_SETTING_NAMES.has(name) || SECRET_KEY_PATTERN.test(name);
+  return (
+    isPrivateConfigKey(name) ||
+    SECRET_SETTING_NAMES.has(name) ||
+    SECRET_KEY_PATTERN.test(name)
+  );
 }
 
 /** Mask marker — secrets never start with bullets, so it's unambiguous. */
@@ -223,12 +335,18 @@ export function assertEndpointSecretsResupplied(
  * admin UI are skipped (the user didn't change them). Secret keys are
  * encrypted at rest — see SECRET_SETTING_NAMES / SECRET_KEY_PATTERN.
  */
-export async function saveConfigs(configs: ConfigMap) {
+export async function saveConfigs(
+  configs: ConfigMap,
+  claim?: { name: PrivateConfigKey; expected: string | null | undefined }
+) {
+  if (claim) return savePrivateConfig(configs, claim);
   const saved = await getAllConfigs();
   assertEndpointSecretsResupplied(configs, saved);
   const changes = Object.entries(configs).filter(
     ([name, value]) =>
-      !PROTECTED_CONFIG_KEYS.has(name) && !isMaskedConfigValue(value)
+      !PROTECTED_CONFIG_KEYS.has(name) &&
+      !isPrivateConfigKey(name) &&
+      !isMaskedConfigValue(value)
   );
   for (const [name, value] of changes) imageTools.validate(name, value);
   if (changes.some(([name]) => MODERATION_RUNTIME_KEYS.includes(name))) {
@@ -326,6 +444,7 @@ function reservedConfigKeys(): Set<string> {
     ...getSettings().map((s) => s.name),
     ...Object.keys(envConfigs),
     ...PROTECTED_CONFIG_KEYS,
+    ...PRIVATE_CONFIG_KEYS,
   ]);
 }
 
@@ -366,7 +485,7 @@ export async function replaceCustomConfigs(
   for (const pair of pairs) {
     const key = (pair?.key ?? '').trim();
     if (!key) continue; // skip blank rows
-    if (reserved.has(key) || reservedModelKey(key))
+    if (reserved.has(key) || isPrivateConfigKey(key) || reservedModelKey(key))
       throw new Error(`Reserved key not allowed: ${key}`);
     if (!CUSTOM_KEY_PATTERN.test(key)) throw new Error(`Invalid key: ${key}`);
     if (seen.has(key)) throw new Error(`Duplicate key: ${key}`);

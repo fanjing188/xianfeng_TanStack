@@ -1,5 +1,7 @@
 import { trafficBusinessEvents as businessActions } from '@/product/traffic';
 
+import { aiCrawlerUa } from './traffic-classifier';
+
 export type ClientTrafficTier =
   | 'human_engaged'
   | 'human_passive'
@@ -29,8 +31,10 @@ export interface TrafficBeaconPayload {
 
 type BusinessAction = (typeof businessActions)[number];
 
-export const knownCrawlerUa =
-  /Googlebot|Bingbot|GPTBot|ClaudeBot|PerplexityBot|AhrefsBot|SemrushBot/i;
+export const knownCrawlerUa = new RegExp(
+  `${aiCrawlerUa.source}|Googlebot|Bingbot|AhrefsBot|SemrushBot`,
+  'i'
+);
 const headlessUa = /HeadlessChrome|PhantomJS|Playwright|Puppeteer/i;
 const delayMs = 1500;
 const hiddenDelayMs = 2500;

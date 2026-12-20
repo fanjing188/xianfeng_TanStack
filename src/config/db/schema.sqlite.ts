@@ -1086,7 +1086,47 @@ export const trafficVisitLog = table(
   ]
 );
 
+export const trafficCrawlerEvent = table(
+  'traffic_crawler_event',
+  {
+    id: text('id').primaryKey(),
+    observedAt: text('observed_at').notNull(),
+    host: text('host').notNull(),
+    safePath: text('safe_path').notNull(),
+    hasQuery: integer('has_query').notNull(),
+    kind: text('kind').notNull(),
+    family: text('family').notNull(),
+    proof: text('proof').notNull(),
+    method: text('method').notNull(),
+    statusCode: integer('status_code').notNull(),
+    durationMs: integer('duration_ms'),
+    isHtml: integer('is_html').notNull(),
+  },
+  (t) => [
+    index('idx_crawler_event_path').on(
+      t.host,
+      t.safePath,
+      t.family,
+      t.observedAt,
+      t.id
+    ),
+    index('idx_crawler_event_time').on(t.observedAt, t.id),
+  ]
+);
+
 export type TrafficHourlyStat = typeof trafficHourlyStat.$inferSelect;
 export type NewTrafficHourlyStat = typeof trafficHourlyStat.$inferInsert;
 export type TrafficVisitLog = typeof trafficVisitLog.$inferSelect;
 export type NewTrafficVisitLog = typeof trafficVisitLog.$inferInsert;
+
+export const trafficGoogleSync = table('traffic_google_sync', {
+  provider: text('provider').primaryKey().notNull(),
+  hours: integer('hours').notNull(),
+  generation: text('generation'),
+  leaseId: text('lease_id'),
+  leaseUntil: integer('lease_until'),
+  lastAttempt: integer('last_attempt'),
+  lastSuccess: integer('last_success'),
+  state: text('state').notNull(),
+  snapshot: text('snapshot'),
+});

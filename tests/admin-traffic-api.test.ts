@@ -14,8 +14,29 @@ const { test = nodeTest } = globalThis as typeof globalThis & {
 };
 const permission = 'admin.analytics.traffic.read';
 const operations = [
-  { key: 'overview', valid: 'range=24h', invalid: ['range=60d', 'unknown=1'] },
-  { key: 'bots', valid: 'range=30d', invalid: ['range=1h', 'page=1'] },
+  {
+    key: 'overview',
+    valid: 'range=24h',
+    invalid: [
+      'range=60d',
+      'range=90d',
+      'unknown=1',
+      'view=growth&range=90d&granularity=hour',
+      'view=growth&range=7d&bucket=2000-01-01',
+      'view=pages&group=/settings',
+    ],
+  },
+  {
+    key: 'bots',
+    valid: 'range=30d',
+    invalid: [
+      'range=1h',
+      'page=1',
+      'view=timeline&range=90d',
+      'view=geo&from=2026-01-01T00:10:00Z&to=2026-01-01T01:00:00Z',
+      'view=edge&family=googlebot&range=24h',
+    ],
+  },
   {
     key: 'funnel',
     valid: 'range=7d&source=google&country=US&pathGroup=%2F',
@@ -24,7 +45,14 @@ const operations = [
   {
     key: 'samples',
     valid: 'range=7d&trafficClass=bot_ai&search=ClaudeBot&page=2&pageSize=10',
-    invalid: ['trafficClass=bot_other', 'page=0', 'pageSize=101'],
+    invalid: [
+      'trafficClass=bot_other',
+      'page=0',
+      'pageSize=101',
+      'family=googlebot',
+      'scope=crawlers&search=google',
+      'scope=crawlers&asOf=2099-01-01T00:00:00Z',
+    ],
   },
 ] as const;
 
@@ -142,6 +170,23 @@ test('traffic routes enforce auth, reject invalid input and allow permission hol
         const rejected = await request(key, query, allowed);
         assert.equal(rejected.status, 400, `${key}: ${query}`);
       }
+    }
+
+    const reports = [
+      ['overview', 'view=pages&group=/&range=24h'],
+      ['overview', 'view=growth&range=90d&granularity=day'],
+      ['overview', 'view=lifecycle&days=14'],
+      ['bots', 'view=events&group=/'],
+      ['bots', 'view=events&group=/privacy-policy'],
+      ['bots', 'view=timeline&group=/'],
+      ['bots', 'view=geo&range=90d'],
+      ['samples', 'scope=crawlers&group=/&family=googlebot'],
+    ] as const;
+    for (const [key, query] of reports) {
+      assert.equal((await request(key, query, partial)).status, 403, query);
+      const response = await request(key, query, allowed);
+      assert.equal(response.status, 200, query);
+      assert.equal((await response.json()).code, 0, query);
     }
   } finally {
     close?.();

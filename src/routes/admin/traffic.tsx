@@ -1,76 +1,83 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
 import {
-  Activity,
-  Bot,
-  ChartColumnIncreasing,
-  ChevronLeft,
-  ChevronRight,
-  MousePointer2,
-  Radar,
-  RefreshCw,
-  Search,
-  ShieldAlert,
-  Users,
-} from 'lucide-react';
-import { toast } from 'sonner';
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import {
+  useIsFetching,
+  useQuery,
+  useQueryClient,
+  type QueryKey,
+} from '@tanstack/react-query';
+import { createFileRoute } from '@tanstack/react-router';
+import { capabilities } from '@/product/capabilities';
+import { RefreshCw } from 'lucide-react';
 
-import { ApiError, apiGet, apiPatch } from '@/lib/api-client';
+import { ApiError, apiGet } from '@/lib/api-client';
+import type { Channel } from '@/lib/traffic-channels';
+import type { TrafficPagesResponse } from '@/lib/traffic-pages';
 import type {
   TrafficBotsResponse,
-  TrafficClass,
   TrafficFunnelResponse,
   TrafficOverviewResponse,
   TrafficRange,
-  TrafficSamplesResponse,
 } from '@/lib/traffic-types';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
-import { DialogContent } from '@/blocks/admin-dialog';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
+import { CrawlerReport } from './-crawler-report';
+import { GeoReportPanel } from './-geo-report';
 import {
-  classLabels,
   count,
   EmptyTraffic,
   emptyValue,
-  OverviewPanel,
-  percent,
   ratio,
-  ReasonBadges,
-  trafficDate,
   TrafficTable,
 } from './-traffic-charts';
+import { TrafficConnections } from './-traffic-connections';
+import { TrafficGa } from './-traffic-ga';
+import { TrafficGrowthTimeline } from './-traffic-growth-timeline';
+import { TrafficMoney } from './-traffic-money';
+import { TrafficOverview } from './-traffic-overview';
+import { TrafficPageDetail } from './-traffic-page-detail';
+import {
+  PagesTable,
+  publicPagePath,
+  publicReportGroup,
+  ScopeSelect,
+  SourceTable,
+} from './-traffic-pages';
+import { TrafficSearchOverview } from './-traffic-search';
+import { SourceName } from './-traffic-source';
+import {
+  toolbarControls,
+  toolbarRow,
+  TrafficPeriod,
+  TrafficToolRow,
+} from './-traffic-toolbar';
 
 export const Route = createFileRoute('/admin/traffic')({
   component: TrafficPage,
 });
 
-type TrafficTab = 'overview' | 'bots' | 'funnel' | 'samples';
 type FunnelFilters = { source?: string; country?: string; pathGroup?: string };
 const ranges = [
   ['24h', m['admin.analytics.range_24h']],
   ['7d', m['admin.analytics.range_7d']],
   ['30d', m['admin.analytics.range_30d']],
 ] as const;
-const pageSize = 25;
 const endpoint = '/api/admin/analytics/traffic';
 const queryPrefix = 'admin-traffic';
 
 function getTraffic<T>(
-  name: TrafficTab,
+  name: 'overview' | 'bots' | 'samples' | 'funnel',
   range: TrafficRange,
   signal: AbortSignal,
   options: Record<string, string | undefined> = {}
@@ -85,9 +92,13 @@ function getTraffic<T>(
 function isDenied(error: unknown) {
   return (
     error instanceof ApiError &&
-    ['Forbidden', 'Unauthorized', 'Invalid or expired admin API key'].includes(
-      error.message
-    )
+    (error.httpStatus === 403 ||
+      error.httpStatus === 401 ||
+      [
+        'Forbidden',
+        'Unauthorized',
+        'Invalid or expired admin API key',
+      ].includes(error.message))
   );
 }
 
@@ -123,7 +134,7 @@ function QueryContent<T>({
           </Button>
         </div>
       )}
-      {query.data
+      {query.data && !query.isError
         ? children(query.data)
         : !query.isError && (
             <div
@@ -139,245 +150,42 @@ function QueryContent<T>({
 }
 
 function TrafficKpis({ data }: { data: TrafficOverviewResponse }) {
-  const totals = data.totals;
-  const stats = [
-    {
-      label: m['admin.traffic.requests'](),
-      value: totals.requests,
-      hint: m['admin.traffic.visitor_count']({
-        count: count(totals.uniqueVisitors),
+  const t = data.totals;
+  const share = (n: number) =>
+    m['admin.traffic.center.share']({ rate: ratio(n, t.requests) });
+  const automated = t.botAutomated + t.suspectedBot;
+  const metrics = [
+    [m['admin.traffic.requests'](), t.requests],
+    [m['admin.traffic.humans'](), t.humanTotal, share(t.humanTotal)],
+    [
+      m['admin.traffic.center.engaged'](),
+      t.humanEngaged,
+      m['admin.traffic.engaged_share']({
+        rate: ratio(t.humanEngaged, t.humanTotal),
       }),
-      icon: Activity,
-    },
-    {
-      label: m['admin.traffic.human_traffic'](),
-      value: totals.humanTotal,
-      hint: m['admin.traffic.human_share']({
-        rate: percent(totals.humanShare),
-      }),
-      icon: Users,
-    },
-    {
-      label: m['admin.traffic.engaged'](),
-      value: totals.humanEngaged,
-      hint: m['admin.traffic.engaged_share']({
-        rate: percent(totals.engagedShare),
-      }),
-      icon: MousePointer2,
-    },
-    {
-      label: m['admin.traffic.class.bot_search'](),
-      value: totals.botSearch,
-      icon: Search,
-    },
-    {
-      label: m['admin.traffic.class.bot_ai'](),
-      value: totals.botAi,
-      icon: Bot,
-    },
-    {
-      label: m['admin.traffic.flagged'](),
-      value: totals.botAutomated + totals.suspectedBot,
-      icon: ShieldAlert,
-    },
-  ];
+    ],
+    [m['admin.traffic.class.bot_search'](), t.botSearch, share(t.botSearch)],
+    [m['admin.traffic.class.bot_ai'](), t.botAi, share(t.botAi)],
+    [m['admin.traffic.center.auto'](), automated, share(automated)],
+  ] as const;
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 2xl:grid-cols-6">
-      {stats.map(({ label, value, hint, icon: Icon }) => (
-        <Card key={label} size="sm" className="min-w-0">
-          <CardContent className="space-y-1">
-            <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
-              <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-              {label}
-            </div>
-            <p className="text-xl font-semibold wrap-anywhere tabular-nums sm:text-2xl">
-              {count(value)}
-            </p>
-            {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
-          </CardContent>
-        </Card>
+    <section
+      data-v11-kpis
+      className="bg-card grid min-w-0 grid-cols-2 rounded-xl border py-3 sm:grid-cols-3 lg:grid-cols-6"
+    >
+      {metrics.map(([label, value, hint]) => (
+        <div
+          key={label}
+          className="min-w-0 border-l px-4 py-2 first:border-l-0 max-sm:odd:border-l-0 sm:max-lg:[&:nth-child(4)]:border-l-0"
+        >
+          <p className="text-muted-foreground text-xs">{label}</p>
+          <p className="my-1 text-2xl font-semibold tracking-tight wrap-anywhere tabular-nums">
+            {count(value)}
+          </p>
+          {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
+        </div>
       ))}
-    </div>
-  );
-}
-
-function shortenHash(hash: string) {
-  return hash.length > 16
-    ? `${hash.slice(0, 8)}…${hash.slice(-6)}`
-    : hash || emptyValue;
-}
-
-function CrawlerRadar({ data }: { data: TrafficBotsResponse }) {
-  const [target, setTarget] = useState<string>();
-  const client = useQueryClient();
-  const restriction = useMutation({
-    mutationFn: (networkHash: string) =>
-      apiPatch('/api/admin/guest', { id: 'ip:' + networkHash, hours: 24 }),
-    onSuccess: () => {
-      setTarget(undefined);
-      toast.success(m['admin.traffic.restrict_success']());
-      void client.invalidateQueries({ queryKey: ['admin-guest'] });
-    },
-  });
-  const columns = [
-    m['admin.traffic.bot_family'](),
-    m['admin.traffic.requests'](),
-    '2xx',
-    '4xx',
-    '5xx',
-  ];
-  function crawlerCells(bot: TrafficBotsResponse['previewAndTools'][number]) {
-    return [
-      bot.botFamily || emptyValue,
-      bot.requests,
-      bot.status2xx,
-      bot.status4xx,
-      bot.status5xx,
-    ];
-  }
-  function paths(items: string[]) {
-    return items.length ? (
-      <ul className="max-w-64 space-y-0.5 font-mono text-xs wrap-anywhere whitespace-normal">
-        {items.map((path) => (
-          <li key={path}>{path}</li>
-        ))}
-      </ul>
-    ) : (
-      emptyValue
-    );
-  }
-  return (
-    <div className="space-y-4">
-      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-        <TrafficTable
-          title={m['admin.traffic.search_crawlers']()}
-          columns={[...columns, m['admin.traffic.crawled_paths']()]}
-          rows={data.searchBots.map((bot) => ({
-            key: bot.botFamily,
-            cells: [...crawlerCells(bot), paths(bot.topPaths)],
-          }))}
-        />
-        <TrafficTable
-          title={m['admin.traffic.ai_crawlers']()}
-          columns={[
-            ...columns,
-            m['admin.traffic.llms_hits'](),
-            m['admin.traffic.crawled_paths'](),
-          ]}
-          rows={data.aiBots.map((bot) => ({
-            key: bot.botFamily,
-            cells: [
-              ...crawlerCells(bot),
-              <Badge variant={bot.llmsHits ? 'default' : 'outline'}>
-                {count(bot.llmsHits)}
-              </Badge>,
-              paths(bot.topPaths),
-            ],
-          }))}
-        />
-        <TrafficTable
-          title={m['admin.traffic.preview_crawlers']()}
-          columns={columns}
-          rows={data.previewAndTools.map((bot) => ({
-            key: bot.botFamily,
-            cells: crawlerCells(bot),
-          }))}
-        />
-        <TrafficTable
-          title={m['admin.traffic.automation']()}
-          columns={columns}
-          rows={data.automatedThreats.map((bot) => ({
-            key: bot.botFamily,
-            cells: crawlerCells(bot),
-          }))}
-        />
-      </div>
-      <TrafficTable
-        title={m['admin.traffic.suspicious_networks']()}
-        columns={[
-          m['admin.traffic.network'](),
-          m['admin.traffic.type'](),
-          m['admin.traffic.requests'](),
-          m['admin.traffic.average_score'](),
-          m['admin.traffic.max_score'](),
-          'ASN',
-          m['admin.traffic.country'](),
-          m['admin.traffic.reasons'](),
-          m['admin.traffic.last_seen'](),
-          m['admin.traffic.action'](),
-        ]}
-        rows={data.suspiciousNetworks.map((network) => ({
-          key: network.networkHash,
-          cells: [
-            <code>{shortenHash(network.networkHash)}</code>,
-            classLabels[network.trafficClass](),
-            network.requests,
-            Math.round(network.avgScore * 10) / 10,
-            network.maxScore,
-            network.asn || emptyValue,
-            network.country || emptyValue,
-            <ReasonBadges reasons={network.topReasons} />,
-            trafficDate(network.lastSeen),
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={
-                !/^[a-f0-9]{64}$/.test(network.networkHash) ||
-                restriction.isPending
-              }
-              onClick={() => {
-                restriction.reset();
-                setTarget(network.networkHash);
-              }}
-            >
-              {m['admin.traffic.restrict']()}
-            </Button>,
-          ],
-        }))}
-      />
-      <Dialog
-        open={!!target}
-        onOpenChange={(open) =>
-          !open && !restriction.isPending && setTarget(undefined)
-        }
-      >
-        <DialogContent>
-          <DialogHeader className="pr-7">
-            <DialogTitle>{m['admin.traffic.restrict']()}</DialogTitle>
-            <DialogDescription>
-              {m['admin.traffic.restrict_confirm']({
-                network: shortenHash(target ?? ''),
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          {restriction.isError && (
-            <p role="alert" className="text-destructive text-sm">
-              {isDenied(restriction.error)
-                ? m['admin.traffic.restrict_denied']()
-                : m['admin.traffic.restrict_error']()}
-            </p>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={restriction.isPending}
-              onClick={() => setTarget(undefined)}
-            >
-              {m['guest.admin.cancel']()}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={!target || restriction.isPending}
-              onClick={() => target && restriction.mutate(target)}
-            >
-              {restriction.isPending
-                ? m['admin.traffic.restrict_saving']()
-                : m['admin.traffic.restrict_action']()}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+    </section>
   );
 }
 
@@ -405,18 +213,32 @@ function FunnelFiltersForm({
     apply(next);
   }
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
+    <form onSubmit={submit} className={toolbarControls}>
       {filterFields.map(([key, label]) => (
-        <label key={key} className="min-w-28 grow space-y-1 md:max-w-48">
-          <span className="text-muted-foreground text-xs">{label()}</span>
-          <Input name={key} defaultValue={filters[key]} maxLength={500} />
-        </label>
+        <Input
+          key={key}
+          className="h-8 w-24 min-w-0 sm:w-28"
+          name={key}
+          aria-label={
+            key === 'country' ? m['admin.traffic.shell.country']() : label()
+          }
+          placeholder={
+            key === 'country' ? m['admin.traffic.shell.country']() : label()
+          }
+          defaultValue={filters[key]}
+          maxLength={500}
+        />
       ))}
-      <Button type="submit" variant="outline">
+      <Button type="submit" size="sm" variant="outline">
         {m['admin.traffic.apply']()}
       </Button>
       {Object.keys(filters).length > 0 && (
-        <Button type="button" variant="ghost" onClick={() => apply({})}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => apply({})}
+        >
           {m['admin.analytics.clear_filters']()}
         </Button>
       )}
@@ -425,13 +247,20 @@ function FunnelFiltersForm({
 }
 
 function FunnelPanel({
+  filters,
   data,
   filterBy,
 }: {
   data: TrafficFunnelResponse;
+  filters: FunnelFilters;
   filterBy: (key: 'source' | 'pathGroup', value: string) => void;
 }) {
   const steps = data.steps;
+  const scoped = Boolean(filters.pathGroup);
+  const trialsUnavailable =
+    scoped || filters.source !== undefined || filters.country !== undefined;
+  const unavailable = (index: number) =>
+    index === 3 ? trialsUnavailable : index > 3 && scoped;
   const visitors = m['admin.traffic.human_visitors']();
   const engaged = m['admin.traffic.engaged']();
   const signups = m['admin.analytics.signups']();
@@ -453,7 +282,7 @@ function FunnelPanel({
         className="text-primary max-w-64 text-left wrap-anywhere whitespace-normal underline-offset-4 hover:underline"
         onClick={() => filterBy(key, value)}
       >
-        {value || (key === 'source' ? m['admin.traffic.direct']() : emptyValue)}
+        {key === 'source' ? <SourceName host={value} /> : value || emptyValue}
       </button>
     );
   }
@@ -462,12 +291,9 @@ function FunnelPanel({
       <Card size="sm">
         <CardHeader>
           <CardTitle>{m['admin.traffic.tab_funnel']()}</CardTitle>
-          <p className="text-muted-foreground text-xs">
-            {m['admin.traffic.funnel_hint']()}
-          </p>
         </CardHeader>
         <CardContent>
-          {stages.some(([, value]) => value > 0) ? (
+          {stages.some(([, value], i) => !unavailable(i) && value > 0) ? (
             <ol className="grid grid-cols-2 gap-2 md:grid-cols-4 2xl:grid-cols-7">
               {stages.map(([label, value], index) => (
                 <li
@@ -476,15 +302,17 @@ function FunnelPanel({
                 >
                   <div className="text-muted-foreground text-xs">{label}</div>
                   <div className="text-lg font-semibold wrap-anywhere tabular-nums">
-                    {count(value)}
+                    {unavailable(index) ? emptyValue : count(value)}
                   </div>
-                  {index > 0 && (
-                    <p className="text-muted-foreground text-xs">
-                      {m['admin.traffic.from_previous']({
-                        rate: ratio(value, stages[index - 1][1]),
-                      })}
-                    </p>
-                  )}
+                  {index > 0 &&
+                    !unavailable(index) &&
+                    !unavailable(index - 1) && (
+                      <p className="text-muted-foreground text-xs">
+                        {m['admin.traffic.from_previous']({
+                          rate: ratio(value, stages[index - 1][1]),
+                        })}
+                      </p>
+                    )}
                 </li>
               ))}
             </ol>
@@ -511,9 +339,9 @@ function FunnelPanel({
             row.humanVisitors,
             row.humanEngaged,
             ratio(row.humanEngaged, row.humanVisitors),
-            row.signups,
-            row.paid,
-            ratio(row.paid, row.signups),
+            scoped ? emptyValue : row.signups,
+            scoped ? emptyValue : row.paid,
+            scoped ? emptyValue : ratio(row.paid, row.signups),
           ],
         }))}
       />
@@ -539,325 +367,592 @@ function FunnelPanel({
   );
 }
 
-const dwellLabels: Record<string, () => string> = {
-  none: m['admin.traffic.dwell.none'],
-  under_3s: m['admin.traffic.dwell.under_3s'],
-  '3_15s': m['admin.traffic.dwell.3_15s'],
-  '15_60s': m['admin.traffic.dwell.15_60s'],
-  over_60s: m['admin.traffic.dwell.over_60s'],
+const reports = {
+  overview: m['admin.traffic.shell.overview'],
+  pages: m['admin.traffic.shell.pages'],
+  search: m['admin.traffic.shell.search'],
+  crawlers: m['admin.traffic.shell.crawlers'],
+  conversion: m['admin.traffic.shell.conversion'],
 };
 
-function SamplesTable({
-  data,
-  setPage,
-}: {
-  data: TrafficSamplesResponse;
-  setPage: (page: number) => void;
-}) {
-  const totalPages = Math.max(1, Math.ceil(data.total / data.pageSize));
+const pageViews = {
+  all: m['admin.traffic.shell.allPages'],
+  sources: m['admin.traffic.shell.sources'],
+  detail: m['admin.traffic.shell.pageDetail'],
+};
+
+const searchViews = {
+  ...(capabilities.googleTrafficSync
+    ? { gsc: m['admin.traffic.shell.gsc'] }
+    : {}),
+  crawl: m['admin.traffic.shell.geoCrawl'],
+  referrals: m['admin.traffic.shell.geoReferrals'],
+};
+
+const conversionViews = {
+  funnel: m['admin.traffic.center.funnel'],
+  ...(capabilities.googleTrafficSync
+    ? { ga: m['admin.traffic.shell.ga'] }
+    : {}),
+  money: m['admin.traffic.money.title'],
+};
+
+const connectionLabels = {
+  missing: m['admin.traffic.connections.missing'],
+  ready: m['admin.traffic.connections.ready'],
+  connected: m['admin.traffic.connections.connected'],
+  external: m['admin.traffic.connections.external'],
+  reauthorize: m['admin.traffic.connections.expired'],
+  invalid: m['admin.traffic.connections.invalid'],
+} as const;
+
+type TrafficTab = keyof typeof reports;
+type ConnectionStates = Record<'gsc' | 'ga4', keyof typeof connectionLabels>;
+const connectionKey = ['traffic-google-connections'] as const;
+
+function ConnectionIndicators() {
+  const client = useQueryClient();
+  const states = useSyncExternalStore(
+    client.getQueryCache().subscribe,
+    () => client.getQueryData<ConnectionStates>(connectionKey),
+    () => undefined
+  );
   return (
-    <>
-      <TrafficTable
-        title={m['admin.traffic.tab_samples']()}
-        columns={[
-          m['admin.traffic.sample_path'](),
-          m['admin.traffic.type'](),
-          m['admin.traffic.score'](),
-          m['admin.traffic.reasons'](),
-          'ASN',
-          m['admin.traffic.country'](),
-          m['admin.traffic.js_verified'](),
-          m['admin.traffic.dwell'](),
-          m['admin.traffic.network'](),
-          m['admin.traffic.time'](),
-        ]}
-        rows={data.items.map((item) => ({
-          key: item.id,
-          cells: [
-            <div className="max-w-64 wrap-anywhere whitespace-normal">
-              <code>{item.path || emptyValue}</code>
-              <div className="text-muted-foreground text-xs">
-                {item.statusCode} · {item.pathGroup || emptyValue}
-              </div>
-            </div>,
-            <div>
-              {classLabels[item.trafficClass]()}{' '}
-              {item.botFamily && (
-                <div className="text-muted-foreground text-xs">
-                  {item.botFamily}
-                </div>
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {(['gsc', 'ga4'] as const).map((provider) => {
+        const state = states?.[provider];
+        const label = state
+          ? connectionLabels[state]()
+          : m['admin.traffic.shell.unknownConnection']();
+        const providerName = provider.toUpperCase();
+        return (
+          <span
+            key={provider}
+            title={label}
+            className="flex items-center gap-1 text-xs"
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'bg-muted-foreground/50 size-2 rounded-full',
+                (state === 'connected' || state === 'external') &&
+                  'bg-emerald-600',
+                (state === 'invalid' || state === 'reauthorize') &&
+                  'bg-amber-600'
               )}
-            </div>,
-            <Badge
-              variant={
-                item.trafficClass === 'bot_automated'
-                  ? 'destructive'
-                  : 'secondary'
-              }
-            >
-              {count(item.score)}
-            </Badge>,
-            <ReasonBadges reasons={item.reasons} />,
-            item.asn || emptyValue,
-            item.country || emptyValue,
-            <Badge variant={item.jsVerified ? 'default' : 'outline'}>
-              {item.jsVerified
-                ? m['admin.traffic.verified']()
-                : m['admin.traffic.unverified']()}
-            </Badge>,
-            Object.hasOwn(dwellLabels, item.dwellBucket)
-              ? dwellLabels[item.dwellBucket]()
-              : item.dwellBucket || emptyValue,
-            <code>{shortenHash(item.networkHash)}</code>,
-            trafficDate(item.createdAt),
-          ],
-        }))}
-      />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted-foreground text-xs" role="status">
-          {m['admin.traffic.pagination']({
-            page: count(data.page),
-            pages: count(totalPages),
-            count: count(data.total),
-          })}
-        </p>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-label={m['admin.traffic.previous']()}
-            disabled={data.page <= 1}
-            onClick={() => setPage(data.page - 1)}
-          >
-            <ChevronLeft />
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-label={m['admin.traffic.next']()}
-            disabled={data.page >= totalPages}
-            onClick={() => setPage(data.page + 1)}
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-      </div>
-    </>
+            />
+            {providerName}
+            <span className="sr-only"> {label}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function ReportTabs({
+  labels,
+  name,
+  primary = false,
+}: {
+  labels: Record<string, () => string>;
+  name: string;
+  primary?: boolean;
+}) {
+  return (
+    <TabsList
+      aria-label={name}
+      data-traffic-tabs={primary ? '' : undefined}
+      variant={primary ? 'line' : 'default'}
+      className={cn(
+        'max-w-full flex-wrap justify-start gap-0.5 group-data-horizontal/tabs:h-auto',
+        primary && 'pb-1'
+      )}
+    >
+      {Object.entries(labels).map(([value, label]) => (
+        <TabsTrigger
+          key={value}
+          value={value}
+          className="h-auto min-h-8 flex-none px-2 whitespace-normal"
+        >
+          {label()}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  );
+}
+
+function SearchTabPanel({
+  onOpenPage,
+}: {
+  onOpenPage: (path: string) => void;
+}) {
+  const [view, setView] = useState<keyof typeof searchViews>(
+    capabilities.googleTrafficSync ? 'gsc' : 'crawl'
+  );
+  return (
+    <Tabs
+      value={view}
+      onValueChange={(value) => setView(value as typeof view)}
+      className="min-w-0 flex-col gap-3"
+    >
+      <TrafficToolRow
+        navigation={<ReportTabs labels={searchViews} name={reports.search()} />}
+      >
+        {(target) => (
+          <TabsContent value={view} className="min-w-0">
+            {view === 'gsc' ? (
+              <TrafficSearchOverview
+                onOpenPage={onOpenPage}
+                toolbarTarget={target}
+              />
+            ) : (
+              <GeoReportPanel
+                isDenied={isDenied}
+                section={view}
+                toolbarTarget={target}
+              />
+            )}
+          </TabsContent>
+        )}
+      </TrafficToolRow>
+    </Tabs>
   );
 }
 
 function TrafficPage() {
   const [range, setRange] = useState<TrafficRange>('7d');
   const [tab, setTab] = useState<TrafficTab>('overview');
+  const [pagesView, setPagesView] = useState<keyof typeof pageViews>('all');
+  const [conversionView, setConversionView] = useState('funnel');
+  const [selectedPage, setSelectedPage] = useState('/');
+  const [sourceFilter, setSourceFilter] = useState<Channel>();
+  const [gaGroup, setGaGroup] = useState<string>();
   const [filters, setFilters] = useState<FunnelFilters>({});
-  const [trafficClass, setTrafficClass] = useState<TrafficClass>();
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [crawlerRefresh, setCrawlerRefresh] = useState(0);
+  const [pageRefresh, setPageRefresh] = useState(0);
+  const [overviewRefresh, setOverviewRefresh] = useState(0);
+  const [connections, setConnections] = useState(false);
+  const pagesPanel = useRef<HTMLDivElement>(null);
+  const client = useQueryClient();
+
+  useEffect(() => {
+    const outcome = new URLSearchParams(window.location.search).get(
+      'connection'
+    );
+    if (outcome === 'success' || outcome === 'error') setConnections(true);
+  }, []);
+
+  function openPages(
+    view: keyof typeof pageViews,
+    path = '',
+    channel?: Channel
+  ) {
+    setPagesView(view);
+    if (path) setSelectedPage(path);
+    setSourceFilter(channel);
+    setTab('pages');
+    requestAnimationFrame(() =>
+      pagesPanel.current
+        ?.querySelector<HTMLElement>(
+          path ? '[data-page-detail-heading]' : '[data-traffic-page-list]'
+        )
+        ?.focus()
+    );
+  }
+
+  function openPage(path: string) {
+    if (publicPagePath(path)) openPages('detail', path);
+  }
+
+  const isOverview = tab === 'overview';
+  const isCrawler = tab === 'crawlers';
+  const isFunnel = tab === 'conversion' && conversionView === 'funnel';
+  const isGa = tab === 'conversion' && conversionView === 'ga';
+  const isMoney = tab === 'conversion' && conversionView === 'money';
+  const path = tab === 'pages' && pagesView === 'detail' ? selectedPage : '';
+  const usePages = tab === 'pages' && !path;
+
   const overview = useQuery({
     queryKey: [queryPrefix, 'overview', range],
     queryFn: ({ signal }) =>
       getTraffic<TrafficOverviewResponse>('overview', range, signal),
+    enabled: isOverview || isCrawler,
     retry: false,
   });
   const bots = useQuery({
     queryKey: [queryPrefix, 'bots', range],
     queryFn: ({ signal }) =>
       getTraffic<TrafficBotsResponse>('bots', range, signal),
-    enabled: tab === 'bots',
+    enabled: isCrawler,
+    retry: false,
+  });
+  const pages = useQuery({
+    queryKey: [queryPrefix, 'pages', range],
+    queryFn: ({ signal }) =>
+      getTraffic<TrafficPagesResponse>('overview', range, signal, {
+        view: 'pages',
+      }),
+    enabled: usePages,
     retry: false,
   });
   const funnel = useQuery({
     queryKey: [queryPrefix, 'funnel', range, filters],
     queryFn: ({ signal }) =>
       getTraffic<TrafficFunnelResponse>('funnel', range, signal, filters),
-    enabled: tab === 'funnel',
+    enabled: isFunnel,
     retry: false,
   });
-  const samples = useQuery({
-    queryKey: [queryPrefix, 'samples', range, trafficClass, search, page],
-    queryFn: ({ signal }) =>
-      getTraffic<TrafficSamplesResponse>('samples', range, signal, {
-        trafficClass,
-        search: search || undefined,
-        page: String(page),
-        pageSize: String(pageSize),
-      }),
-    enabled: tab === 'samples',
-    retry: false,
-  });
-  const activeQuery = { overview, bots, funnel, samples }[tab];
-  const refreshing = overview.isFetching || activeQuery.isFetching;
-  function refresh() {
-    void overview.refetch();
-    if (tab !== 'overview') void activeQuery.refetch();
+
+  function isSecondaryQuery(key: QueryKey) {
+    if (isGa || path) {
+      if (key[0] === 'admin-traffic-ga') {
+        return (
+          (key[1] === range && key[2] === (path || gaGroup)) ||
+          (isGa && gaGroup === undefined && key[1] === 'history')
+        );
+      }
+    }
+    if ((isMoney || path) && key[0] === 'admin-payment-attribution') {
+      return key[1] === range && key[2] === (path || undefined);
+    }
+    return (
+      Boolean(path) &&
+      ((key[0] === 'traffic-search-console' && key[1] === path) ||
+        (key[0] === queryPrefix &&
+          key[1] === 'observations' &&
+          key[2] === range &&
+          key[3] === path))
+    );
   }
-  return (
-    <div className="min-w-0 space-y-4 p-4 md:space-y-5 md:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
-            <Radar
-              className="text-primary size-5 shrink-0"
-              aria-hidden="true"
-            />
-            {m['admin.traffic.title']()}
-          </h1>
-          <p className="text-muted-foreground mt-1 max-w-3xl text-sm">
-            {m['admin.traffic.description']()}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div
-            className="bg-muted flex rounded-lg p-1"
-            role="group"
-            aria-label={m['admin.traffic.range']()}
-          >
-            {ranges.map(([value, label]) => (
-              <Button
-                key={value}
-                type="button"
-                size="sm"
-                variant={value === range ? 'outline' : 'ghost'}
-                aria-pressed={value === range}
-                onClick={() => {
-                  setRange(value);
-                  setPage(1);
-                }}
-              >
-                {label()}
-              </Button>
-            ))}
-          </div>
+
+  const growthLoading = useIsFetching({
+    queryKey: ['admin-traffic-growth'],
+    type: 'active',
+  });
+  const secondaryLoading = useIsFetching({
+    predicate: (query) => query.isActive() && isSecondaryQuery(query.queryKey),
+  });
+  const refreshing =
+    ((isOverview || isCrawler) && overview.isFetching) ||
+    (usePages && pages.isFetching) ||
+    (isFunnel && funnel.isFetching) ||
+    (isCrawler && bots.isFetching) ||
+    secondaryLoading > 0 ||
+    growthLoading > 0;
+
+  function refresh() {
+    if (isOverview || isCrawler) void overview.refetch();
+    if (usePages) void pages.refetch();
+    if (isFunnel) void funnel.refetch();
+    if (isCrawler) {
+      void bots.refetch();
+      setCrawlerRefresh((value) => value + 1);
+    }
+    if (isOverview) setOverviewRefresh((value) => value + 1);
+    if (path) setPageRefresh((value) => value + 1);
+    if (path || isGa || isMoney) {
+      void client.refetchQueries({
+        type: 'active',
+        predicate: (query) =>
+          isSecondaryQuery(query.queryKey) &&
+          query.queryKey[1] !== 'observations',
+      });
+    }
+  }
+
+  const periodQuery = isCrawler
+    ? bots
+    : isOverview
+      ? overview
+      : isFunnel
+        ? funnel
+        : usePages
+          ? pages
+          : undefined;
+  const paymentSince = useSyncExternalStore(
+    client.getQueryCache().subscribe,
+    () => {
+      if (!isMoney) return;
+      const report = client.getQueryState<{ from: string }>([
+        'admin-payment-attribution',
+        range,
+      ]);
+      return report?.status === 'success' ? report.data?.from : undefined;
+    },
+    () => undefined
+  );
+  const since = isMoney
+    ? paymentSince
+    : periodQuery?.isError
+      ? undefined
+      : periodQuery?.data?.since;
+  const rangeControls = (
+    <div className="flex max-w-full min-w-0 items-center gap-1.5">
+      <div
+        className="bg-muted flex rounded-lg p-0.5"
+        role="group"
+        aria-label={m['admin.traffic.range']()}
+      >
+        {ranges.map(([value, label]) => (
           <Button
+            key={value}
+            className="h-8 min-h-0 px-2"
             type="button"
-            size="icon"
-            variant="outline"
-            aria-label={m['admin.analytics.refresh']()}
-            disabled={refreshing}
-            onClick={refresh}
+            size="sm"
+            variant={value === range ? 'outline' : 'ghost'}
+            aria-pressed={value === range}
+            onClick={() => setRange(value)}
           >
-            <RefreshCw className={cn('size-4', refreshing && 'animate-spin')} />
+            {label()}
           </Button>
+        ))}
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        className="h-8 min-h-0"
+        variant="outline"
+        disabled={refreshing}
+        onClick={refresh}
+      >
+        <RefreshCw
+          aria-hidden
+          className={cn('size-4', refreshing && 'animate-spin')}
+        />
+        {m['admin.analytics.refresh']()}
+      </Button>
+    </div>
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-[1280px] min-w-0 space-y-3 px-3 py-4 tabular-nums sm:px-7 sm:py-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {m['admin.traffic.shell.title']()}
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          {capabilities.googleTrafficSync && (
+            <>
+              <ConnectionIndicators />
+              <Button
+                type="button"
+                variant="outline"
+                aria-expanded={connections}
+                aria-controls="traffic-connections"
+                onClick={() => setConnections((value) => !value)}
+              >
+                {m['admin.traffic.connectionsButton']()}
+              </Button>
+            </>
+          )}
         </div>
       </header>
-
-      <div className="bg-muted/55 text-muted-foreground flex items-start gap-2 rounded-lg p-3 text-sm">
-        <ChartColumnIncreasing
-          className="mt-0.5 size-4 shrink-0"
-          aria-hidden="true"
-        />
-        <p>{m['admin.traffic.method']()}</p>
+      <div id="traffic-connections" hidden={!connections}>
+        {capabilities.googleTrafficSync && connections && (
+          <TrafficConnections />
+        )}
       </div>
-
-      <QueryContent query={overview}>
-        {(data) => <TrafficKpis data={data} />}
-      </QueryContent>
-
       <Tabs
         value={tab}
-        onValueChange={(value) => setTab(value as TrafficTab)}
-        className="min-w-0 flex-col"
+        onValueChange={(value) => {
+          if (value === tab) return;
+          if (tab === 'conversion') setConversionView('funnel');
+          if (value === 'pages') {
+            setPagesView('all');
+            setSourceFilter(undefined);
+          }
+          setTab(value as TrafficTab);
+        }}
+        className="min-w-0 flex-col gap-4"
       >
-        <TabsList
-          aria-label={m['admin.traffic.nav']()}
-          className="grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4"
+        <div
+          data-traffic-toolbar
+          className={cn(toolbarRow, 'min-h-10 border-b pb-1')}
         >
-          <TabsTrigger value="overview" className="min-h-8 whitespace-normal">
-            {m['admin.traffic.tab_overview']()}
-          </TabsTrigger>
-          <TabsTrigger value="bots" className="min-h-8 whitespace-normal">
-            {m['admin.traffic.tab_bots']()}
-          </TabsTrigger>
-          <TabsTrigger value="funnel" className="min-h-8 whitespace-normal">
-            {m['admin.traffic.tab_funnel']()}
-          </TabsTrigger>
-          <TabsTrigger value="samples" className="min-h-8 whitespace-normal">
-            {m['admin.traffic.tab_samples']()}
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="overview" className="min-w-0 pt-2">
-          {overview.data && <OverviewPanel data={overview.data} />}
-        </TabsContent>
-        <TabsContent value="bots" className="min-w-0 pt-2">
-          <QueryContent query={bots}>
-            {(data) => <CrawlerRadar data={data} />}
-          </QueryContent>
-        </TabsContent>
-        <TabsContent value="funnel" className="min-w-0 space-y-4 pt-2">
-          <FunnelFiltersForm
-            key={JSON.stringify(filters)}
-            filters={filters}
-            apply={setFilters}
+          <ReportTabs
+            labels={reports}
+            name={m['admin.traffic.nav']()}
+            primary
           />
-          <QueryContent query={funnel}>
-            {(data) => (
-              <FunnelPanel
-                data={data}
-                filterBy={(key, value) =>
-                  setFilters({ ...filters, [key]: value })
-                }
-              />
-            )}
-          </QueryContent>
-        </TabsContent>
-        <TabsContent value="samples" className="min-w-0 space-y-4 pt-2">
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setSearch(
-                String(
-                  new FormData(event.currentTarget).get('search') ?? ''
-                ).trim()
-              );
-              setPage(1);
-            }}
+          <div
+            className={cn('ml-auto', tab === 'search' && 'invisible')}
+            inert={tab === 'search'}
           >
-            <label className="min-w-36 space-y-1">
-              <span className="text-muted-foreground text-xs">
-                {m['admin.traffic.type']()}
-              </span>
-              <select
-                className="border-input bg-background block h-8 w-full rounded-lg border px-2 text-sm"
-                value={trafficClass ?? ''}
-                onChange={(event) => {
-                  setTrafficClass(
-                    (event.target.value || undefined) as
-                      | TrafficClass
-                      | undefined
-                  );
-                  setPage(1);
-                }}
-              >
-                <option value="">{m['admin.analytics.any']()}</option>
-                {Object.entries(classLabels).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label()}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="min-w-40 grow space-y-1 md:max-w-80">
-              <span className="text-muted-foreground text-xs">
-                {m['admin.traffic.sample_search']()}
-              </span>
-              <Input
-                name="search"
-                type="search"
-                defaultValue={search}
-                maxLength={500}
-                placeholder={m['admin.traffic.sample_placeholder']()}
-              />
-            </label>
-            <Button type="submit" variant="outline">
-              {m['admin.traffic.apply']()}
-            </Button>
-          </form>
-          <QueryContent query={samples}>
-            {(data) => <SamplesTable data={data} setPage={setPage} />}
+            {rangeControls}
+          </div>
+        </div>
+        <TabsContent value="overview" className="min-w-0 space-y-4">
+          <QueryContent query={overview}>
+            {(data) => <TrafficKpis data={data} />}
           </QueryContent>
+          <TrafficGrowthTimeline
+            initialRange={range}
+            onOpenPage={openPage}
+            refreshKey={overviewRefresh}
+          />
+          {overview.data && !overview.isError && (
+            <TrafficOverview
+              data={overview.data}
+              choose={openPage}
+              allPages={() => openPages('all')}
+              openSources={(channel) => openPages('sources', '', channel)}
+            />
+          )}
+        </TabsContent>
+        <TabsContent value="pages" className="min-w-0">
+          <div ref={pagesPanel} className="min-w-0">
+            <Tabs
+              value={pagesView}
+              onValueChange={(value) =>
+                setPagesView(value as keyof typeof pageViews)
+              }
+              className="min-w-0 flex-col gap-3"
+            >
+              <TrafficToolRow
+                navigation={
+                  <ReportTabs labels={pageViews} name={reports.pages()} />
+                }
+                after={<TrafficPeriod since={since} />}
+              >
+                {(target) => (
+                  <>
+                    <TabsContent value="all" className="min-w-0">
+                      <div
+                        data-traffic-page-list
+                        tabIndex={-1}
+                        className="min-w-0 outline-none"
+                      >
+                        <QueryContent query={pages}>
+                          {(data) => (
+                            <PagesTable
+                              data={data}
+                              choose={openPage}
+                              toolbarTarget={target}
+                            />
+                          )}
+                        </QueryContent>
+                      </div>
+                    </TabsContent>
+                    <TabsContent value="sources" className="min-w-0">
+                      <div
+                        data-traffic-page-list
+                        tabIndex={-1}
+                        className="min-w-0 outline-none"
+                      >
+                        <QueryContent query={pages}>
+                          {(data) => (
+                            <SourceTable
+                              key={sourceFilter ?? 'all'}
+                              data={data}
+                              initialChannel={sourceFilter}
+                              toolbarTarget={target}
+                            />
+                          )}
+                        </QueryContent>
+                      </div>
+                    </TabsContent>
+                    <TabsContent value="detail" className="min-w-0">
+                      {path && (
+                        <TrafficPageDetail
+                          key={path}
+                          path={path}
+                          range={range}
+                          onPage={openPage}
+                          onBack={() => openPages('all')}
+                          refresh={pageRefresh}
+                        />
+                      )}
+                    </TabsContent>
+                  </>
+                )}
+              </TrafficToolRow>
+            </Tabs>
+          </div>
+        </TabsContent>
+        <TabsContent value="search" className="min-w-0">
+          {tab === 'search' && <SearchTabPanel onOpenPage={openPage} />}
+        </TabsContent>
+        <TabsContent value="crawlers" className="min-w-0">
+          {isCrawler && (
+            <CrawlerReport
+              data={bots.data}
+              refreshed={bots.dataUpdatedAt}
+              hasTraffic={
+                overview.isError
+                  ? undefined
+                  : overview.data && overview.data.totals.requests > 0
+              }
+              range={range}
+              refresh={crawlerRefresh}
+              request={getTraffic}
+              queryPrefix={queryPrefix}
+              isDenied={isDenied}
+              dataError={bots.isError}
+            />
+          )}
+        </TabsContent>
+        <TabsContent value="conversion" className="min-w-0">
+          <Tabs
+            value={conversionView}
+            onValueChange={setConversionView}
+            className="min-w-0 flex-col gap-3"
+          >
+            <div data-traffic-context-toolbar className={toolbarRow}>
+              <ReportTabs
+                labels={conversionViews}
+                name={reports.conversion()}
+              />
+              <div className={`${toolbarControls} ml-auto`}>
+                {isFunnel && (
+                  <FunnelFiltersForm
+                    key={JSON.stringify(filters)}
+                    filters={filters}
+                    apply={setFilters}
+                  />
+                )}
+                {isGa && (
+                  <>
+                    <ScopeSelect
+                      reportOnly
+                      group={gaGroup ?? ''}
+                      onGroup={(value) =>
+                        setGaGroup(publicReportGroup(value) || undefined)
+                      }
+                    />
+                    <span className="text-muted-foreground text-xs">
+                      {m['admin.traffic.shell.gaDay']()}
+                    </span>
+                  </>
+                )}
+                {isMoney && (
+                  <span className="text-muted-foreground text-xs">
+                    {m['admin.traffic.detail.paymentWindow']()}
+                  </span>
+                )}
+                <TrafficPeriod since={since} />
+              </div>
+            </div>
+            <TabsContent value="funnel" className="min-w-0 space-y-4">
+              <QueryContent query={funnel}>
+                {(data) => (
+                  <FunnelPanel
+                    filters={filters}
+                    data={data}
+                    filterBy={(key, value) =>
+                      setFilters({ ...filters, [key]: value })
+                    }
+                  />
+                )}
+              </QueryContent>
+            </TabsContent>
+            <TabsContent value="ga" className="min-w-0 space-y-3">
+              {isGa && <TrafficGa range={range} group={gaGroup} />}
+            </TabsContent>
+            <TabsContent value="money" className="min-w-0">
+              {isMoney && <TrafficMoney range={range} />}
+            </TabsContent>
+          </Tabs>
         </TabsContent>
       </Tabs>
     </div>

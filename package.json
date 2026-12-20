@@ -52,7 +52,8 @@
     "verify:product": "node scripts/verify.mjs product",
     "verify:ui": "node scripts/verify.mjs ui",
     "verify:full": "node scripts/verify.mjs full",
-    "test:traffic": "node --import tsx --test tests/admin-traffic-api.test.ts tests/client-traffic-probe.test.ts tests/traffic-classifier.test.ts tests/traffic-service.test.ts",
+    "test:traffic:google": "node --import tsx --test tests/rbac-google-sync-bootstrap.test.ts tests/traffic-ga.test.ts tests/traffic-google-connection.test.ts tests/traffic-google-http.test.ts tests/traffic-google-sync.test.ts tests/traffic-search.test.ts",
+    "test:traffic": "node --import tsx --test tests/admin-traffic-api.test.ts tests/client-traffic-probe.test.ts tests/traffic-classifier.test.ts tests/traffic-service.test.ts tests/crawler-activity.test.ts tests/crawler-events.test.ts tests/crawler-report.test.ts tests/crawler-storage.test.ts tests/geo.test.ts tests/geo-edge.test.ts tests/geo-service.test.ts tests/geo-verifier.test.ts tests/googlebot-verifier.test.ts tests/payment-attribution.test.ts tests/site-traffic.test.ts tests/traffic-beacon-origin.test.ts tests/traffic-channels.test.ts tests/traffic-growth.test.ts tests/traffic-pages.test.ts tests/traffic-google-report-ui.test.tsx",
     "test:product": "node --import tsx --test tests/site*.test.ts tests/template.test.ts"
   },
   "lint-staged": {

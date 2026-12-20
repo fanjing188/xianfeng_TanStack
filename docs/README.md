@@ -8,7 +8,7 @@
 
 新站直接使用[建站提示词与五阶段流程](tool-development.md)。已有站按下表选一项，沿用已有需求、设计和验收记录。
 
-规划或调整统计时按[统计与埋点工作流](analytics-tracking.md)定义转化、接入现有统计入口并验证隐私。
+规划或调整统计时按[统计与埋点工作流](analytics-tracking.md)定义转化、接入现有统计入口并验证隐私。已有数据可按[流量分析中心](traffic-center.md)和 [traffic-review](../.claude/skills/traffic-review/SKILL.md)做只读复盘。
 
 免登录商业站按[访客与免费活动指南](guest-access.md)配置提交、购买、设备与 IP 次数、预算和可选人机验证。仅浏览器本地工具保持离线。
 

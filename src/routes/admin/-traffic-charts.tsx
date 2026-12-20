@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 
+import { crawlerGroups } from '@/lib/crawler-report';
 import type {
   TrafficClass,
   TrafficOverviewResponse,
@@ -23,6 +24,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+
+import { SourceName } from './-traffic-source';
 
 export const classLabels: Record<TrafficClass, () => string> = {
   human_engaged: m['admin.traffic.class.human_engaged'],
@@ -83,20 +86,24 @@ export function EmptyTraffic() {
 }
 
 export function TrafficTable({
+  embedded = false,
   title,
   columns,
   rows,
 }: {
   title: string;
   columns: string[];
+  embedded?: boolean;
   rows: Array<{ key: string; cells: ReactNode[] }>;
 }) {
   return (
-    <Card className="min-w-0" size="sm">
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-      </CardHeader>
-      <CardContent className="min-w-0">
+    <Card className={embedded ? 'contents' : 'min-w-0'} size="sm">
+      {!embedded && (
+        <CardHeader>
+          <CardTitle>{title}</CardTitle>
+        </CardHeader>
+      )}
+      <CardContent className={embedded ? 'contents' : 'min-w-0'}>
         {rows.length ? (
           <Table aria-label={title} role="table" className="block sm:table">
             <TableHeader
@@ -202,9 +209,6 @@ function Trend({ data }: { data: TrafficOverviewResponse }) {
     <Card className="min-w-0" size="sm">
       <CardHeader>
         <CardTitle>{m['admin.traffic.trend']()}</CardTitle>
-        <p className="text-muted-foreground text-xs">
-          {m['admin.traffic.trend_hint']()}
-        </p>
       </CardHeader>
       <CardContent className="min-w-0 space-y-3">
         {hasRequests ? (
@@ -279,7 +283,7 @@ function Trend({ data }: { data: TrafficOverviewResponse }) {
   );
 }
 
-const deviceLabels: Record<string, () => string> = {
+export const deviceLabels: Record<string, () => string> = {
   desktop: m['admin.traffic.device.desktop'],
   mobile: m['admin.traffic.device.mobile'],
   tablet: m['admin.traffic.device.tablet'],
@@ -287,42 +291,64 @@ const deviceLabels: Record<string, () => string> = {
   unknown: m['admin.traffic.device.unknown'],
 };
 
-export function OverviewPanel({ data }: { data: TrafficOverviewResponse }) {
+export function OverviewPanel({
+  data,
+  hideTrend,
+  choose,
+}: {
+  data: TrafficOverviewResponse;
+  hideTrend: boolean;
+  choose: (path: string) => void;
+}) {
   const requests = m['admin.traffic.requests']();
   const humans = m['admin.traffic.humans']();
   const engaged = m['admin.traffic.engaged']();
   const bots = m['admin.traffic.bots']();
   return (
     <div className="space-y-4">
-      <Trend data={data} />
-      <TrafficTable
-        title={m['admin.traffic.top_pages']()}
-        columns={[
-          m['admin.traffic.landing'](),
-          requests,
-          humans,
-          engaged,
-          bots,
-        ]}
-        rows={data.topPages.map((row) => ({
-          key: row.pathGroup,
-          cells: [
-            row.pathGroup || emptyValue,
-            row.requests,
-            row.humanTotal,
-            row.humanEngaged,
-            Math.max(0, row.requests - row.humanTotal),
-          ],
-        }))}
-      />
-      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+      {!hideTrend && <Trend data={data} />}
+      <div
+        data-traffic-breakdowns
+        className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2 xl:[&_td]:px-2 xl:[&_td]:whitespace-normal xl:[&_th]:px-2 xl:[&_th]:whitespace-normal [&>*]:min-w-0"
+      >
+        <TrafficTable
+          title={m['admin.traffic.top_pages']()}
+          columns={[
+            m['admin.traffic.landing'](),
+            requests,
+            humans,
+            engaged,
+            bots,
+          ]}
+          rows={data.topPages.map((row) => ({
+            key: row.pathGroup,
+            cells: [
+              crawlerGroups.includes(row.pathGroup) ? (
+                <button
+                  type="button"
+                  className="text-primary cursor-pointer text-left wrap-anywhere whitespace-normal hover:underline"
+                  onClick={() => choose(row.pathGroup)}
+                >
+                  {row.pathGroup}
+                </button>
+              ) : (
+                row.pathGroup || emptyValue
+              ),
+              row.requests,
+              row.humanTotal,
+              row.humanEngaged,
+              Math.max(0, row.requests - row.humanTotal),
+            ],
+          }))}
+        />
+
         <TrafficTable
           title={m['admin.traffic.sources']()}
           columns={[m['admin.traffic.source'](), humans, engaged, bots]}
           rows={data.topSources.map((row) => ({
             key: row.sourceHost,
             cells: [
-              row.sourceHost || m['admin.traffic.direct'](),
+              <SourceName host={row.sourceHost} />,
               row.humanTotal,
               row.humanEngaged,
               row.botTotal,

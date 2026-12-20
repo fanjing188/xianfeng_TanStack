@@ -74,6 +74,7 @@ async function readBeacon(request: Request): Promise<unknown> {
 }
 
 async function POST({ request }: { request: Request }) {
+  if (!sameOrigin(request)) return respErr('Forbidden', { status: 403 });
   const networkHash = trafficNetworkHash(request);
   const limited = enforceMinIntervalRateLimit(request, {
     intervalMs: 300,
@@ -81,7 +82,6 @@ async function POST({ request }: { request: Request }) {
     extraKey: networkHash || 'unavailable',
   });
   if (limited) return limited;
-  if (!sameOrigin(request)) return respErr('Forbidden', { status: 403 });
   const payload = beaconSchema.safeParse(await readBeacon(request));
   if (!payload.success) return respErr('Invalid beacon', { status: 400 });
   const { data: beacon } = payload;

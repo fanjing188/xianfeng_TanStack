@@ -376,6 +376,12 @@ test('catalog bonus is time-limited and frozen for verified concurrent settlemen
     userId: 'u1',
     provider: 'alipay',
     ...terms,
+    paymentLanding: {
+      path: '/pricing',
+      channel: 'paid',
+      utmSource: 'google',
+      utmMedium: 'cpc',
+    },
     paymentOrder: {
       productId: product.productId,
       type: product.type,
@@ -389,6 +395,19 @@ test('catalog bonus is time-limited and frozen for verified concurrent settlemen
   assert.deepEqual(
     JSON.parse(snapshot.checkoutInfo).purchaseBonus,
     terms.purchaseBonus
+  );
+  const { paymentCheckoutEvidence } =
+    await import('../src/lib/payment-attribution');
+  assert.deepEqual(
+    paymentCheckoutEvidence(snapshot.paymentProvider, snapshot.checkoutInfo),
+    {
+      landing: {
+        path: '/pricing',
+        channel: 'paid',
+        utmSource: 'google',
+        utmMedium: 'cpc',
+      },
+    }
   );
   assert.equal(snapshot.creditsValidDays, 12);
   assert.equal(snapshot.creditsAmount, 15);
@@ -404,6 +423,11 @@ test('catalog bonus is time-limited and frozen for verified concurrent settlemen
         /SQLITE_BUSY|locked/i
       );
   await settle(9900);
+  const [settled] = await db()
+    .select({ checkoutInfo: schema.order.checkoutInfo })
+    .from(schema.order)
+    .where(eq(schema.order.id, snapshot.id));
+  assert.equal(settled.checkoutInfo, snapshot.checkoutInfo);
   const grants = await db()
     .select()
     .from(schema.credit)

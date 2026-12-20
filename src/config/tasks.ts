@@ -49,6 +49,15 @@ export function defineTaskType(
 }
 export const taskTypes: readonly TaskType[] = [
   defineTaskType({
+    key: 'traffic_google_sync',
+    logCategory: 'sync',
+    name: 'Google traffic sync',
+    names: { zh: 'Google 流量同步' },
+    category: 'analytics',
+    timeoutSeconds: 600,
+    parameterFields: ['mode'],
+  }),
+  defineTaskType({
     key: 'ai',
     name: 'AI',
     category: 'ai',

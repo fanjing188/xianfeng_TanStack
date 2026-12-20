@@ -14,6 +14,13 @@ const campaignSources: Record<string, string> = {
   youtube: 'youtube.com',
   tiktok: 'tiktok.com',
   chatgpt: 'chatgpt.com',
+  'chatgpt.com': 'chatgpt.com',
+  gemini: 'gemini.google.com',
+  copilot: 'copilot.microsoft.com',
+  grok: 'grok.com',
+  deepseek: 'chat.deepseek.com',
+  doubao: 'doubao.com',
+  kimi: 'kimi.com',
   perplexity: 'perplexity.ai',
   claude: 'claude.ai',
   newsletter: 'newsletter',
@@ -28,7 +35,10 @@ export function trafficUtmSource(value?: string | null): string {
 export function trafficSourceHost(
   referrer?: string | null,
   utmSource?: string | null,
-  ownHosts: string[] = []
+  ownHosts: readonly string[] = [],
+  // Only page collection records internal navigation. Signup and order
+  // attribution treat same-site referrers as missing external evidence.
+  { classifyInternal = false }: { classifyInternal?: boolean } = {}
 ): string {
   const utm = trafficUtmSource(utmSource);
   if (utm) return campaignSources[utm];
@@ -46,9 +56,15 @@ export function trafficSourceHost(
       .replace(/^www\./, '')
       .replace(/\.$/, '');
     if (
-      ownHosts.some((own) => own.toLowerCase().replace(/^www\./, '') === host)
+      ownHosts.some(
+        (own) =>
+          own
+            .toLowerCase()
+            .replace(/^www\./, '')
+            .replace(/\.$/, '') === host
+      )
     )
-      return '';
+      return classifyInternal ? 'internal' : '';
     // Require a DNS hostname ending in a letter-only or IDN suffix. Exclude
     // raw addresses and private single-label names from stored attribution.
     return host.length <= 100 &&

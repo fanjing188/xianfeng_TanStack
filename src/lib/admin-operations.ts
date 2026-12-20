@@ -1,7 +1,17 @@
 import { z } from 'zod';
 
+import { isEventPath } from './crawler-report';
+import { geoBot, geoPlatforms, geoPurposes } from './geo';
+import { edgeAgents } from './geo-edge';
 import { campaignSchema, policySchema } from './guest-policy';
+import { isPaymentLandingPath } from './payment-attribution';
 import { rewardConfig, rewardEdit, rewardRef } from './rewards';
+import { normalizeTrafficPathGroup } from './traffic-classifier';
+import {
+  growthGranularities,
+  growthGranularity,
+  growthRanges,
+} from './traffic-growth';
 
 // The shared contract for REST, MCP, documentation, and permission discovery.
 const id = z.string().min(1).max(191);
@@ -52,6 +62,12 @@ const funnelDimensions = [
 ] as const;
 const funnelDimension = z.enum(funnelDimensions);
 const trafficRange = z.enum(['24h', '7d', '30d']).optional();
+const growthRange = z.enum(growthRanges).optional();
+const growthGranularityInput = z.enum(growthGranularities).optional();
+const growthBucketInput = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}(?:T\d{2}:00:00\.000Z)?$/)
+  .optional();
 const trafficClass = z.enum([
   'human_engaged',
   'human_passive',
@@ -61,6 +77,48 @@ const trafficClass = z.enum([
   'bot_automated',
   'suspected_bot',
 ]);
+const crawlerAsOf = z.iso
+  .datetime({ offset: true })
+  .refine(
+    (value) => Date.parse(value) <= Date.now(),
+    'asOf must not be in the future'
+  )
+  .optional();
+const crawlerFilters = {
+  family: z
+    .string()
+    .regex(/^[a-z0-9_-]{1,64}$/)
+    .optional(),
+  group: z
+    .string()
+    .max(128)
+    .regex(/^\/(?:[a-z0-9-]+(?:\.[a-z]+)?(?:\/[a-z0-9-]+)*)?$/)
+    .refine(
+      (value) =>
+        value !== '/auth' &&
+        value !== '/account' &&
+        normalizeTrafficPathGroup(value) === value,
+      'Expected a supported traffic path group'
+    )
+    .optional(),
+  status: z.enum(['2xx', '3xx', '4xx', '5xx']).optional(),
+  asOf: crawlerAsOf,
+};
+const eventGroup = z
+  .string()
+  .max(128)
+  .refine(isEventPath, 'Expected a supported event path or group')
+  .optional();
+const noCrawlerFilters = (input: {
+  asOf?: string;
+  family?: string;
+  group?: string;
+  status?: string;
+}) =>
+  input.family === undefined &&
+  input.group === undefined &&
+  input.status === undefined &&
+  input.asOf === undefined;
 const remove = z.object({ id }).strict();
 
 export interface AdminOperation {
@@ -92,6 +150,41 @@ function op(
 }
 
 export const adminOperations: AdminOperation[] = [
+  op(
+    'analytics_traffic_google_search_summary',
+    'Read the cached Google Search Console page summary.',
+    'analytics.traffic.read',
+    'GET',
+    'analytics/traffic/google/search-summary',
+    empty
+  ),
+  op(
+    'analytics_traffic_google_search',
+    'Read cached Search Console performance and indexing for a page.',
+    'analytics.traffic.read',
+    'GET',
+    'analytics/traffic/google/search',
+    z.strictObject({ group: z.string().min(1).max(500) })
+  ),
+  op(
+    'analytics_traffic_google_ga4',
+    'Read cached GA4 session sources and landing pages.',
+    'analytics.traffic.read',
+    'GET',
+    'analytics/traffic/google/ga4',
+    z.strictObject({
+      range: trafficRange,
+      group: z.string().min(1).max(500).optional(),
+    })
+  ),
+  op(
+    'analytics_traffic_google_history',
+    'Read up to 90 days of cached Search Console or GA4 statistics.',
+    'analytics.traffic.read',
+    'GET',
+    'analytics/traffic/google/history',
+    z.strictObject({ provider: z.enum(['gsc', 'ga4']) })
+  ),
   op(
     'rewards_read',
     'Read credit reward campaigns.',
@@ -298,17 +391,38 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'analytics_report',
-    'Business report for a period, built for scheduled pulls: new users, checkouts, paid orders (new vs renewal), paying and first-time payers, revenue/refunds/net per currency (minor units), checkout→paid and signup→paid rates (0–1, null when no base), subscriptions started/canceled, plus the same metrics for the preceding equal-length period. from/to are ISO timestamps with offset (use the reporting timezone, e.g. from=2026-10-10T00:00:00+08:00&to=2026-10-11T00:00:00+08:00 for one day); default is the last 24 hours; max span 92 days. Agent service accounts are not counted as users.',
+    'Business report for a period, built for scheduled pulls: new users, checkouts, paid orders (new vs renewal), paying and first-time payers, revenue/refunds/net per currency (minor units), checkout→paid and signup→paid rates (0–1, null when no base), subscriptions started/canceled, plus the same metrics for the preceding equal-length period. from/to are ISO timestamps with offset (use the reporting timezone, e.g. from=2026-10-10T00:00:00+08:00&to=2026-10-11T00:00:00+08:00 for one day); default is the last 24 hours; max span 92 days. Agent service accounts are not counted as users. With traffic analytics enabled, view=revenue or view=attribution returns sitewide totals or grouped revenue, and view=daily_payments returns UTC paid-order counts with optional granularity and exact public landing group.',
     'payments.read',
     'GET',
     'analytics/report',
     z
-      .object({
+      .strictObject({
         from: z.iso.datetime({ offset: true }).optional(),
         to: z.iso.datetime({ offset: true }).optional(),
         compare: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+        view: z.enum(['attribution', 'revenue', 'daily_payments']).optional(),
+        range: growthRange,
+        granularity: growthGranularityInput,
+        group: z.string().max(128).refine(isPaymentLandingPath).optional(),
       })
-      .strict()
+      .refine(({ view, range, granularity, group, from, to, compare }) => {
+        if (!view)
+          return (
+            range === undefined &&
+            granularity === undefined &&
+            group === undefined
+          );
+        if (from !== undefined || to !== undefined || compare !== undefined)
+          return false;
+        if (view === 'daily_payments')
+          return (
+            granularity === undefined ||
+            growthGranularity(range ?? '7d', granularity) === granularity
+          );
+        return (
+          range !== '90d' && granularity === undefined && group === undefined
+        );
+      }, 'Unsupported parameters for this report view')
   ),
   op(
     'analytics_overview',
@@ -336,19 +450,112 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'analytics_traffic_overview',
-    'Read traffic composition and trends.',
+    'Read traffic composition and trends, or view=pages (UTC hours and sources), growth (sparse UTC counts with optional granularity, group and bucket), lifecycle (days=7|14|28|56).',
     'analytics.traffic.read',
     'GET',
     'analytics/traffic/overview',
-    z.object({ range: trafficRange }).strict()
+    z
+      .object({
+        range: growthRange,
+        view: z.enum(['pages', 'lifecycle', 'growth']).optional(),
+        days: z
+          .union([z.enum(['7', '14', '28', '56']), z.literal([7, 14, 28, 56])])
+          .optional(),
+        group: z.string().max(128).optional(),
+        granularity: growthGranularityInput,
+        bucket: growthBucketInput,
+      })
+      .strict()
+      .refine(({ view, days, range, group, granularity, bucket }) => {
+        if (view === 'growth')
+          return (
+            days === undefined &&
+            (granularity === undefined ||
+              growthGranularity(range ?? '7d', granularity) === granularity) &&
+            crawlerFilters.group.safeParse(group).success
+          );
+        if (
+          range === '90d' ||
+          granularity !== undefined ||
+          bucket !== undefined
+        )
+          return false;
+        if (view === 'lifecycle')
+          return group === undefined && range === undefined;
+        if (days !== undefined) return false;
+        return (
+          group === undefined ||
+          (view === 'pages' && crawlerFilters.group.safeParse(group).success)
+        );
+      }, 'Unsupported parameters for this traffic view')
   ),
   op(
     'analytics_traffic_bots',
-    'Read crawler activity and suspicious network summaries.',
+    'Read crawler summaries, exact-path observations (view=events), traffic timeline observations by hourly path group (view=timeline), GEO analytics (view=geo; range or whole-hour from/to, maximum 90 days), or optional independent 24-hour Cloudflare counts (view=edge with family only).',
     'analytics.traffic.read',
     'GET',
     'analytics/traffic/bots',
-    z.object({ range: trafficRange }).strict()
+    z
+      .object({
+        ...page,
+        ...crawlerFilters,
+        group: eventGroup,
+        range: z.enum(['24h', '7d', '30d', '90d']).optional(),
+        view: z.enum(['events', 'timeline', 'geo', 'edge']).optional(),
+        platform: z.enum(geoPlatforms).optional(),
+        purpose: z.enum(geoPurposes).optional(),
+        from: z.iso.datetime().optional(),
+        to: z.iso.datetime().optional(),
+      })
+      .strict()
+      .refine((input) => {
+        if (input.view === 'edge')
+          return (
+            Object.keys(input).every(
+              (key) => key === 'view' || key === 'family'
+            ) &&
+            edgeAgents.some((agent) => agent.toLowerCase() === input.family)
+          );
+        if (input.view === 'timeline')
+          return (
+            !input.from &&
+            !input.to &&
+            !input.platform &&
+            !input.purpose &&
+            input.range !== '90d' &&
+            (input.page ?? 1) <= 10000 &&
+            crawlerFilters.group.safeParse(input.group).success
+          );
+        if (input.view !== 'geo')
+          return (
+            !input.from &&
+            !input.to &&
+            !input.platform &&
+            !input.purpose &&
+            input.range !== '90d' &&
+            (input.view === 'events' ||
+              (noCrawlerFilters(input) &&
+                input.page === undefined &&
+                input.pageSize === undefined))
+          );
+        if (
+          (input.page ?? 1) > 10000 ||
+          (input.family && !geoBot(input.family))
+        )
+          return false;
+        if (!input.from && !input.to) return true;
+        if (!input.from || !input.to || input.range) return false;
+        const start = Date.parse(input.from),
+          end = Date.parse(input.to);
+        return (
+          start % 3600000 === 0 &&
+          end % 3600000 === 0 &&
+          end > start &&
+          end - start <= 90 * 86400000 &&
+          start < Date.now() &&
+          end <= Date.now() + 86400000
+        );
+      }, 'Invalid view, GEO interval or crawler filters')
   ),
   op(
     'analytics_traffic_funnel',
@@ -376,8 +583,18 @@ export const adminOperations: AdminOperation[] = [
         ...search,
         range: trafficRange,
         trafficClass: trafficClass.optional(),
+        scope: z.literal('crawlers').optional(),
+        ...crawlerFilters,
       })
       .strict()
+      // GET discovery reads top-level properties, which a union would hide.
+      .refine(
+        (input) =>
+          input.scope === 'crawlers'
+            ? input.search === undefined && input.trafficClass === undefined
+            : noCrawlerFilters(input),
+        'Crawler filters require scope=crawlers and cannot be mixed with search or trafficClass'
+      )
   ),
   op(
     'subscriptions_list',

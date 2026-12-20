@@ -1,4 +1,5 @@
 export type TrafficRange = '24h' | '7d' | '30d';
+export type CrawlerStatus = '2xx' | '3xx' | '4xx' | '5xx';
 export type TrafficClass =
   | 'human_engaged'
   | 'human_passive'
@@ -87,11 +88,24 @@ type BotFamilyCounts = {
   status5xx: number;
 };
 
+type BotFamilySummary = BotFamilyCounts & {
+  status3xx: number;
+  lastHour: string | null;
+  llmsTxtHits: number;
+};
+
 export type TrafficBotsResponse = RangeResponse & {
-  searchBots: (BotFamilyCounts & { topPaths: string[] })[];
-  aiBots: (BotFamilyCounts & { llmsHits: number; topPaths: string[] })[];
-  previewAndTools: BotFamilyCounts[];
-  automatedThreats: BotFamilyCounts[];
+  samplesSince: string;
+  pageBots: (BotFamilyCounts & {
+    pathGroup: string;
+    status3xx: number;
+    lastHour: string;
+    trafficClass: 'bot_search' | 'bot_ai';
+  })[];
+  searchBots: (BotFamilySummary & { topPaths: string[] })[];
+  aiBots: (BotFamilySummary & { llmsHits: number; topPaths: string[] })[];
+  previewAndTools: BotFamilySummary[];
+  automatedThreats: BotFamilySummary[];
   suspiciousNetworks: {
     networkHash: string;
     requests: number;
@@ -154,4 +168,17 @@ export type TrafficSamplesResponse = {
   total: number;
   page: number;
   pageSize: number;
+};
+
+export type CrawlerSamplesResponse = Omit<TrafficSamplesResponse, 'items'> & {
+  asOf: string;
+  items: Pick<
+    TrafficSample,
+    | 'id'
+    | 'createdAt'
+    | 'botFamily'
+    | 'trafficClass'
+    | 'pathGroup'
+    | 'statusCode'
+  >[];
 };

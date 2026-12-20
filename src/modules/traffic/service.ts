@@ -31,7 +31,9 @@ import {
   type TrafficClassification,
   type TrafficReason,
 } from '@/lib/traffic-classifier';
+import type { TrafficPagesResponse } from '@/lib/traffic-pages';
 import type {
+  CrawlerStatus,
   DeviceType,
   DwellBucket,
   TrafficBeaconPayload,
@@ -45,8 +47,12 @@ import type {
   TrafficTier,
 } from '@/lib/traffic-types';
 
+import { hourWindow, rangeHours, windowStart } from './hour-window';
+import { boundedInteger } from './pagination';
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+const VISIT_RETENTION = 7 * DAY;
 const BEACON_WINDOW = 15 * 60_000;
 const FLUSH_INTERVAL = 20_000;
 const FLUSH_SIZE = 200;
@@ -318,7 +324,7 @@ export async function recordServerVisit(input: Visit): Promise<void> {
       lastPruned = at;
       await db()
         .delete(trafficVisitLog)
-        .where(lt(trafficVisitLog.createdAt, iso(at - 7 * DAY)));
+        .where(lt(trafficVisitLog.createdAt, iso(at - VISIT_RETENTION)));
     }
   } catch {
     // Serving traffic and guest operations must work while analytics is unavailable.
@@ -535,14 +541,8 @@ export async function markHumanVerified(
   }
 }
 
-const rangeHours: Record<TrafficRange, number> = {
-  '24h': 24,
-  '7d': 168,
-  '30d': 720,
-};
-function windowStart(range: TrafficRange) {
-  const currentBucket = Date.parse(hour(Date.now()));
-  return iso(currentBucket - (rangeHours[range] - 1) * HOUR);
+function sampleWindowStart(since: string, now = Date.now()) {
+  return iso(Math.max(Date.parse(since), now - VISIT_RETENTION));
 }
 
 function numbers(value: unknown) {
@@ -621,12 +621,12 @@ export async function getTrafficOverview({
   range: TrafficRange;
 }): Promise<TrafficOverviewResponse> {
   await flushTrafficBuffer();
-  const since = windowStart(range);
+  const { since, until } = hourWindow(range);
   const dateBucket =
     range === '24h'
       ? stat.hourBucket
       : sql<string>`substr(${stat.hourBucket}, 1, 10)`;
-  const scope = gte(stat.hourBucket, since);
+  const scope = and(gte(stat.hourBucket, since), lt(stat.hourBucket, until));
   const database = db();
   const [timeline, pages, countries, sources, devices]: [
     (CountRow & { bucket: string })[],
@@ -740,6 +740,136 @@ export async function getTrafficOverview({
   };
 }
 
+const pageReportSums = {
+  requests: sum(stat.requests),
+  humanTotal: sql`sum(case when ${stat.trafficClass} in ('human_engaged', 'human_passive') then ${stat.requests} else 0 end)`,
+  humanEngaged: sql`sum(case when ${stat.trafficClass} = 'human_engaged' then ${stat.requests} else 0 end)`,
+  botSearch: sql`sum(case when ${stat.trafficClass} = 'bot_search' then ${stat.requests} else 0 end)`,
+  botAi: sql`sum(case when ${stat.trafficClass} = 'bot_ai' then ${stat.requests} else 0 end)`,
+  other: sql`sum(case when ${stat.trafficClass} not in ('human_engaged', 'human_passive', 'bot_search', 'bot_ai') then ${stat.requests} else 0 end)`,
+};
+
+type PageReportCountRow = Record<keyof typeof pageReportSums, unknown>;
+function pageReportCounts(row: PageReportCountRow) {
+  return {
+    requests: numbers(row.requests),
+    humanTotal: numbers(row.humanTotal),
+    humanEngaged: numbers(row.humanEngaged),
+    botSearch: numbers(row.botSearch),
+    botAi: numbers(row.botAi),
+    other: numbers(row.other),
+  };
+}
+
+const PAGE_SOURCE_LIMIT = 200;
+const CHANNEL_SOURCE_BATCH = 50;
+export async function getTrafficPages({
+  range,
+  group,
+}: {
+  range: TrafficRange;
+  group?: string;
+}): Promise<TrafficPagesResponse> {
+  await flushTrafficBuffer();
+  const { since, until } = hourWindow(range);
+  const window = and(gte(stat.hourBucket, since), lt(stat.hourBucket, until));
+  const scope = and(
+    window,
+    group === undefined ? undefined : eq(stat.pathGroup, group)
+  );
+  const observed = sql`${pageReportSums.requests} > 0`;
+  const database = db();
+  const [pageRows, hourRows, sourceRows]: [
+    (PageReportCountRow & { pathGroup: string })[],
+    (PageReportCountRow & { bucket: string; humanVisitors: unknown })[],
+    (PageReportCountRow & { sourceHost: string })[],
+  ] = await Promise.all([
+    database
+      .select({ pathGroup: stat.pathGroup, ...pageReportSums })
+      .from(stat)
+      .where(window)
+      .groupBy(stat.pathGroup)
+      .having(observed)
+      .orderBy(desc(pageReportSums.requests), stat.pathGroup),
+    database
+      .select({
+        bucket: stat.hourBucket,
+        humanVisitors: sql`sum(case when ${stat.trafficClass} in ('human_engaged','human_passive') then ${stat.uniqueVisitors} else 0 end)`,
+        ...pageReportSums,
+      })
+      .from(stat)
+      .where(scope)
+      .groupBy(stat.hourBucket)
+      .having(observed)
+      .orderBy(stat.hourBucket),
+    database
+      .select({ sourceHost: stat.sourceHost, ...pageReportSums })
+      .from(stat)
+      .where(scope)
+      .groupBy(stat.sourceHost)
+      .having(observed)
+      .orderBy(desc(pageReportSums.requests), stat.sourceHost)
+      .limit(PAGE_SOURCE_LIMIT + 1),
+  ]);
+  const sources = sourceRows.slice(0, PAGE_SOURCE_LIMIT).map((row) => ({
+    sourceHost: row.sourceHost,
+    ...pageReportCounts(row),
+  }));
+
+  const channelHours: TrafficPagesResponse['channelHours'] = [];
+  // Restrict the hourly result to the returned hosts, keeping each statement
+  // below D1's bind-parameter limit. The empty source is a real bucket.
+  const sourceHosts = sources.map(({ sourceHost }) => sourceHost);
+  for (let i = 0; i < sourceHosts.length; i += CHANNEL_SOURCE_BATCH) {
+    const rows: { bucket: string; sourceHost: string; humanTotal: unknown }[] =
+      await database
+        .select({
+          bucket: stat.hourBucket,
+          sourceHost: stat.sourceHost,
+          humanTotal: pageReportSums.requests,
+        })
+        .from(stat)
+        .where(
+          and(
+            scope,
+            inArray(
+              stat.sourceHost,
+              sourceHosts.slice(i, i + CHANNEL_SOURCE_BATCH)
+            ),
+            inArray(stat.trafficClass, ['human_engaged', 'human_passive'])
+          )
+        )
+        .groupBy(stat.hourBucket, stat.sourceHost)
+        .having(observed);
+    for (const row of rows) {
+      channelHours.push({ ...row, humanTotal: numbers(row.humanTotal) });
+    }
+  }
+  channelHours.sort(
+    (a, b) =>
+      a.bucket.localeCompare(b.bucket) ||
+      a.sourceHost.localeCompare(b.sourceHost)
+  );
+
+  return {
+    range,
+    since,
+    pages: pageRows.map((row) => ({
+      pathGroup: row.pathGroup,
+      ...pageReportCounts(row),
+    })),
+    hours: hourRows.map((row) => ({
+      bucket: row.bucket,
+      pathGroup: group ?? '*',
+      humanVisitors: numbers(row.humanVisitors),
+      ...pageReportCounts(row),
+    })),
+    sources,
+    sourcesTruncated: sourceRows.length > PAGE_SOURCE_LIMIT,
+    channelHours,
+  };
+}
+
 const log = trafficVisitLog;
 
 export async function getTrafficBots({
@@ -749,6 +879,7 @@ export async function getTrafficBots({
 }): Promise<TrafficBotsResponse> {
   await flushTrafficBuffer();
   const since = windowStart(range);
+  const samplesSince = sampleWindowStart(since);
   const [bots, networks]: [
     {
       trafficClass: string;
@@ -756,8 +887,10 @@ export async function getTrafficBots({
       pathGroup: string;
       requests: unknown;
       status2xx: unknown;
+      status3xx: unknown;
       status4xx: unknown;
       status5xx: unknown;
+      lastHour: string | null;
     }[],
     {
       networkHash: string;
@@ -774,8 +907,12 @@ export async function getTrafficBots({
         pathGroup: stat.pathGroup,
         requests: sum(stat.requests),
         status2xx: sum(stat.status2xx),
+        status3xx: sum(stat.status3xx),
         status4xx: sum(stat.status4xx),
         status5xx: sum(stat.status5xx),
+        lastHour: sql<
+          string | null
+        >`max(case when ${stat.requests} > 0 then ${stat.hourBucket} end)`,
       })
       .from(stat)
       .where(
@@ -801,7 +938,7 @@ export async function getTrafficBots({
       .from(log)
       .where(
         and(
-          gte(log.createdAt, since),
+          gte(log.createdAt, samplesSince),
           inArray(log.trafficClass, ['suspected_bot', 'bot_automated'])
         )
       )
@@ -825,6 +962,17 @@ export async function getTrafficBots({
           botFamily,
           requests: sumRows(rows, (row) => row.requests),
           status2xx: sumRows(rows, (row) => row.status2xx),
+          status3xx: sumRows(rows, (row) => row.status3xx),
+          lastHour: rows.reduce<string | null>(
+            (latest, row) =>
+              row.lastHour && (!latest || row.lastHour > latest)
+                ? row.lastHour
+                : latest,
+            null
+          ),
+          llmsTxtHits: sumRows(rows, (row) =>
+            row.pathGroup === '/llms.txt' ? row.requests : 0
+          ),
           status4xx: sumRows(rows, (row) => row.status4xx),
           status5xx: sumRows(rows, (row) => row.status5xx),
         },
@@ -854,7 +1002,7 @@ export async function getTrafficBots({
         .where(
           and(
             eq(log.networkHash, network.networkHash),
-            gte(log.createdAt, since),
+            gte(log.createdAt, samplesSince),
             inArray(log.trafficClass, ['suspected_bot', 'bot_automated'])
           )
         )
@@ -884,6 +1032,30 @@ export async function getTrafficBots({
     range,
     since,
     suspiciousNetworks,
+    samplesSince,
+    pageBots: bots.flatMap((row) => {
+      const { trafficClass, botFamily, pathGroup, lastHour } = row;
+      const requests = numbers(row.requests);
+      if (
+        (trafficClass !== 'bot_search' && trafficClass !== 'bot_ai') ||
+        requests <= 0 ||
+        !lastHour
+      )
+        return [];
+      return [
+        {
+          trafficClass,
+          botFamily,
+          pathGroup,
+          lastHour,
+          requests,
+          status2xx: numbers(row.status2xx),
+          status3xx: numbers(row.status3xx),
+          status4xx: numbers(row.status4xx),
+          status5xx: numbers(row.status5xx),
+        },
+      ];
+    }),
     searchBots: families('bot_search').map(({ summary, paths }) => ({
       ...summary,
       topPaths: paths.slice(0, 10).map((path) => path.pathGroup),
@@ -946,7 +1118,16 @@ export async function getTrafficFunnel({
       .select(account)
       .from(order)
       .innerJoin(user, eq(order.userId, user.id))
-      .where(and(gte(when, date), nonRenewal, humanAccount, countryFilter))
+      .where(
+        and(
+          gte(when, date),
+          isNull(order.deletedAt),
+          ne(order.status, 'deleted'),
+          nonRenewal,
+          humanAccount,
+          countryFilter
+        )
+      )
       .groupBy(user.utmSource, user.referrer, user.country);
 
   const [visits, trials, signups, checkouts, paid]: [
@@ -1069,37 +1250,77 @@ export async function getTrafficFunnel({
   };
 }
 
+type SamplePagination = {
+  range: TrafficRange;
+  page?: number;
+  pageSize?: number;
+};
+type TrafficSampleQuery = SamplePagination & {
+  trafficClass?: TrafficClass;
+  search?: string;
+};
+type CrawlerSampleQuery = SamplePagination & {
+  scope: 'crawlers';
+  family?: string;
+  group?: string;
+  status?: CrawlerStatus;
+  asOf?: string;
+};
+
+export function getTrafficSamples(
+  query: CrawlerSampleQuery
+): Promise<TrafficSamplesResponse & { asOf: string }>;
+export function getTrafficSamples(
+  query: TrafficSampleQuery
+): Promise<TrafficSamplesResponse>;
 export async function getTrafficSamples({
   range,
   trafficClass,
   search,
+  scope: sampleScope,
+  family,
+  group,
+  status,
+  asOf,
   page = 1,
   pageSize = 20,
-}: {
-  range: TrafficRange;
-  trafficClass?: TrafficClass;
-  search?: string;
-  page?: number;
-  pageSize?: number;
-}): Promise<TrafficSamplesResponse> {
-  page = Number.isFinite(page)
-    ? Math.min(10_000, Math.max(1, Math.floor(page)))
-    : 1;
-  pageSize = Number.isFinite(pageSize)
-    ? Math.min(100, Math.max(1, Math.floor(pageSize)))
-    : 20;
+}: TrafficSampleQuery & Partial<CrawlerSampleQuery>): Promise<
+  TrafficSamplesResponse & { asOf?: string }
+> {
+  page = boundedInteger(page, 1, 10_000);
+  pageSize = boundedInteger(pageSize, 20, 100);
   const term = search
     ?.trim()
     .toLowerCase()
     .slice(0, 100)
     .replace(/[!%_]/g, '!$&');
   const like = `%${term}%`;
+  const statusStart = status ? Number(status[0]) * 100 : undefined;
+  const now = Date.now();
+  const requestedAsOf = asOf === undefined ? now : Date.parse(asOf);
+  const snapshot =
+    sampleScope === 'crawlers'
+      ? Number.isFinite(requestedAsOf)
+        ? Math.min(requestedAsOf, now)
+        : now
+      : undefined;
+  const since = sampleWindowStart(windowStart(range, snapshot ?? now), now);
+  const until = snapshot === undefined ? undefined : iso(snapshot);
   const scope = and(
-    gte(
-      log.createdAt,
-      iso(Math.max(Date.parse(windowStart(range)), Date.now() - 7 * DAY))
-    ),
+    gte(log.createdAt, since),
+    until ? lt(log.createdAt, until) : undefined,
     trafficClass ? eq(log.trafficClass, trafficClass) : undefined,
+    sampleScope === 'crawlers'
+      ? inArray(log.trafficClass, ['bot_search', 'bot_ai'])
+      : undefined,
+    family ? eq(log.botFamily, family) : undefined,
+    group ? eq(log.pathGroup, group) : undefined,
+    statusStart === undefined
+      ? undefined
+      : and(
+          gte(log.statusCode, statusStart),
+          lt(log.statusCode, statusStart + 100)
+        ),
     term
       ? or(
           ...[
@@ -1139,5 +1360,6 @@ export async function getTrafficSamples({
     total: numbers(totals[0]?.total),
     page,
     pageSize,
+    ...(until ? { asOf: until } : {}),
   };
 }

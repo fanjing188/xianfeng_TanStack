@@ -3,6 +3,10 @@ import { network, trustedHeader } from '@/server/guest/shared';
 
 import { envConfigs } from '@/config';
 import { getAdminPanelPath } from '@/config/admin-panel';
+import {
+  crawlerHealth,
+  enqueueCrawlerEvent,
+} from '@/modules/traffic/crawler-storage';
 import { recordServerVisit } from '@/modules/traffic/service';
 import {
   hasPathPrefix,
@@ -10,13 +14,18 @@ import {
   isRetiredAdminPath,
 } from '@/lib/admin-panel-path';
 import { getCountryFromCtx } from '@/lib/cookie';
+import { safeCrawlerEvent } from '@/lib/crawler-event';
 import { trafficSourceHost, trafficUtmSource } from '@/lib/traffic-attribution';
 import {
   classifyServerTraffic,
   detectDeviceType,
+  isTrafficDiscoveryPath,
   normalizeTrafficPathGroup,
   trafficScannerPath,
 } from '@/lib/traffic-classifier';
+
+import { geoProviderProof } from './geo-verifier';
+import { googlebotMatches } from './googlebot-verifier';
 
 const WINDOW_MS = 60_000;
 const RISK_TTL = 10 * WINDOW_MS;
@@ -113,13 +122,6 @@ export function getNetworkRiskSignal(networkHash: string) {
   return { highRisk };
 }
 
-const discovery = new Set([
-  '/llms.txt',
-  '/llms-full.txt',
-  '/sitemap.xml',
-  '/robots.txt',
-]);
-
 function isExcluded(pathname: string) {
   let path = pathname.toLowerCase();
   try {
@@ -154,30 +156,68 @@ export function trafficSamplePath(pathname: string) {
   return normalizeTrafficPathGroup(pathname);
 }
 
-export async function observeServerRequest(
+type ObservationTiming = {
+  observedAtMs: number;
+  durationMs: number;
+};
+
+type ObservationRequest = Request & {
+  waitUntil?: (work: Promise<void>) => void;
+};
+
+async function writeCrawlerObservation(
+  event: NonNullable<ReturnType<typeof safeCrawlerEvent>>,
   request: Request,
-  response: Response
+  userAgent: string,
+  edgeTrusted: boolean
+) {
+  try {
+    if (event.family === 'googlebot' && event.proof === 'edge_bot') {
+      const matched = await googlebotMatches(request.headers, userAgent);
+      await enqueueCrawlerEvent(
+        matched ? { ...event, proof: 'google_verified' } : event
+      );
+      return;
+    }
+    const proof = await geoProviderProof(
+      event.family,
+      request.headers,
+      edgeTrusted
+    ).catch(() => undefined);
+    await enqueueCrawlerEvent(proof ? { ...event, proof } : event);
+  } catch {
+    // Optional collection must not affect application requests.
+  }
+}
+
+export async function observeServerRequest(
+  request: ObservationRequest,
+  response: Response,
+  timing?: ObservationTiming
 ): Promise<void> {
+  let crawlerWrite: Promise<void> | undefined;
   try {
     if (request.method !== 'GET' && request.method !== 'HEAD') return;
     const url = new URL(request.url);
     if (isExcluded(url.pathname)) return;
     const scanPath = trafficScannerPath(url.pathname);
     const path = trafficSamplePath(url.pathname);
-    const html = response.headers
-      .get('content-type')
-      ?.toLowerCase()
-      .startsWith('text/html');
+    const html =
+      response.headers
+        .get('content-type')
+        ?.split(';', 1)[0]
+        .trim()
+        .toLowerCase() === 'text/html';
     const redirect =
       response.status >= 300 && response.status < 400 && path !== '/other';
-    if (
-      !html &&
-      !redirect &&
-      !discovery.has(path) &&
-      !(scanPath && response.status === 404)
-    )
-      return;
-    const networkHash = trafficNetworkHash(request);
+    const recordVisit =
+      html ||
+      redirect ||
+      isTrafficDiscoveryPath(path) ||
+      (!!scanPath && response.status === 404);
+    const crawler = crawlerHealth();
+    const recordCrawler = crawler.enabled && crawler.host === url.host;
+    if (!recordVisit && !recordCrawler) return;
     const edge = edgeContext(request.headers);
     const userAgent = request.headers.get('user-agent') ?? '';
     const classification = classifyServerTraffic({
@@ -186,6 +226,31 @@ export async function observeServerRequest(
       headers: request.headers,
       ...edge,
     });
+    if (recordCrawler) {
+      const event = safeCrawlerEvent({
+        ...edge,
+        configuredHost: crawler.host,
+        requestHost: url.host,
+        pathname: url.pathname,
+        hasQuery: request.url.split('#', 1)[0].includes('?'),
+        observedAtMs: timing?.observedAtMs ?? Date.now(),
+        durationMs: timing?.durationMs,
+        method: request.method,
+        statusCode: response.status,
+        isHtml: html,
+        classification,
+      });
+      if (event) {
+        crawlerWrite = writeCrawlerObservation(
+          event,
+          request,
+          userAgent,
+          edge.edgeTrusted
+        );
+      }
+    }
+    if (!recordVisit) return;
+    const networkHash = trafficNetworkHash(request);
     observeNetwork(
       networkHash,
       classification.trafficClass === 'bot_automated',
@@ -206,7 +271,8 @@ export async function observeServerRequest(
       sourceHost: trafficSourceHost(
         request.headers.get('referer'),
         utmSource,
-        ownHosts
+        ownHosts,
+        { classifyInternal: true }
       ),
       utmSource,
       deviceType: classification.trafficClass.startsWith('bot_')
@@ -215,5 +281,17 @@ export async function observeServerRequest(
     });
   } catch {
     // No failure in metrics collection may change an application response.
+  } finally {
+    if (crawlerWrite) {
+      try {
+        if (request.waitUntil) {
+          request.waitUntil(crawlerWrite);
+          crawlerWrite = undefined;
+        }
+      } catch {
+        // An unavailable adapter hook falls back to awaiting within this request.
+      }
+      await crawlerWrite;
+    }
   }
 }

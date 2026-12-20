@@ -49,6 +49,10 @@ import {
   type UpdateSubscription,
 } from '@/modules/subscriptions/service';
 import { getSnowId, getUniSeq, getUuid, md5 } from '@/lib/hash';
+import {
+  paymentLandingFields,
+  type PaymentLanding,
+} from '@/lib/payment-attribution';
 
 // --- Order types ---
 
@@ -239,6 +243,7 @@ export async function createCheckout(params: {
   credits?: number;
   creditsValidDays?: number;
   purchaseBonus?: PurchaseBonusSnapshot;
+  paymentLanding?: PaymentLanding;
   /** What the order buys beyond productId, `<kind>:<id>` (order.reference). */
   reference?: string;
 }): Promise<CheckoutSession> {
@@ -338,6 +343,7 @@ export async function createCheckout(params: {
       paymentSessionId: session.checkoutInfo.sessionId,
       checkoutInfo: JSON.stringify({
         ...session.checkoutInfo,
+        ...paymentLandingFields(params.paymentLanding),
         ...(waffo ? { waffo: waffoContext(waffo) } : {}),
         ...(params.purchaseBonus
           ? { purchaseBonus: params.purchaseBonus }

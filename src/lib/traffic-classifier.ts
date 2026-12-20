@@ -7,13 +7,18 @@ import type {
   TrafficClass,
 } from './traffic-types';
 
-const landingPaths = [
-  ...trafficPages,
+export const trafficDiscoveryPaths = [
   '/llms.txt',
   '/llms-full.txt',
   '/sitemap.xml',
   '/robots.txt',
 ] as const;
+const discoveryPaths = new Set<string>(trafficDiscoveryPaths);
+const landingPaths = [...trafficPages, ...trafficDiscoveryPaths] as const;
+
+export function isTrafficDiscoveryPath(pathGroup: string) {
+  return discoveryPaths.has(pathGroup);
+}
 
 export type TrafficPathGroup =
   | (typeof landingPaths)[number]
@@ -69,15 +74,18 @@ export function isTrafficScannerPath(pathname: string): boolean {
   return !!trafficScannerPath(pathname);
 }
 
+export const aiCrawlerUa =
+  /(?:^|[\s;(])(GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-SearchBot|Claude-User|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|Applebot-Extended|Bytespider|CCBot|Meta-ExternalAgent)(?:\/[a-z\d._+-]+)?(?=$|[\s;)])/i;
+const legacyAiPolicyUa = /(?:^|[\s;(])(Google-Extended)(?=$|[\s;)/])/i;
+
 const bots = [
   [
     'bot_search',
     /(?:^|[^a-z\d_-])(Googlebot|Bingbot|DuckDuckBot|YandexBot|Baiduspider)(?![a-z\d_])/i,
   ],
-  [
-    'bot_ai',
-    /(?:^|[^a-z\d_-])(GPTBot|OAI-SearchBot|ChatGPT-User|ClaudeBot|Claude-Web|anthropic-ai|PerplexityBot|Perplexity-User|Google-Extended|Applebot-Extended|Bytespider|CCBot|Meta-ExternalAgent)(?![a-z\d_])/i,
-  ],
+  ['bot_ai', aiCrawlerUa],
+  // Keep compatibility with historical aggregate classification.
+  ['bot_ai', legacyAiPolicyUa],
   [
     'bot_preview',
     /(?:^|[^a-z\d_-])(Twitterbot|facebookexternalhit|Slackbot|Discordbot|TelegramBot|WhatsApp|LinkedInBot|AhrefsBot|SemrushBot|MJ12bot|DotBot|UptimeRobot|StatusCake|Pingdom)(?![a-z\d_])/i,
@@ -87,7 +95,7 @@ const bots = [
     /(?:^|[^a-z\d_-])(HeadlessChrome|Playwright|Puppeteer|PhantomJS|Selenium|curl|wget|python-requests|httpx|Go-http-client|Scrapy|axios|node-fetch|Java|libwww)(?![a-z\d_])/i,
   ],
 ] as const;
-const automatedUa = bots[3][1];
+const automatedUa = bots[bots.length - 1][1];
 const dataCenterAsns = new Set([
   16509, 14618, 15169, 396982, 8075, 14061, 24940, 16276, 45102, 37963, 45090,
   132203, 31898, 63949, 20473, 12876,

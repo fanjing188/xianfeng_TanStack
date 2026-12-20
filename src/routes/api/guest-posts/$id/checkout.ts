@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { guestPostFail, guestPostSession } from '@/server/guest-posts/api';
 import { guestPostSettings } from '@/server/guest-posts/settings';
+import { paymentLandingForCheckout } from '@/server/payment-landing-cookie';
 import { resolveCharge } from '@/server/payment/charge';
 
 import { GUEST_POST_PAYMENT_PROVIDERS } from '@/config/payment-providers';
@@ -74,6 +75,7 @@ async function POST({
       userEmail: auth.user.email,
       productName: pkg.productName,
       planName: pkg.planName,
+      paymentLanding: paymentLandingForCheckout(request),
       credits: 0,
       paymentOrder: {
         productId: pkg.productId,

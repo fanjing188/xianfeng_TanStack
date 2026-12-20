@@ -242,7 +242,11 @@ test('Agent, MCP and HTTP share the same feature gates before privileged work', 
       operation.name
     );
     assert(
-      operationEnabled(operation, { ...legacy, trafficAnalytics: true }),
+      operationEnabled(operation, {
+        ...legacy,
+        trafficAnalytics: true,
+        googleTrafficSync: true,
+      }),
       operation.name
     );
     assert(!operationEnabled(operation, server), operation.name);

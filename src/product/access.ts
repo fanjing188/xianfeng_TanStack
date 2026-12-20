@@ -84,6 +84,8 @@ function classifyPath(
   }
 
   if (under('/api')) {
+    if (under('/api/traffic-google'))
+      return enabled.googleTrafficSync ? 'allowed' : 'api';
     if (under('/api/analytics/collect'))
       return enabled.trafficAnalytics ? 'allowed' : 'api';
     if (under('/api/tools/ai') && (!enabled.ai || !credits)) return 'api';
@@ -96,6 +98,7 @@ function classifyPath(
       if (!admin) return 'api';
       const rules: [boolean, string[]][] = [
         [enabled.trafficAnalytics, ['/api/admin/analytics/traffic']],
+        [enabled.googleTrafficSync, ['/api/admin/analytics/traffic/google']],
         [enabled.ai, ['/api/admin/ai-tasks']],
         [enabled.tasks, ['/api/admin/tasks']],
         [billing, ['/api/admin/orders', '/api/admin/subscriptions']],

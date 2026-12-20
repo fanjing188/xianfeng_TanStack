@@ -4,6 +4,10 @@ Read this when a project built from this template pulls newer template code.
 Entries are newest first. Apply **every entry dated after the template version
 the project last pulled**, oldest of those first.
 
+## 2026-12-20 流量中心、爬虫与 Google 只读同步
+
+保留子站在 src/product/traffic.ts 中登记的页面和事件。按[流量中心](docs/traffic-center.md)升级已有流量表，逐次爬虫观测与 [Google 同步](docs/google-traffic-sync.md)分别使用对应方言的 002 和 003 脚本。同步需要日志中心、独立的 googleTrafficSync 开关、加密配置和显式授权。第一方采集、逐次观测和 Google 同步均默认关闭。回退时关闭新开关，保留表、历史与既有角色。
+
 ## 2026-12-20 日志与任务分离
 
 按[日志中心](docs/system-logs.md)合并工作 schema 并执行对应方言的 `drizzle/system-logs/001.*.sql`。同步权限定义后，按需授予日志查看和管理审计权限。局部通配不再包含审计及任务内容读取，Agent 密钥不能读取管理审计。系统任务登记 logCategory。回退时保留新增表与历史记录。

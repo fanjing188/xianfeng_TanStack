@@ -7,6 +7,7 @@
  */
 
 import {
+  bigint,
   boolean,
   index,
   int,
@@ -984,7 +985,48 @@ export const trafficVisitLog = table(
   ]
 );
 
+export const trafficCrawlerEvent = table(
+  'traffic_crawler_event',
+  {
+    id: varchar('id', { length: 36 }).primaryKey(),
+    observedAt: varchar('observed_at', { length: 24 }).notNull(),
+    host: varchar('host', { length: 260 }).notNull(),
+    safePath: varchar('safe_path', { length: 128 }).notNull(),
+    hasQuery: int('has_query').notNull(),
+    kind: varchar('kind', { length: 16 }).notNull(),
+    family: varchar('family', { length: 64 }).notNull(),
+    proof: varchar('proof', { length: 24 }).notNull(),
+    method: varchar('method', { length: 4 }).notNull(),
+    statusCode: int('status_code').notNull(),
+    durationMs: int('duration_ms'),
+    isHtml: int('is_html').notNull(),
+  },
+  (t) => [
+    // (260+128+64+24+36)*4 = 2048 bytes under utf8mb4 (InnoDB limit 3072).
+    index('idx_crawler_event_path').on(
+      t.host,
+      t.safePath,
+      t.family,
+      t.observedAt,
+      t.id
+    ),
+    index('idx_crawler_event_time').on(t.observedAt, t.id),
+  ]
+);
+
 export type TrafficHourlyStat = typeof trafficHourlyStat.$inferSelect;
 export type NewTrafficHourlyStat = typeof trafficHourlyStat.$inferInsert;
 export type TrafficVisitLog = typeof trafficVisitLog.$inferSelect;
 export type NewTrafficVisitLog = typeof trafficVisitLog.$inferInsert;
+
+export const trafficGoogleSync = table('traffic_google_sync', {
+  provider: varchar('provider', { length: 16 }).primaryKey().notNull(),
+  hours: int('hours').notNull(),
+  generation: varchar('generation', { length: 64 }),
+  leaseId: varchar('lease_id', { length: 64 }),
+  leaseUntil: bigint('lease_until', { mode: 'number' }),
+  lastAttempt: bigint('last_attempt', { mode: 'number' }),
+  lastSuccess: bigint('last_success', { mode: 'number' }),
+  state: varchar('state', { length: 64 }).notNull(),
+  snapshot: longtext('snapshot'),
+});

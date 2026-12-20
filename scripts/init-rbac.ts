@@ -55,6 +55,30 @@ const defaultPermissions = [
   },
 
   {
+    code: 'admin.analytics.traffic.google.manage',
+    resource: 'analytics.traffic.google',
+    action: 'manage',
+    title: 'Manage Google Traffic Connections',
+    description:
+      'Connect or disconnect Search Console and GA4 from a browser session',
+  },
+  {
+    code: 'admin.analytics.traffic.google.configure',
+    resource: 'analytics.traffic.google',
+    action: 'configure',
+    title: 'Configure Google Traffic OAuth',
+    description:
+      'Save dedicated Search Console or GA4 OAuth settings from a browser session',
+  },
+  {
+    code: 'admin.analytics.traffic.google.sync',
+    resource: 'analytics.traffic.google',
+    action: 'sync',
+    title: 'Sync Google Traffic Reports',
+    description:
+      'Run, schedule, or backfill Search Console and GA4 reports from a browser session',
+  },
+  {
     code: 'admin.analytics.traffic.read',
     resource: 'analytics.traffic',
     action: 'read',

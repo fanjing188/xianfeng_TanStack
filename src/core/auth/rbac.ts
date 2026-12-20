@@ -11,11 +11,25 @@ export enum RoleStatus {
   DELETED = 'deleted',
 }
 
+export const TRAFFIC_GOOGLE_MANAGE_PERMISSION =
+  'admin.analytics.traffic.google.manage';
+export const TRAFFIC_GOOGLE_CONFIGURE_PERMISSION =
+  'admin.analytics.traffic.google.configure';
+export const TRAFFIC_GOOGLE_SYNC_PERMISSION =
+  'admin.analytics.traffic.google.sync';
+
 export function matchPermission(
   permissionCode: string,
   permissionCodes: string[]
 ): boolean {
   if (permissionCodes.includes(permissionCode)) return true;
+  // A Google sync grant must be assigned explicitly, including for super admins.
+  if (permissionCode === TRAFFIC_GOOGLE_SYNC_PERMISSION) return false;
+  if (
+    permissionCode === TRAFFIC_GOOGLE_MANAGE_PERMISSION ||
+    permissionCode === TRAFFIC_GOOGLE_CONFIGURE_PERMISSION
+  )
+    return permissionCodes.includes('*');
   if (
     permissionCode === 'admin.logs.audit.read' ||
     permissionCode === 'admin.tasks.content' ||
