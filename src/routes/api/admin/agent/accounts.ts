@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { adminErrorResponse, readAdminJson } from '@/server/admin/execute';
 import {
   accessErrorToAdmin,
+  auditCredentialWrite,
   requireCredentialOwner,
 } from '@/server/admin/owner';
 import { z } from 'zod';
@@ -43,10 +44,9 @@ export const Route = createFileRoute('/api/admin/agent/accounts')({
             .strict()
             .parse(await readAdminJson(request));
           return respData(
-            await createAgent({
-              ...body,
-              operatorPermissions: actor.permissions,
-            }),
+            await auditCredentialWrite('agent_create', actor.userId, () =>
+              createAgent({ ...body, operatorPermissions: actor.permissions })
+            ),
             noStore
           );
         }),
@@ -57,17 +57,17 @@ export const Route = createFileRoute('/api/admin/agent/accounts')({
             .object({ id, name: name.optional(), roleIds: roleIds.optional() })
             .strict()
             .parse(await readAdminJson(request));
-          await updateAgent({
-            ...body,
-            operatorPermissions: actor.permissions,
-          });
+          await auditCredentialWrite('agent_update', actor.userId, () =>
+            updateAgent({ ...body, operatorPermissions: actor.permissions })
+          );
           return respOk();
         }),
       DELETE: ({ request }) =>
         run(async () => {
-          await requireCredentialOwner(request);
-          await deleteAgent(
-            id.parse(new URL(request.url).searchParams.get('id'))
+          const actor = await requireCredentialOwner(request);
+          const agentId = id.parse(new URL(request.url).searchParams.get('id'));
+          await auditCredentialWrite('agent_delete', actor.userId, () =>
+            deleteAgent(agentId)
           );
           return respOk();
         }),

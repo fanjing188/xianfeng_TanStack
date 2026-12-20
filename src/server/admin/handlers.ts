@@ -11,6 +11,7 @@ import * as guest from './handlers/guest';
 import * as guest_posts from './handlers/guest-posts';
 import * as guest_posts_id from './handlers/guest-posts-id';
 import * as invite_codes from './handlers/invite-codes';
+import { listLogs } from './handlers/logs';
 import * as orders from './handlers/orders';
 import * as orders_refund from './handlers/orders-refund';
 import * as permissions from './handlers/permissions';
@@ -64,6 +65,7 @@ export const handlers: Record<
   analytics_traffic_samples: analytics_traffic.samples,
   ai_tasks_list: tasks.list,
   ai_tasks_get: tasks.detail,
+  logs_list: listLogs,
   tasks_list: tasks.listRuns,
   tasks_get: tasks.runDetail,
   tasks_rejections: tasks.rejections,

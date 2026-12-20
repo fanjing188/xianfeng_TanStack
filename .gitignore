@@ -57,7 +57,8 @@ yarn-error.log*
 
 # database
 /data/
-/drizzle/
+/drizzle/*
+!/drizzle/system-logs/
 src/config/db/schema.ts
 
 # npm (project uses pnpm)

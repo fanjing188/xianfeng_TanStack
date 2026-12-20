@@ -344,7 +344,9 @@ function TaskFilters({
   onReset: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const types = taskTypes.map(({ key }) => key);
+  const types = taskTypes
+    .filter((type) => !type.logCategory)
+    .map(({ key }) => key);
   if (filters.typeKey && !types.includes(filters.typeKey))
     types.push(filters.typeKey);
   return (

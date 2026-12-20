@@ -3,6 +3,7 @@ export interface TaskType {
   name: string;
   names?: Readonly<Record<string, string>>;
   category: string;
+  logCategory?: 'sync' | 'scheduled' | 'other';
   timeoutSeconds: number;
   parameterFields: readonly string[];
   stages: readonly string[];
@@ -32,6 +33,8 @@ export function defineTaskType(
     !taskCode.test(result.key) ||
     !taskCode.test(result.category) ||
     !result.name.trim() ||
+    (result.logCategory !== undefined &&
+      !['sync', 'scheduled', 'other'].includes(result.logCategory)) ||
     !Number.isInteger(result.timeoutSeconds) ||
     result.timeoutSeconds < 1 ||
     result.timeoutSeconds > 31536000 ||

@@ -24,6 +24,7 @@ import {
   type AdminExecution,
 } from '@/config/db/schema';
 import { getUuid } from '@/lib/hash';
+import { safeLogId } from '@/lib/log-fields';
 
 /**
  * Agents are service accounts: `user.type = 'api'` rows with no login method,
@@ -341,5 +342,11 @@ export async function listExecutions({
       .offset((page - 1) * pageSize),
     db().select({ total: count() }).from(adminExecution).where(where),
   ]);
-  return { items, total: Number(total) };
+  return {
+    items: items.map((item: (typeof items)[number]) => ({
+      ...item,
+      targetId: safeLogId(item.targetId),
+    })),
+    total: Number(total),
+  };
 }

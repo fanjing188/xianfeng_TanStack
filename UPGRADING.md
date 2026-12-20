@@ -4,6 +4,10 @@ Read this when a project built from this template pulls newer template code.
 Entries are newest first. Apply **every entry dated after the template version
 the project last pulled**, oldest of those first.
 
+## 2026-12-20 日志与任务分离
+
+按[日志中心](docs/system-logs.md)合并工作 schema 并执行对应方言的 `drizzle/system-logs/001.*.sql`。同步权限定义后，按需授予日志查看和管理审计权限。局部通配不再包含审计及任务内容读取，Agent 密钥不能读取管理审计。系统任务登记 logCategory。回退时保留新增表与历史记录。
+
 ## 2026-12-20 任务诊断与认证页
 
 自定义任务面板需兼容新增的审核阶段与失败码，见 [AI 产品](docs/ai-product.md#审核与供应商诊断)。认证页禁止索引。Node 构建同步 vite.config.ts 和缓存插件，代理层应保留应用的响应头。无需数据库变更。回退时同步还原构建配置和插件。

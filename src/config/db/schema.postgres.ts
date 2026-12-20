@@ -787,6 +787,26 @@ export const adminExecution = table(
 
 export type AdminExecution = typeof adminExecution.$inferSelect;
 
+export const systemLog = table(
+  'system_log',
+  {
+    id: text('id').primaryKey(),
+    category: text('category').notNull(),
+    level: text('level').notNull(),
+    event: text('event').notNull(),
+    source: text('source').notNull(),
+    actorId: text('actor_id'),
+    code: text('code'),
+    reference: text('reference'),
+    durationMs: integer('duration_ms'),
+    createdAt: timestamp('created_at').notNull(),
+  },
+  (t) => [
+    index('idx_system_log_created').on(t.createdAt),
+    index('idx_system_log_category_created').on(t.category, t.createdAt),
+  ]
+);
+
 // Product events (paywall hits, plan picks, risk flags …) that no other table
 // records. Kinds are registered in src/config/events.ts; written through
 // recordEvent() (server) or track() (client, registered kinds only). Shown in

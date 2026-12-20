@@ -354,6 +354,20 @@ const defaultPermissions = [
     description: 'Delete AI tasks',
   },
   {
+    code: 'admin.logs.read',
+    resource: 'logs',
+    action: 'read',
+    title: 'Read system logs',
+    description: 'View system events, synchronization and scheduled jobs',
+  },
+  {
+    code: 'admin.logs.audit.read',
+    resource: 'logs.audit',
+    action: 'read',
+    title: 'Read administrative audit logs',
+    description: 'View administrative write operations',
+  },
+  {
     code: 'admin.tasks.read',
     resource: 'tasks',
     action: 'read',

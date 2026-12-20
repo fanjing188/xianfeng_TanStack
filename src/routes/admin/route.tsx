@@ -16,6 +16,7 @@ import {
   Home,
   LayoutDashboard,
   ListChecks,
+  ScrollText,
   Settings,
   Shield,
 } from 'lucide-react';
@@ -38,10 +39,14 @@ const checkAdminPage = createServerFn()
     if (url.origin !== new URL(request.url).origin) {
       return { access: 'denied' as const };
     }
-    const { access, activity } = await resolveAdminPage(request, url.pathname);
+    const { access, activity, logs } = await resolveAdminPage(
+      request,
+      url.pathname
+    );
     return {
       access,
       activity,
+      logs,
       signInHref:
         access === 'sign-in' ? getAdminSignInHref(request, url) : null,
     };
@@ -49,10 +54,11 @@ const checkAdminPage = createServerFn()
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: async ({ location }) => {
-    const { access, signInHref, activity } = await checkAdminPage({
+    const { access, signInHref, activity, logs } = await checkAdminPage({
       data: location.publicHref,
     });
-    if (access === 'allowed') return { activity: activity ?? [] };
+    if (access === 'allowed')
+      return { activity: activity ?? [], logs: logs ?? false };
     if (signInHref) throw redirect({ href: signInHref, reloadDocument: true });
     throw notFound();
   },
@@ -60,7 +66,7 @@ export const Route = createFileRoute('/admin')({
 });
 
 function AdminLayout() {
-  const { activity } = Route.useRouteContext();
+  const { activity, logs } = Route.useRouteContext();
   const group = m['common.systems.admin']();
   const navItems = [
     {
@@ -94,6 +100,12 @@ function AdminLayout() {
       group,
     },
     {
+      href: '/admin/logs',
+      label: m['admin.logs.title'](),
+      icon: ScrollText,
+      group,
+    },
+    {
       href: '/admin/payments',
       label: m['admin.nav.billing'](),
       icon: CreditCard,
@@ -119,7 +131,8 @@ function AdminLayout() {
   ];
 
   const allowed = (href: string) =>
-    sitePathAccess(href, capabilities) === 'allowed';
+    sitePathAccess(href, capabilities) === 'allowed' &&
+    (href !== '/admin/logs' || logs);
   const visibleItems = navItems.flatMap<(typeof navItems)[number]>((item) => {
     if (!item.items) return allowed(item.href) ? [item] : [];
     const items = item.items.filter((child) => allowed(child.href));

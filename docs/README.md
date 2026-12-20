@@ -14,22 +14,22 @@
 
 ## 按目标选入口
 
-| 目标                         | 先读                                                                                                                                                | 交付重点                                                     |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| 从产品需求启动新站           | [quick-start](../.claude/skills/quick-start/SKILL.md)                                                                                               | 按需选能力，免登录工具跳过账号与数据库初始化                 |
-| 配置服务、排错或续办         | [自主配置](agent-configuration.md)、[字段](provider-setup.md)、[状态](configuration-guide.md)                                                       | 查缺项、执行、验证，必要时交接                               |
-| 判断需要哪些服务             | [产品能力矩阵](product-capabilities.md)                                                                                                             | 按实际输入输出、保存和收费方式推荐                           |
-| AI 生图、写作、视频          | [AI 专项](ai-product.md)、[任务系统](task-system.md)                                                                                                | 核对真实渠道、审核覆盖、私有结果和费用                       |
-| 规划公开页面与内链           | [SEO 规划](seo-planning.md)                                                                                                                         | 合并相同意图，明确主页面和收录范围                           |
-| 改文案或检查搜索展示         | [页面验收](../.claude/skills/launch-audit/SKILL.md)                                                                                                 | 选 copy 或 seo，核对真实页面及各语言版本                     |
-| 上线后复盘                   | [站点运营](site-operations.md)                                                                                                                      | 根据已授权数据分析问题，记录一次可验证的调整                 |
-| 修复缺陷、迭代已有功能       | [项目进度](PROGRESS.md) 和最近的同类实现                                                                                                            | 先复现，沿页面、API、服务、数据库定位，补回归用例            |
-| 新增业务 API 或页面          | [new-module](../.claude/skills/new-module/SKILL.md)、[new-page](../.claude/skills/new-page/SKILL.md)                                                | 服务端鉴权与校验，双语页面，覆盖空态和失败态                 |
-| 提交后台任务、接收回调或轮询 | [new-task](../.claude/skills/new-task/SKILL.md) 和 [接入规范](task-system.md)                                                                       | 先确定受理与终态，复用已有 AI 流程，其他类型按需注册         |
-| 后台排查任务                 | [Agent 接口](admin-agent.md) 和 [xianfeng-tanstack-admin](../.claude/skills/xianfeng-tanstack-admin/SKILL.md)                                       | 先发现授权操作，分开查正式任务、日志和未受理记录             |
-| 工具站设计、页面内容         | [design-theme](../.claude/skills/design-theme/SKILL.md)、[new-static-page](../.claude/skills/new-static-page/SKILL.md)                              | 先读 [P0 设计规范](design-system.md)，检查桌面和手机         |
-| 子站同步母模板               | [升级说明](../UPGRADING.md)                                                                                                                         | `pnpm template:status` 找基线，`pnpm template:diff` 预览差异 |
-| 上线前验收                   | [launch-audit](../.claude/skills/launch-audit/SKILL.md)、[容器构建](container-build.md)、[Cloudflare](../.claude/skills/deploy-cloudflare/SKILL.md) | 分开报告本地验证、构建、迁移和发布状态                       |
+| 目标                         | 先读                                                                                                                                                | 交付重点                                                               |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 从产品需求启动新站           | [quick-start](../.claude/skills/quick-start/SKILL.md)                                                                                               | 按需选能力，免登录工具跳过账号与数据库初始化                           |
+| 配置服务、排错或续办         | [自主配置](agent-configuration.md)、[字段](provider-setup.md)、[状态](configuration-guide.md)                                                       | 查缺项、执行、验证，必要时交接                                         |
+| 判断需要哪些服务             | [产品能力矩阵](product-capabilities.md)                                                                                                             | 按实际输入输出、保存和收费方式推荐                                     |
+| AI 生图、写作、视频          | [AI 专项](ai-product.md)、[任务系统](task-system.md)                                                                                                | 核对真实渠道、审核覆盖、私有结果和费用                                 |
+| 规划公开页面与内链           | [SEO 规划](seo-planning.md)                                                                                                                         | 合并相同意图，明确主页面和收录范围                                     |
+| 改文案或检查搜索展示         | [页面验收](../.claude/skills/launch-audit/SKILL.md)                                                                                                 | 选 copy 或 seo，核对真实页面及各语言版本                               |
+| 上线后复盘                   | [站点运营](site-operations.md)                                                                                                                      | 根据已授权数据分析问题，记录一次可验证的调整                           |
+| 修复缺陷、迭代已有功能       | [项目进度](PROGRESS.md) 和最近的同类实现                                                                                                            | 先复现，沿页面、API、服务、数据库定位，补回归用例                      |
+| 新增业务 API 或页面          | [new-module](../.claude/skills/new-module/SKILL.md)、[new-page](../.claude/skills/new-page/SKILL.md)                                                | 服务端鉴权与校验，双语页面，覆盖空态和失败态                           |
+| 提交后台任务、接收回调或轮询 | [new-task](../.claude/skills/new-task/SKILL.md) 和 [接入规范](task-system.md)                                                                       | 先确定受理与终态，复用已有 AI 流程，其他类型按需注册                   |
+| 后台排查任务                 | [Agent 接口](admin-agent.md) 和 [xianfeng-tanstack-admin](../.claude/skills/xianfeng-tanstack-admin/SKILL.md)                                       | 先发现授权操作，分开查正式任务、[系统日志](system-logs.md)和未受理记录 |
+| 工具站设计、页面内容         | [design-theme](../.claude/skills/design-theme/SKILL.md)、[new-static-page](../.claude/skills/new-static-page/SKILL.md)                              | 先读 [P0 设计规范](design-system.md)，检查桌面和手机                   |
+| 子站同步母模板               | [升级说明](../UPGRADING.md)                                                                                                                         | `pnpm template:status` 找基线，`pnpm template:diff` 预览差异           |
+| 上线前验收                   | [launch-audit](../.claude/skills/launch-audit/SKILL.md)、[容器构建](container-build.md)、[Cloudflare](../.claude/skills/deploy-cloudflare/SKILL.md) | 分开报告本地验证、构建、迁移和发布状态                                 |
 
 ## 按需查阅
 

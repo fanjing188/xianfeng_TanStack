@@ -1,3 +1,5 @@
+import { recordSystemLog } from '@/server/system-log';
+
 import { AccessError } from '@/modules/admin-access/service';
 
 import {
@@ -26,4 +28,37 @@ export async function requireCredentialOwner(request: Request) {
 
 export function accessErrorToAdmin(error: unknown) {
   return error instanceof AccessError ? new AdminError(error.message) : error;
+}
+
+type CredentialWrite =
+  | 'agent_create'
+  | 'agent_update'
+  | 'agent_delete'
+  | 'agent_key_create'
+  | 'agent_key_revoke';
+
+export async function auditCredentialWrite<T>(
+  event: CredentialWrite,
+  actorId: string,
+  write: () => Promise<T>
+): Promise<T> {
+  const entry = {
+    category: 'audit',
+    source: 'admin_agent',
+    event,
+    actorId,
+  } as const;
+  let result: T;
+  try {
+    result = await write();
+  } catch (cause) {
+    await recordSystemLog({
+      ...entry,
+      level: cause instanceof AccessError ? 'warning' : 'error',
+      code: 'credential_write_failed',
+    });
+    throw cause;
+  }
+  await recordSystemLog({ ...entry, level: 'success' });
+  return result;
 }

@@ -1109,6 +1109,51 @@ test('browser sessions still read and write, while foreign origins and bad beare
     401
   );
   assert.equal((await write('http://localhost:3000')).status, 200);
+  const { Route: accountsRoute } =
+    await import('../src/routes/api/admin/agent/accounts');
+  const { POST: createAgent } = accountsRoute.options.server!.handlers as {
+    POST: (context: { request: Request }) => Promise<Response>;
+  };
+  const create = await createAgent({
+    request: new Request('http://localhost:3000/api/admin/agent/accounts', {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        Origin: 'http://localhost:3000',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'New system log fixture', roleIds: [] }),
+    }),
+  });
+  assert.equal(create.status, 200);
+  const logs = (headers: Record<string, string>) =>
+    runAdminRoute('logs_list', {
+      request: new Request(
+        'http://localhost:3000/api/admin/logs?category=audit&q=agent_create',
+        {
+          headers,
+        }
+      ),
+    });
+  const journal = await logs({ Cookie: cookie });
+  assert.equal(journal.status, 200);
+  const entry = (await journal.json()).data.items[0];
+  assert.equal(entry.event, 'agent_create');
+  assert.equal(entry.level, 'success');
+  assert.equal(entry.source, 'admin_agent');
+  assert.doesNotMatch(JSON.stringify(entry), /New system log fixture|roleIds/);
+  assert.equal(
+    (await logs({ Authorization: `Bearer ${fullToken}` })).status,
+    403
+  );
+  const logsPage = 'http://localhost:3000/private-test-panel/logs';
+  assert.equal(
+    await getAdminPageAccess(
+      new Request(logsPage, { headers: { Cookie: cookie } }),
+      '/private-test-panel/logs'
+    ),
+    'allowed'
+  );
 });
 test('legacy MCP clients can initialize and list tools on the stateless HTTP endpoint', async () => {
   async function rpc(body: unknown) {

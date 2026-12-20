@@ -432,6 +432,26 @@ export const adminOperations: AdminOperation[] = [
     z.object({ id }).strict()
   ),
   op(
+    'logs_list',
+    'Read system logs. Administrative writes require admin.logs.audit.read and a browser session.',
+    'logs.read',
+    'GET',
+    'logs',
+    z
+      .object({
+        ...page,
+        ...taskDateRange,
+        category: z
+          .enum(['sync', 'scheduled', 'exception', 'audit', 'other'])
+          .optional(),
+        level: z.enum(['success', 'warning', 'error', 'pending']).optional(),
+        source: id.optional(),
+        actor: id.optional(),
+        q: z.string().trim().min(1).max(200).optional(),
+      })
+      .strict()
+  ),
+  op(
     'tasks_list',
     'List task runs with filtered totals. Dates are UTC milliseconds, until exclusive.',
     'tasks.read',
@@ -904,7 +924,10 @@ export const adminOperations: AdminOperation[] = [
 ];
 
 export const adminScopes = [
-  ...new Set(adminOperations.map((operation) => operation.permission)),
+  ...new Set([
+    ...adminOperations.map((operation) => operation.permission),
+    'admin.logs.audit.read',
+  ]),
 ].sort();
 export const envelopeSchema = {
   type: 'object',

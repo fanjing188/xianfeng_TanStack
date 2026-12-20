@@ -23,6 +23,8 @@ export const Route = createFileRoute('/api/admin/agent/audit')({
               scope: z.enum(['agents', 'all']).default('agents'),
             })
             .parse(Object.fromEntries(new URL(request.url).searchParams));
+          if (input.scope === 'all' && !actor.tokenId)
+            requirePermission(actor, 'admin.logs.audit.read');
           return respData(
             // Browser admins see every agent's history (optionally one
             // agent's); an agent key only ever sees its own.

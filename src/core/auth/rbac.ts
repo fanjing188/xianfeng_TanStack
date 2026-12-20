@@ -17,8 +17,10 @@ export function matchPermission(
 ): boolean {
   if (permissionCodes.includes(permissionCode)) return true;
   if (
-    permissionCode.startsWith('admin.rewards.') &&
-    permissionCode !== 'admin.rewards.read'
+    permissionCode === 'admin.logs.audit.read' ||
+    permissionCode === 'admin.tasks.content' ||
+    (permissionCode.startsWith('admin.rewards.') &&
+      permissionCode !== 'admin.rewards.read')
   )
     return permissionCodes.includes('*');
   const parts = permissionCode.split('.');

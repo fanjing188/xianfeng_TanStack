@@ -28,6 +28,7 @@ import {
   getAdminPageAccess,
   getAdminSignInHref,
 } from './server/admin/page-access';
+import { observeRequestErrors } from './server/request-errors';
 
 const adminReturnPath = /^\/(?:zh\/)?(?:sign-in|sign-up|verify-email)\/?$/;
 
@@ -102,13 +103,24 @@ export default {
     // the same db client too.
     return capabilities.database
       ? runWithDbScope(async () => {
-          const response = await handleRequest(req);
-          if (capabilities.trafficAnalytics) {
-            const { observeServerRequest } =
-              await import('@/server/traffic/collector');
-            await observeServerRequest(req, response);
-          }
-          return response;
+          const serve = async () => {
+            const response = await handleRequest(req);
+            if (capabilities.trafficAnalytics) {
+              const { observeServerRequest } =
+                await import('@/server/traffic/collector');
+              await observeServerRequest(req, response);
+            }
+            return response;
+          };
+          if (!capabilities.admin) return serve();
+          return observeRequestErrors(
+            serve,
+            async (entry) => {
+              const { recordSystemLog } = await import('./server/system-log');
+              await recordSystemLog(entry);
+            },
+            performance.now()
+          );
         })
       : handleRequest(req);
   },

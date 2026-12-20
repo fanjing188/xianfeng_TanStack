@@ -23,7 +23,11 @@ export const adminPageHeaders = {
 
 export async function resolveAdminPage(request: Request, pathname: string) {
   const panel = getAdminPanelPath();
-  const denied = { access: 'denied' as const, activity: [] as string[] };
+  const denied = {
+    access: 'denied' as const,
+    activity: [] as string[],
+    logs: false,
+  };
   if (
     !hasPathPrefix(pathname, panel) ||
     ['/guest', '/rewards'].some((k) => hasPathPrefix(pathname, panel + k)) ||
@@ -39,13 +43,15 @@ export async function resolveAdminPage(request: Request, pathname: string) {
     !matchPermission('admin.analytics.traffic.read', codes)
   )
     return denied;
+  const logs = matchPermission('admin.logs.read', codes);
+  if (hasPathPrefix(pathname, panel + '/logs') && !logs) return denied;
   const activity = activityAccess(codes);
   if (
     hasPathPrefix(pathname, panel + '/activities') &&
     !activity.some((k) => k.endsWith('.read'))
   )
     return denied;
-  return { access: 'allowed' as const, activity };
+  return { access: 'allowed' as const, activity, logs };
 }
 export async function getAdminPageAccess(request: Request, pathname: string) {
   return (await resolveAdminPage(request, pathname)).access;

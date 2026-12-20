@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { adminErrorResponse, readAdminJson } from '@/server/admin/execute';
 import {
   accessErrorToAdmin,
+  auditCredentialWrite,
   requireCredentialOwner,
 } from '@/server/admin/owner';
 import { AdminError } from '@/server/admin/types';
@@ -17,7 +18,7 @@ export const Route = createFileRoute('/api/admin/agent/keys')({
     handlers: {
       POST: async ({ request }) => {
         try {
-          await requireCredentialOwner(request);
+          const actor = await requireCredentialOwner(request);
           const body = z
             .object({
               agentId: id,
@@ -35,7 +36,12 @@ export const Route = createFileRoute('/api/admin/agent/keys')({
           )
             throw new AdminError('Expiry must be within the next 365 days');
           // The key is returned exactly once; only its hash is stored.
-          return respData(await createAgentKey({ ...body, expiresAt }), {
+          const key = await auditCredentialWrite(
+            'agent_key_create',
+            actor.userId,
+            () => createAgentKey({ ...body, expiresAt })
+          );
+          return respData(key, {
             headers: { 'Cache-Control': 'no-store' },
           });
         } catch (error) {
@@ -44,9 +50,10 @@ export const Route = createFileRoute('/api/admin/agent/keys')({
       },
       DELETE: async ({ request }) => {
         try {
-          await requireCredentialOwner(request);
-          await revokeAgentKey(
-            id.parse(new URL(request.url).searchParams.get('id'))
+          const actor = await requireCredentialOwner(request);
+          const keyId = id.parse(new URL(request.url).searchParams.get('id'));
+          await auditCredentialWrite('agent_key_revoke', actor.userId, () =>
+            revokeAgentKey(keyId)
           );
           return respOk();
         } catch (error) {
