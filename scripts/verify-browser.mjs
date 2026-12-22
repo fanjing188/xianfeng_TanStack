@@ -824,10 +824,11 @@ async function verifyVisitors(browser, origin, dbPath, output, operator) {
     });
     const saved = await settings.json();
     assert.equal(saved.code, 0, saved.message);
+    const campaignId = crypto.randomUUID();
     const campaign = await admin.request.put(endpoint, {
       headers: { origin },
       data: {
-        id: crypto.randomUUID(),
+        id: campaignId,
         revision: 0,
         name: 'Guest trial',
         status: 'active',
@@ -855,11 +856,11 @@ async function verifyVisitors(browser, origin, dbPath, output, operator) {
       await dashboard.goto(origin + '/admin/activities?kind=guest', {
         waitUntil: 'networkidle',
       });
-      await dashboard
-        .locator('article')
-        .getByRole('button', { name: 'Guest trial', exact: true })
-        .last()
-        .click();
+      const row = dashboard.locator(
+        `button[data-campaign="guest:${campaignId}"]`
+      );
+      await expect(row.locator('strong')).toHaveText('Guest trial');
+      await row.click();
       await expect(
         dashboard.getByRole('progressbar', { name: /Today’s uses|今日次数/ })
       ).toBeVisible();
@@ -873,7 +874,7 @@ async function verifyVisitors(browser, origin, dbPath, output, operator) {
         })
       ).toBeVisible();
       await dashboard
-        .getByRole('button', { name: /Risk & budget|风控与预算/ })
+        .getByRole('button', { name: /^Risk settings$|^风控设置$/ })
         .click();
       await expect(dashboard.locator('form').first()).toBeVisible();
       await dashboard
