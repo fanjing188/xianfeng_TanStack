@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 
-import { gateCommands, gatePlan } from './gate-plan.mjs';
+import { gateCommands, gateEnvironment, gatePlan } from './gate-plan.mjs';
 import { copyWorkingTree } from './working-copy.mjs';
 
 const working = process.argv.includes('--working');
@@ -61,14 +61,7 @@ try {
     working ? 'Working tree checks:' : 'Index checks:',
     commands.join(' ')
   );
-  const env = { ...process.env, DATABASE_PROVIDER: 'sqlite', NODE_ENV: 'test' };
-  // Git hooks export the parent repository and index even when a child uses a different cwd.
-  for (const key of Object.keys(env))
-    if (key.startsWith('GIT_')) delete env[key];
-  delete env.ATOMIC_PG_URL;
-  delete env.ATOMIC_D1;
-  delete env.DATABASE_URL;
-  delete env.ENV_FILE;
+  const env = gateEnvironment(process.env);
   const scripts = JSON.parse(
     readFileSync(join(snapshot, 'package.json'), 'utf8')
   ).scripts;

@@ -52,6 +52,8 @@
 
 安装依赖并启用 Husky 后，提交时先格式化和扫描暂存差异，再运行 `pnpm check:staged`。手工运行前先暂存本次改动。`pnpm check:all` 对 Git 索引快照运行全部门禁套件。两者使用临时 SQLite 工作副本，未暂存内容和站点私有配置不参与快照。首次编译翻译可能需要下载 Inlang 插件。
 
+工作区和索引的门禁子进程均移除 `ACTIVITY_TEST_PG_URL`、`ATOMIC_PG_URL` 和 `ATOMIC_D1`。需要验证其他数据库时，单独运行获准的专项。直接执行 `pnpm test:activities` 会读取 `ACTIVITY_TEST_PG_URL`，本地 SQLite 验收前应确认该变量未设置。
+
 - [指南检查](../scripts/check-guides.mjs)按 UTF-8 字节检查 AGENTS.md 的 24 KiB 预算、末尾标记、核心章节和 18 组约束。同步检查本地链接与章节、命令、模块索引和 Skill 导航。真实工作树另查三个共享 Skill 入口。规则变更应在[回归测试](../tests/guide-rules.test.ts)中证明误删会失败，并人工核对条件、例外、授权和原意。检查通过无法证明某个 Agent 实际读完或理解了全文。
 - 每次检查任务注册和写入口。数据库契约核对三个模板的表名、字段名、可空性、主键和列唯一性。索引、外键、默认值、类型差异和真实迁移另行审查。
 - 架构门禁拦截 API 直连 `db()`、跨模块私自导入、前端越层与裸 `fetch`、`db().transaction()`、绕过统一 AI 流程、非 `legacy` 站未登记 `/api/*` 门控、工具注册表及双语键漂移。

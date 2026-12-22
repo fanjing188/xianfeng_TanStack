@@ -78,3 +78,17 @@ export function gateCommands(suites) {
     ...new Set(suites.map((name) => 'test:' + name)),
   ];
 }
+
+// Hooks export the parent repository and index even when a child changes cwd.
+// Only explicitly invoked suites may opt into D1 or PostgreSQL.
+export function gateEnvironment(parent) {
+  const env = { ...parent, DATABASE_PROVIDER: 'sqlite', NODE_ENV: 'test' };
+  for (const key of Object.keys(env))
+    if (key.startsWith('GIT_')) delete env[key];
+  delete env.ACTIVITY_TEST_PG_URL;
+  delete env.ATOMIC_PG_URL;
+  delete env.ATOMIC_D1;
+  delete env.DATABASE_URL;
+  delete env.ENV_FILE;
+  return env;
+}

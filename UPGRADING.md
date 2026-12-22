@@ -6,6 +6,8 @@
 
 移植时一起更新 `AGENTS.md`、仓库 Skill、[开发导航](docs/README.md)、指南检查与门禁测试，以及 `package.json` 中的测试脚本。保留子站自己的规则和工具入口。主文件不超过 24 KiB，正文在唯一结束标记之前，较长的站点示例放专题文件。自有模块同步登记在[架构目录](docs/architecture.md)，自有 Skill 加入导航。检查 Claude 引用和三个共享 Skill 入口后执行 `pnpm check:guides` 和 `pnpm test:gates`。本条不涉及业务 API、数据库、权限、密钥或部署。
 
+同步活动自动选测时一并更新 `scripts/gate-plan.mjs` 和 `scripts/check-gates.mjs`。默认门禁隔离活动测试的 PostgreSQL 地址，已授权的独立专项仍可显式指定测试库。
+
 ## 2026-12-20 后台细分权限与活动运营
 
 查阅[权限边界](docs/admin-access-boundaries.md)、[活动与防刷](docs/rewards.md)和[购包加赠](docs/pack-promotions.md)。现有站点同步权限定义后，按职责补充 admin.access、活动风控读写、购包读取及写入等单项权限。原有局部通配不再继承退款、重置密码等敏感权限。不要重置现有角色。账本回收优先原订单，再按到期顺序。

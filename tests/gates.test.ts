@@ -10,7 +10,11 @@ import {
   checkToolsRegistryParity,
 } from '../scripts/arch';
 import { checkRoutes, checkSchemas } from '../scripts/contracts';
-import { gateCommands, gatePlan } from '../scripts/gate-plan.mjs';
+import {
+  gateCommands,
+  gateEnvironment,
+  gatePlan,
+} from '../scripts/gate-plan.mjs';
 import * as sqlite from '../src/config/db/schema.sqlite';
 import { adminOperations } from '../src/lib/admin-operations';
 
@@ -292,6 +296,26 @@ test('crawler activity and Google sign-in do not select the new feature suites',
     ]),
     ['admin']
   );
+});
+
+test('snapshot gates isolate activity and atomic database settings without changing the parent', () => {
+  const parent = Object.freeze({
+    PATH: '/local/bin',
+    NODE_ENV: 'development',
+    GIT_INDEX_FILE: 'parent-index',
+    GIT_DIR: 'parent-repo',
+    DATABASE_PROVIDER: 'postgresql',
+    DATABASE_URL: 'parent-db',
+    ENV_FILE: 'parent-env',
+    ACTIVITY_TEST_PG_URL: 'activity-test-db',
+    ATOMIC_PG_URL: 'atomic-test-db',
+    ATOMIC_D1: '1',
+  });
+  assert.deepEqual(gateEnvironment(parent), {
+    PATH: parent.PATH,
+    NODE_ENV: 'test',
+    DATABASE_PROVIDER: 'sqlite',
+  });
 });
 
 test('full gates cover all default suites and keep D1 and PostgreSQL opt-in', () => {
