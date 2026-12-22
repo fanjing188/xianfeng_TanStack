@@ -10,7 +10,7 @@ import {
   checkToolsRegistryParity,
 } from '../scripts/arch';
 import { checkRoutes, checkSchemas } from '../scripts/contracts';
-import { gatePlan } from '../scripts/gate-plan.mjs';
+import { gateCommands, gatePlan } from '../scripts/gate-plan.mjs';
 import * as sqlite from '../src/config/db/schema.sqlite';
 import { adminOperations } from '../src/lib/admin-operations';
 
@@ -183,4 +183,135 @@ test('guest and promotion changes trigger the tasks/guest-access test suite', ()
       new Set(['tasks', 'admin', 'payment', 'atomic'])
     );
   }
+});
+
+test('activity paths select activity and settlement suites even on deletion', () => {
+  for (const [file, admin] of [
+    ['src/config/activity-engines.ts', true],
+    ['src/core/activity-types.ts', true],
+    ['src/core/activity-risk-policy.ts', true],
+    ['src/server/guest/activity-risk.ts', true],
+    ['src/modules/rewards/policy.ts', false],
+    ['src/routes/api/rewards/claim.ts', false],
+    ['src/routes/admin/-signup-bonus.tsx', true],
+    ['tests/signup-window.test.ts', false],
+    ['tests/rewards-policy.test.ts', false],
+    ['src/modules/payment/pack-promos.ts', false],
+    ['src/routes/api/payment/pack-offers.ts', false],
+    ['src/routes/api/admin/pack-promos.ts', true],
+  ] as const) {
+    const plan = gatePlan([{ file, source: '' }]);
+    for (const suite of ['activities', 'payment', 'atomic']) {
+      assert.ok(plan.includes(suite), `${file} needs ${suite}`);
+    }
+    assert.equal(plan.includes('admin'), admin, file);
+  }
+});
+
+test('shared files also select activity suites from added or removed activity code', () => {
+  for (const source of [
+    '+ const engine = getActivityEngine(key);',
+    '+ validate(activityTypeId);',
+    '- await authorizeActivityRisk(input);',
+    '+ return claimReward(request);',
+    '- const startsAt = config.initial_credits_start;',
+    '+ const terms = await resolvePackCheckoutTerms(input);',
+    "- code: 'admin.promotions.pack.write',",
+  ]) {
+    const plan = gatePlan([{ file: 'src/product/custom.ts', source }]);
+    for (const suite of ['activities', 'payment', 'atomic']) {
+      assert.ok(plan.includes(suite), `${source} needs ${suite}`);
+    }
+    if (/admin\.|activity(?:engine|type|risk)/i.test(source))
+      assert.ok(plan.includes('admin'), source);
+  }
+});
+
+test('Google traffic paths select both traffic suites even on deletion', () => {
+  for (const [file, admin] of [
+    ['src/server/traffic/google-connection.ts', true],
+    ['src/server/traffic/google-sync.ts', false],
+    ['src/server/traffic/ga-report.ts', false],
+    ['src/server/traffic/search-console-dates.ts', false],
+    ['src/modules/traffic/sync-storage.ts', false],
+    ['src/routes/api/traffic-google/callback.ts', true],
+    ['src/routes/api/admin/analytics/traffic/google/search.ts', true],
+    ['src/routes/admin/-traffic-connections.tsx', true],
+    ['scripts/bootstrap-google-sync.ts', true],
+    ['tests/rbac-google-sync-bootstrap.test.ts', true],
+    ['tests/traffic-ga.test.ts', false],
+  ] as const) {
+    const plan = gatePlan([{ file, source: '' }]);
+    assert.ok(plan.includes('traffic'), file);
+    assert.ok(plan.includes('traffic:google'), file);
+    assert.equal(plan.includes('admin'), admin, file);
+  }
+});
+
+test('shared files also select Google traffic suites from added or removed Google traffic code', () => {
+  for (const source of [
+    '+ startGoogleSyncScheduler();',
+    '- if (capabilities.googleTrafficSync) start();',
+    "- key: 'traffic_google_sync',",
+    "- code: 'admin.analytics.traffic.google.configure',",
+    '+ enforce(TRAFFIC_GOOGLE_SYNC_PERMISSION);',
+  ]) {
+    const plan = gatePlan([{ file: 'src/product/custom.ts', source }]);
+    assert.ok(plan.includes('traffic'), source);
+    assert.ok(plan.includes('traffic:google'), source);
+    if (/admin\.|PERMISSION/.test(source)) {
+      assert.ok(plan.includes('admin'), source);
+    }
+  }
+});
+
+test('crawler activity and Google sign-in do not select the new feature suites', () => {
+  for (const { file, suites } of [
+    { file: 'src/lib/crawler-activity.ts', suites: [] },
+    { file: 'tests/crawler-activity.test.ts', suites: [] },
+    { file: 'src/routes/admin/-crawler-activity.tsx', suites: ['admin'] },
+    { file: 'src/components/google-one-tap.tsx', suites: [] },
+    { file: 'src/core/auth/index.ts', suites: ['admin'] },
+    { file: 'src/server/traffic/googlebot-verifier.ts', suites: ['traffic'] },
+    { file: 'tests/googlebot-verifier.test.ts', suites: [] },
+  ]) {
+    const source = readFileSync(file, 'utf8');
+    const plan = gatePlan([{ file, source: '' }]);
+    assert.deepEqual(plan, suites, file);
+    const withSource = gatePlan([{ file, source }]);
+    for (const suite of ['activities', 'traffic:google']) {
+      assert.ok(!withSource.includes(suite), file);
+    }
+  }
+  assert.deepEqual(
+    gatePlan([
+      {
+        file: 'src/core/auth/index.ts',
+        source: '+ socialProviders.google = { clientId, clientSecret };',
+      },
+    ]),
+    ['admin']
+  );
+});
+
+test('full gates cover all default suites and keep D1 and PostgreSQL opt-in', () => {
+  const commands = gateCommands(gatePlan([], true));
+  for (const suite of [
+    'activities',
+    'admin',
+    'ai',
+    'atomic',
+    'gates',
+    'guest-posts',
+    'moderation',
+    'payment',
+    'product',
+    'tasks',
+    'traffic',
+    'traffic:google',
+  ]) {
+    assert.equal(commands.filter((name) => name === `test:${suite}`).length, 1);
+  }
+  assert.ok(!commands.includes('test:atomic:d1'));
+  assert.ok(!commands.includes('test:atomic:pg'));
 });

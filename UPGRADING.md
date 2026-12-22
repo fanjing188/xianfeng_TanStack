@@ -1,8 +1,10 @@
 # Upgrading an existing project
 
-Read this when a project built from this template pulls newer template code.
-Entries are newest first. Apply **every entry dated after the template version
-the project last pulled**, oldest of those first.
+派生站同步母模板时，先核实站点已接收的模板提交和本次目标提交。按实际提交范围、站点能力和已处理记录选取下方条目，再按依赖顺序应用。条目日期用于查阅，升级范围由 Git 提交及站点实际状态决定。
+
+## 2026-12-22 开发规则与指南门禁
+
+移植时一起更新 `AGENTS.md`、仓库 Skill、[开发导航](docs/README.md)、指南检查与门禁测试，以及 `package.json` 中的测试脚本。保留子站自己的规则和工具入口。主文件不超过 24 KiB，正文在唯一结束标记之前，较长的站点示例放专题文件。自有模块同步登记在[架构目录](docs/architecture.md)，自有 Skill 加入导航。检查 Claude 引用和三个共享 Skill 入口后执行 `pnpm check:guides` 和 `pnpm test:gates`。本条不涉及业务 API、数据库、权限、密钥或部署。
 
 ## 2026-12-20 后台细分权限与活动运营
 
@@ -53,39 +55,16 @@ the project last pulled**, oldest of those first.
 
 ## How to upgrade (every time)
 
-1. **Find the baseline.** The last template commit the project took. Check
-   `git log` for a `Template-sync:` trailer. If there isn't one, use the date of
-   the last template pull.
-2. **Bring the code over.** Merge or cherry-pick the template changes. When a
-   file conflicts, keep the project's own changes, but re-apply the template's
-   fixes inside it. Never keep the project's old copy of one service while
-   taking the template's new copy of a service that depends on it, or the build
-   breaks. Pairs that must move together are listed in each entry.
-3. **Port the schema by hand.** `src/config/db/schema.ts` is the project's
-   gitignored working copy, so pulling does not update it. Diff the template's
-   `schema.<dialect>.ts` against the previous version and copy the new
-   columns and tables into `schema.ts`.
-4. **Apply the schema.**
-   - Dev: `pnpm db:push`.
-   - Production: `pnpm db:generate`, review the SQL, then `pnpm db:migrate`.
-   - Cloudflare D1: re-run `/deploy-cloudflare`. Its Phase 4 generates and
-     applies migrations.
-5. **Register new permissions.** Run `pnpm admin:token sync-permissions`. It
-   adds missing operation permission rows and never changes role assignments.
-   Re-running `/deploy-cloudflare` does **not** do this, because it skips RBAC
-   once roles exist. For remote D1, run the command against the local D1 copy
-   and apply the `INSERT OR IGNORE` dump, the same way Phase 4.5 of that skill
-   does. `super_admin` holds `*` and works without this step. You only need the
-   new rows to grant new permissions to other roles.
-6. **Install and verify.** Run `pnpm install`, `pnpm build`, and the
-   `pnpm test:*` scripts. On Workers, also run `pnpm cf:build`.
-7. **Record the sync.** End the upgrade commit with
-   `Template-sync: <template sha>`.
-8. **Hand over what code can't do.** Some items need the project owner:
-   deployment env vars, running migrations on production, re-entering
-   secrets. List every such unchecked item to the user when the upgrade is
-   done, with the exact value to set (e.g. `PLAUSIBLE_SCRIPT_HOSTS=stats.example.com`,
-   taken from the project's own settings), not just a link to this file.
+1. **确认同步基线。** 在派生站工作区运行 `pnpm template:status`。脚本查看工作区状态、本地模板目标和站点第一父链最近一次 `Template-sync: <模板提交 SHA>`。默认读取本地 upstream 默认分支引用，其缺失时使用 `refs/remotes/upstream/main`。基线缺失、提交不可用或目标的祖先关系无法确认时，将范围记为 UNKNOWN，从历史升级提交、已核验的模板标签或同步记录确认准确 SHA 后再定范围。
+2. **预览冲突与依赖。** 运行 `pnpm template:diff --ref refs/remotes/upstream/main`，或用 `--ref` 指定已有的本地模板分支、标签或提交。也可直接运行 `node scripts/template.mjs status` 或 `node scripts/template.mjs diff`。两种模式均为本地只读，无法确认范围时 diff 退出。路径交集包含站点已提交与未提交改动。逐条核对升级记录、跨文件依赖、配置、方言和权限，保留子站的产品逻辑、默认值、私有配置及改动。
+3. **按授权移植代码。** 需要合入时用独立工作区组织变更。合并或拣选获准的提交时，保留子站定制并按条目一起移植相互依赖的服务、类型、路由与配置。操作前分别确认源码整合、推送及发布的范围。
+4. **核对工作 schema 和迁移。** `src/config/db/schema.ts` 是被 Git 忽略的站点工作副本。对比基线至目标的 `schema.<dialect>.ts`，手工移植所需表和列，保留定制。需要改库时先核对实际连接、备份、索引和回退计划。
+   - 获准的可丢弃开发库可运行 `pnpm db:push`。
+   - 生产按站点迁移链使用 `pnpm db:generate` 生成可审查的 SQL，或按条目纳入独立增量 SQL。审阅与隔离演练通过后，经授权才运行 `pnpm db:migrate` 或执行对应增量脚本。已有表和迁移先核对，避免重复应用。
+   - D1 按 [Cloudflare 流程](.claude/skills/deploy-cloudflare/SKILL.md)第四阶段生成和审阅迁移，经授权再应用到目标环境。
+5. **补登记权限并验收。** 获准后对目标库运行 `pnpm admin:token sync-permissions` 补缺失的操作权限定义。保留现有角色分配，按实际职责另行授予，核对专用权限及通配边界。已有库只按差异补权限，不重置角色。D1 按 Cloudflare 流程 4.5 核对目标，仅在获准的全新空库初始化。涉及专用权限的条目按各自授权步骤执行。
+6. **验证与记录。** 按锁文件准备依赖，保留站点工作 schema，执行 `pnpm build`、类型检查及[适用的专项测试](docs/README.md#最短验证路径)，Workers 加跑 `pnpm cf:build`。实际同步后在该提交尾部写 `Template-sync: <模板提交 SHA>`，并在[项目进度](docs/PROGRESS.md)记录对应验证和未验证项。
+7. **交付与回退。** 按范围分别记录源码、权限、数据、配置、真实联调与生产状态。列出需要站长操作的环境和配置项，包括来自站点实值的非敏感示例（如 `PLAUSIBLE_SCRIPT_HOSTS=stats.example.com`），敏感值通过受控渠道录入。回退方案覆盖兼容的代码和配置，按各条目保护已经产生的订单、权益和历史数据。生产迁移、敏感配置、实际外部测试、付费和发布均需独立授权。
 
 When you change the template itself, add an entry here for anything an
 existing project must act on. That covers schema, env vars, renamed or removed

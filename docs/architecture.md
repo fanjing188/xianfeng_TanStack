@@ -33,36 +33,41 @@ src/
 │   ├── tasks/                   # Low-level shared task persistence primitives
 │   └── guest-ledger.ts          # Guest free-trial budget & reservation ledger
 │
-├── modules/                     # Single-domain business logic — independently removable (19 modules)
+├── modules/                     # Single-domain business services
 │   ├── admin-access/service.ts  # Admin access & account helpers
 │   ├── ai-tasks/service.ts      # AI task persistence + credit deduction/revocation
 │   ├── analytics/service.ts     # Dashboard stats & metrics
 │   ├── apikeys/service.ts       # User API key CRUD + validation
-│   ├── config/                  # DB key-value config (1h cache) + settings.ts + settings-test.ts
+│   ├── config/service.ts        # DB key-value config (1h cache) + settings.ts + settings-test.ts
 │   ├── credits/service.ts       # FIFO consumption, expiration, revocation, auto-grant
 │   ├── events/service.ts        # Product events (recordEvent) for admin user timeline
 │   ├── guest-posts/service.ts   # Paid guest posts: pay → review → publish (refund on reject)
 │   ├── invite-codes/service.ts  # Invite code generation & redemption
 │   ├── moderation/service.ts    # Content moderation orchestration & records
-│   ├── notify/                  # Order/event notifications (service.ts) + client-safe templates.ts
+│   ├── notify/service.ts        # Order/event notifications + client-safe templates.ts
 │   ├── payment/service.ts       # Checkout, webhook, order + subscription + credit atomicity
 │   ├── posts/service.ts         # Blog & content CRUD
 │   ├── rbac/service.ts          # Role/permission checks, wildcard matching
+│   ├── rewards/service.ts       # Reward campaigns, atomic claims and claim history
 │   ├── storage/service.ts       # Upload policy, storage access & records
 │   ├── subscriptions/service.ts # Subscription lifecycle (CRUD, status transitions)
 │   ├── tasks/service.ts         # Shared task runs, lifecycle events, and rejected requests
 │   ├── taxonomy/service.ts      # Categories & tags
-│   └── tickets/service.ts       # Support tickets & messages
+│   ├── tickets/service.ts       # Support tickets & messages
+│   └── traffic/service.ts       # First-party visits, bot signals and traffic reporting
 │
 ├── server/                      # Cross-module server orchestration (never imported by client)
 │   ├── admin/                   # runAdminRoute (execute.ts), handlers.ts + handlers/*.ts, auth.ts,
 │   │                            # ceiling.ts, operation-access.ts, page-access.ts, timeline-sources.ts, mcp.ts
+│   │                            # handlers for logs, rewards and traffic
 │   ├── ai-tasks/                # submitModeratedTask (moderation.ts), image-providers.server.ts,
 │   │                            # createModeratedTaskPoller (polling.ts), private-preview.ts
 │   ├── guest/                   # businessSession (identity.ts), quote/admit/settlement (activity.ts),
 │   │                            # guest inputs (inputs.ts) & shared helpers
 │   ├── guest-posts/             # api.ts, settings.ts
-│   ├── payment/charge.ts        # Payment charge helpers
+│   ├── payment/                 # charge.ts and pack-offers.ts
+│   ├── rewards/                 # Reward claim and identity orchestration
+│   ├── traffic/                 # Collection, crawler/edge verification and Google read-only reports
 │   └── user-features.ts         # userFeatureEnabled() server-side feature gate
 │
 ├── product/                     # Site-specific product layer (preserved across template upgrades)
@@ -72,6 +77,7 @@ src/
 │   ├── tools.ts                 # productTools registry, validation, bilingual tool metadata
 │   ├── head.ts                  # toolHead(id) — SEO meta, canonical, hreflang, JSON-LD
 │   ├── navigation.ts            # Product navigation entries
+│   ├── traffic.ts               # Allowed public path groups and events
 │   └── design.css               # Site design tokens (:root / .dark, pairs with root DESIGN.md)
 │
 ├── config/
@@ -88,9 +94,7 @@ src/
 │   ├── waffo.ts                 # Waffo provider config
 │   └── locale/index.ts          # localeNames map for language switcher (locales in project.inlang)
 │
-├── messages/{en,zh}.json        # Translation source — flat dot-keyed JSON
-├── project.inlang/settings.json # Inlang project config (locales, baseLocale, plugins)
-├── paraglide/  (src/paraglide/) # Generated message fns + runtime — gitignored, rebuilt by Vite
+├── paraglide/                   # Generated message fns + runtime — gitignored, rebuilt by Vite
 │
 ├── server.ts                    # Nitro entry — enforces sitePathAccess + paraglideMiddleware
 ├── router.tsx                   # getRouter — Paraglide deLocalizeUrl/localizeUrl rewrite
@@ -121,11 +125,14 @@ src/
 ├── styles/globals.css           # Base theme tokens (oklch CSS variables)
 └── lib/                         # Pure utilities (api-client, query-client, resp, hash, rate-limit,
                                  # cache, cookie, crypto, time, track, admin-operations, guest-policy, etc.)
+
+messages/{en,zh}.json            # Translation source at repository root, flat dot-keyed JSON
+project.inlang/settings.json     # Inlang project config at repository root
 ```
 
 Key entry files:
 
-- `vite.config.ts` — plugins: mdx → tailwindcss → **paraglideVitePlugin** (outdir `./src/paraglide`, `strategy: ['url','cookie','baseLocale']`, `urlPatterns` for the `/zh` prefix) → tanstackStart → viteReact → nitro. Calls `loadEnvFiles()` so server-side `process.env` is populated from `.env.{NODE_ENV}`.
+- `vite.config.ts` — plugins: mdx → tailwindcss → **paraglideVitePlugin** (outdir `./src/paraglide`, `strategy: ['url','cookie','baseLocale']`, `urlPatterns` for the `/zh` prefix) → tanstackStart → viteReact → nitro. Calls `loadEnvFiles()` to populate server-side `process.env` in the order listed under [local setup](setup.md#手动初始化全新本地-saas-演示).
 - `src/server.ts` — Nitro fetch entry; enforces `sitePathAccess` and wraps the request in `paraglideMiddleware` so `getLocale()` resolves server-side.
 - `src/router.tsx` — exports `getRouter`; its `rewrite` runs Paraglide `deLocalizeUrl`/`localizeUrl` so routes stay locale-free while URLs gain the `/zh` prefix.
 - `src/routes/__root.tsx` — HTML shell (`QueryClientProvider` + `ReactQueryDevtools` in dev, fonts via `@fontsource`, `ThemeProvider`/`Toaster`/`GoogleOneTap`/`Analytics`, hreflang `<link>`s, `notFoundComponent`).

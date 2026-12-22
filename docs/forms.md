@@ -10,6 +10,8 @@ Components never call `fetch` directly — they use **TanStack Query** over the 
 - `pageQuery(base, { page, pageSize, search })` — builds the list query string
 - `PageResult<T>` = `{ items: T[]; total: number }`
 
+下例用于同一身份和权限范围内的分页。切换账号或撤权时必须清除或隔离敏感缓存，禁止以已有列表作跨身份占位。写操作确认使用 `useConfirm()`，不用 `window.confirm`。
+
 **List query** (paginated, keeps previous page while fetching):
 
 ```tsx

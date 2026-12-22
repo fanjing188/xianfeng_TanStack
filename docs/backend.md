@@ -51,13 +51,14 @@ Files live under `src/routes/api/**` and serve the same `/api/**` URLs as before
 import { createFileRoute } from '@tanstack/react-router';
 
 import { getAuth } from '@/core/auth';
+import { listForOwner } from '@/modules/<feature>/service';
 import { respData, respErr } from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   const auth = getAuth();
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session?.user) return respErr('Unauthorized');
-  // call module service...
+  const result = await listForOwner(session.user.id);
   return respData(result);
 }
 
@@ -70,6 +71,23 @@ Dynamic params: `$provider.ts` → `params.provider`. Catch-all: `$.ts`. better-
 
 - **Path access gate (`src/product/access.ts`):** on non-`legacy` sites (`saas`/`server`/`light`), `sitePathAccess()` blocks unregistered top-level `/api/*` prefixes with 404. Put product tool endpoints under `/api/tools/*`, or register any new top-level `/api/<feature>` prefix with its capability gate in `src/product/access.ts`.
 - **Admin business routes (`src/routes/api/admin/*`):** use the standard `runAdminRoute('<op>', context)` thin wrapper (see `src/routes/api/admin/tasks.ts`), register path/method/explicit permission in `src/lib/admin-operations.ts`, and implement the handler under `src/server/admin/handlers/` wired in `src/server/admin/handlers.ts` (`pnpm check:contracts` enforces alignment).
+
+上例用占位模块说明身份来源，按实际功能补齐能力、限流和参数校验。只传明确允许的字段，用户资源查询、更新和删除同时限定记录 ID、归属和有效状态。批量写入先读[原子写入](database.md#atomic-writes-money-credits-anything-multi-statement)。
+
+后台业务接口的最小封装见 [tasks.ts](../src/routes/api/admin/tasks.ts)。操作名、方法、权限和服务端处理器一起检查，页面入口隐藏仍须验证接口拒绝访问。
+
+```ts
+import { createFileRoute } from '@tanstack/react-router';
+import { runAdminRoute } from '@/server/admin/execute';
+
+export const Route = createFileRoute('/api/admin/tasks')({
+  server: {
+    handlers: {
+      GET: (context) => runAdminRoute('tasks_list', context),
+    },
+  },
+});
+```
 
 ## Adding a New Feature
 

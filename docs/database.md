@@ -4,9 +4,7 @@
 
 light 与 server 默认跳过建库。安装或构建按现有机制补齐缺失的工作副本，不代表库已迁移。任何环境先核对站点、方言、实际连接目标与授权。`pnpm db:setup` 会覆盖工作副本，切换方言前保护定制并对照迁移。`pnpm rbac:init` 仅用于获准的全新库，升级按[升级说明](../UPGRADING.md)补齐权限，不重置已有角色。
 
-For shared schema changes update the SQLite, PostgreSQL and MySQL templates.
-Preserve the ignored site working copy. Explicit `db:setup` overwrites it.
-Use the following only on an authorized disposable development database.
+共享表同步修改 SQLite、PostgreSQL 和 MySQL 三份模板，执行 `pnpm check:contracts`。类型、默认值、索引、外键和真实迁移另行核查，保护站点私有工作副本。以下步骤仅限已授权的可处置开发库。
 
 1. Edit `src/config/db/schema.ts`
 2. `pnpm db:push`

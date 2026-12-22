@@ -20,8 +20,7 @@
 - `pnpm db:generate` — Generate SQL migration files (production — safe, reviewable)
 - `pnpm db:migrate` — Run pending migrations
 - `pnpm db:studio` — Drizzle Studio GUI
-- `pnpm check:tasks` / `pnpm test:tasks` — check task integration and run task & guest-access tests
-- 更多验证与门禁命令见[最短验证路径](README.md#最短验证路径)（`pnpm verify:fast`、`pnpm verify:product`、`pnpm check:guides`、`pnpm check:contracts`、`pnpm design:check`）。
+- 验证与门禁命令见[最短验证路径](README.md#最短验证路径)。
 
 ### 手动初始化全新本地 SaaS 演示
 
@@ -35,11 +34,12 @@ pnpm rbac:init            # fresh local roles only, replaces seeded grants
 pnpm dev                  # start dev server
 ```
 
-**Env files:** copy `.env.example` → `.env.development` for local dev (gitignored). The `db:*`
-loader (`scripts/with-env.ts`) and Vite (`loadEnvFiles()` called from `vite.config.ts`) both
-resolve `.env.{NODE_ENV}` before `.env.local`/`.env`, so `.env.development` is the canonical local
-file and server-side `process.env` is populated from it. `.env.example` is the committed template —
-keep it in sync when adding a new env var to `src/config/index.ts`.
+本地开发用被 Git 忽略的 `.env.development`。下面两种加载器都优先保留进程环境中已设置的非空值，随后按列出的顺序填入缺失或空值。`NODE_ENV` 缺省时按 `development` 处理。
+
+- Drizzle、RBAC 和 `admin:token` 命令启动前由 [with-env.ts](../scripts/with-env.ts) 加载。`pnpm db:setup` 采用相同顺序。设置 `ENV_FILE` 时这一层只尝试该文件，否则依次为 `.env.{NODE_ENV}.local`、`.env.{NODE_ENV}`、`.env.local`、`.env`。
+- [vite.config.ts](../vite.config.ts) 调用 [loadEnvFiles](../src/lib/env.ts) 填充服务端 `process.env`，依次为 `.env.local`、`.env.{NODE_ENV}`、`.env`。Vite 的公开 `import.meta.env` 使用其模式文件机制。部署后的进程使用主机或容器实际注入的环境值。
+
+[drizzle.config.ts](../drizzle.config.ts) 同样调用 `loadEnvFiles()`，可以继续补充启动脚本未设置的配置。执行配置或迁移前核实实际连接和重叠文件。新增公开或基础环境变量时同步维护 `.env.example`，供应商凭据留在受控配置。
 
 ## Environment Variables
 

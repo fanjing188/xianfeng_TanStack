@@ -7,150 +7,26 @@ user-invocable: true
 
 # New Page — $ARGUMENTS
 
-先检查现有页面与工具注册，公开工具优先复用[工作区组件](../../../docs/design-system.md)。登录后页面只验收适用的身份与业务状态。
+先核对现有路由、工具注册和产品能力。公开工具走[新增工具](../../../docs/tool-development.md#新增工具)，复用[工作区组件](../../../docs/design-system.md)，页面内容按用户指定的 `xianfeng-seo` 和[页面规划](../../../docs/seo-planning.md)处理，并验收各语言的 SEO 与文案。静态内容走 [new-static-page](../new-static-page/SKILL.md)。应用页面使用下列流程。
 
-Create a new dashboard page based on the user's description.
+## 确定入口和权限
 
-## 先区分页面用途
+确认路由（如 `/settings/projects`）、角色、数据来源、读写动作与必要的表格、表单或弹窗。复用现有接口，需要新接口时走 [new-module](../new-module/SKILL.md)。核对后台页面权与 API 操作权，非 `legacy` 站点的新增 API 前缀按能力登记。
 
-公开工具页按[页面规划](../../../docs/seo-planning.md)和[新增工具](../../../docs/tool-development.md#新增工具)登记、实现并检查各语言版本的 SEO 与文案。静态内容走 [new-static-page](../new-static-page/SKILL.md)。这两类页面到此分流。以下步骤只适用于登录后的应用页面，检查权限和禁止收录，跳过关键词规划。
+设置页继承 `src/routes/settings/route.tsx` 的 `AppLayout`、导航和鉴权。可选功能用 `<FeatureGate feature="...">` 并在 API 调用 `userFeatureEnabled()`。后台页继承 `src/routes/admin/route.tsx`，按[后台权限边界](../../../docs/admin-access-boundaries.md)接入。登录后页面要鉴权并禁止收录，跳过关键词规划。
 
-## Step 1: Determine Page Requirements
+跟踪型操作先读 [new-task](../new-task/SKILL.md) 和[任务系统](../../../docs/task-system.md)。显示受理前拒绝与执行后失败，查询有归属限制的状态 API，只展示接口允许的状态、进度和结果，终态停止轮询。
 
-From "$ARGUMENTS", figure out:
-- **Route path:** e.g., `/settings/projects`
-- **Data source:** Which module service to call? Does it need a new API route?
-- **Interactivity:** Is this a read-only list, a CRUD form, or both?
-- **Components needed:** Tables, cards, forms, dialogs?
-- **Task-backed actions:** If the page starts or follows tracked work, use [new-task](../new-task/SKILL.md) and [the task guide](../../../docs/task-system.md) for the server workflow. Distinguish a request rejected before acceptance from a run that later fails. Query the feature's owner-scoped status API for accepted work and stop polling at a terminal status. Render only the safe status, progress, and authorized results returned by the API.
+## 实现页面
 
-## Step 2: Create API Route (if needed)
+- 路由用 `createFileRoute('/settings/<feature>')` 等无语言前缀的路径，语言重写交给路由器。界面使用已有语义样式（如 `bg-card`、`text-muted-foreground`）和 `lucide-react` 图标。复用 shadcn 组件，确需新增用 `npx shadcn add`。Base Nova 的链接按钮用 `Link` 搭配 `buttonVariants`。
+- 通过 TanStack Query 和 `@/lib/api-client` 读写，通过 `useMutation` 处理提交、反馈与相关查询失效。分页沿用 `pageQuery`、`PageResult`、`keepPreviousData` 与 `DataTable loading={query.isFetching}`。组件禁止原始 `fetch` 或引入模块、数据库、编排等服务端代码。参考 [后台用户页](../../../src/routes/admin/users.tsx)。
+- 在 `messages/en.json` 和 `messages/zh.json` 添加相同的扁平消息键，通过 `m['...']()` 渲染。将入口按角色和能力登记在对应 settings 或 admin 布局，链接用 `@/core/i18n/navigation` 的 `Link`。
+- 有升级提示、付费墙或关键操作时，按 [Product events](../new-module/SKILL.md#product-events) 登记允许浏览器上报的行为及双语标签。资金、风控和权限事件只在服务端记录。
+- 空态或页头确实需要插图时，用 [generate-image](../generate-image/SKILL.md) 生成，每张单独调用。空态可用 600×400 的 `flat_design`，横图可用 1280×400 或 1600×500。提示词含 `no text`，引用工具返回的 `/imgs/generated/<file>.png`。纯表或表单可跳过。
 
-If the page needs data from the server, create or verify the API server route exists. On non-`legacy` sites (`saas`/`server`/`light`), remember to register any new top-level `/api/<feature>` prefix in `src/product/access.ts` (otherwise `sitePathAccess` returns 404). For admin pages, use `runAdminRoute` + `src/lib/admin-operations.ts` + `src/server/admin/handlers/`.
+## 验证与交付
 
-**Pattern:** `src/routes/api/<feature>.ts`
+执行 `pnpm build` 和 `pnpm exec tsc --noEmit`，用仓库 Playwright 在桌面与手机验收改动页面和入口。按[分层验收](../../../docs/tool-development.md#分层验收)用 `pnpm verify:product` 或 `pnpm verify:ui` 复用同一版本结果，补测套件未覆盖的角色及业务流程。覆盖适用的加载、空态、错误、提交和重试。任务页另查提交拒绝、终态及私有结果的可见性。
 
-```typescript
-import { createFileRoute } from '@tanstack/react-router';
-import { respData, respErr } from '@/lib/resp';
-import { getAuth } from '@/core/auth';
-import * as featureService from '@/modules/<feature>/service';
-
-async function GET({ request }: { request: Request }) {
-  const auth = getAuth();
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session?.user) return respErr('Unauthorized');
-
-  const data = await featureService.list(session.user.id);
-  return respData(data);
-}
-
-export const Route = createFileRoute('/api/<feature>')({
-  server: { handlers: { GET } },
-});
-```
-
-## Step 3: Create the Page
-
-Pages do client-side data fetching with **TanStack Query** over `@/lib/api-client` — never raw `fetch`. Route paths are **locale-free** (no `{-$locale}` segment; the `/zh` prefix is added by the router rewrite). Define the route with `createFileRoute` and a `component`:
-
-```typescript
-// src/routes/settings/<feature>.tsx
-import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { m } from "@/paraglide/messages.js";
-import { apiGet } from "@/lib/api-client";
-
-interface Item { id: string; name: string }
-
-function FeaturePage() {
-  const { data, isFetching } = useQuery({
-    queryKey: ["<feature>"],
-    queryFn: () => apiGet<Item[]>("/api/<feature>"),
-  });
-
-  return (
-    <div className="p-4 md:p-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {m["settings.<feature>.title"]()}
-        </h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          {m["settings.<feature>.description"]()}
-        </p>
-      </div>
-      {/* render data?.map(...) — show a loading state while isFetching */}
-    </div>
-  );
-}
-
-export const Route = createFileRoute("/settings/<feature>")({
-  component: FeaturePage,
-});
-```
-
-For **paginated** lists, use `pageQuery` + `PageResult<T>` + `placeholderData: keepPreviousData`, and feed a `DataTable` with `loading={query.isFetching}`. For writes, use `useMutation` with `onSuccess` → `toast` + `queryClient.invalidateQueries({ queryKey: ["<feature>"] })`. See `src/routes/admin/users.tsx` for the full pattern.
-
-## Step 4: Add shadcn Components
-
-Check if the page needs components not yet added. If so:
-```bash
-npx shadcn@latest add table dialog badge
-```
-
-**Remember:** shadcn v4 (Base Nova) does NOT support `asChild`. For Link-as-Button:
-```tsx
-<Link href="..." className={cn(buttonVariants({ variant: "outline" }))}>
-```
-
-## Step 5: Add Translation Keys
-
-Add translation keys (flat, dot-joined) to **both** locale files:
-1. Add `settings.<feature>.*` keys to `messages/en.json`
-2. Add the same keys with Chinese values to `messages/zh.json`
-3. Reference them with `m["settings.<feature>.xxx"]()` from `@/paraglide/messages.js` in the component
-
-## Step 6: Add Navigation Entry
-
-Update the layout `src/routes/settings/route.tsx` — add an entry to the nav array (labels use `m[...]`):
-
-```typescript
-import { SomeIcon } from "lucide-react";
-import { m } from "@/paraglide/messages.js";
-
-const navItems = [
-  // existing items...
-  { href: "/settings/<feature>", label: m["settings.nav.<feature>"](), icon: SomeIcon },
-];
-```
-
-## Step 7: Add Visuals (optional)
-
-If the page has an empty state, a hero header, or a section that would feel sparse with text alone, invoke the `/generate-image` skill once per visual:
-
-- **Empty state** (no data yet): `flat_design` illustration, 600×400, slug like `empty-projects`. Reference it from the empty-state placeholder.
-- **Page hero** (above the table/grid): wide background image, 1280×400 or 1600×500, slug like `<feature>-hero`.
-
-The skill saves to `public/imgs/generated/` and returns a `/imgs/generated/<file>.png` URL ready for `<img src=...>`. Always include `"no text"` in the prompt — Pollinations otherwise bakes garbled fake captions into the image. Skip image generation entirely for pages that are purely tabular or form-driven.
-
-## Step 8: Verify
-
-Run `pnpm build` and `pnpm exec tsc --noEmit` to verify the page compiles.
-For task-backed pages, verify submission rejection, the terminal result, and private result visibility at desktop and mobile sizes with the repository's Playwright setup.
-
-## Rules
-
-- **Fetch with TanStack Query + `@/lib/api-client`** (`apiGet`/`apiPost`/…) — no raw `fetch`, and don't import server-only modules (`@/modules/*`, `@/core/db`, `@/server/*`) in components.
-- **Route paths are locale-free** — `createFileRoute("/settings/<feature>")`, no `{-$locale}` segment.
-- **Page layout is inherited** from `AppLayout` via the `settings/route.tsx` layout — sidebar, header, auth guard are automatic. For optional user-center pages, wrap in `<FeatureGate feature="...">` (`src/routes/settings/-feature-gate.tsx`) and gate the API with `userFeatureEnabled()`.
-- **Use `m["...key"]()`** from `@/paraglide/messages.js` for all user-facing text (add keys to both `messages/en.json` and `messages/zh.json`).
-- **Use `Link` from `@/core/i18n/navigation`** — locale-aware navigation.
-- **Use semantic Tailwind classes** — `bg-card`, `text-muted-foreground`, `border-border`, not raw colors.
-- **Import icons from `lucide-react`** — `import { SomeIcon } from "lucide-react"`.
-- **Keep pages focused** — one page does one thing.
-- **Report meaningful user intent** — when the page has a paywall, upgrade
-  prompt or key decision, call `track('<kind>', { … })` from `@/lib/track` for
-  a kind registered with `client: true` in `src/config/events.ts`, and add its
-  `admin.user_detail.timeline_<kind>` label. It then shows in the admin user
-  timeline. Never report money, risk or permission events from the browser.
-  Record those on the server (see the new-module skill → "Product events").
+逐语言做[文案与 SEO 检查](../launch-audit/SKILL.md)。登录后页面至少核对未授权入口、禁止收录信号及公开发现文件无私有路由。报告页面路径、入口、权限和已验证范围。

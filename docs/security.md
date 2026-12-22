@@ -2,6 +2,8 @@
 
 ## Security & Integrity Rules for New Features
 
+同样适用于修改已有功能。对照 [AGENTS.md](../AGENTS.md) 和[提交审查清单](../.claude/skills/security-scan/references/checklist.md)，用实际请求路径验证服务端身份及字段白名单，测试跨账号读取、无权操作、重复回调和并发结算。自动门禁不能代替业务审查。
+
 These come from real findings. Follow them for every feature that touches
 money, credits, permissions, secrets, or user input:
 

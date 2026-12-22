@@ -29,6 +29,6 @@
 现有站点应先核对已存在的奖励及访客风控表，再按升级说明补齐权限。下面的定向测试和仓库 `scripts/verify-rewards.mjs` 覆盖活动规则和桌面、手机验收。测试使用隔离数据库和合成数据，人机验证采用本地模拟。
 
 ```sh
-node --import tsx --test tests/activity-admin.test.ts tests/activity-expiry.test.ts tests/activity-name.test.ts tests/activity-risk.test.ts tests/activity-types.test.ts tests/admin-activity-writes.test.ts tests/rewards-policy.test.ts tests/signup-window.test.ts
+pnpm test:activities
 pnpm test:atomic
 ```

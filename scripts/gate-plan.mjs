@@ -1,14 +1,41 @@
+const activitySuites = ['activities', 'payment', 'atomic'];
+const googleTrafficSuites = ['traffic', 'traffic:google'];
+
 const rules = [
   [/traffic/i, ['traffic']],
   [
+    /(?:^|[^a-z0-9])(?:traffic[-_./]google|google[-_]traffic)(?![a-z0-9])|googleTrafficSync|trafficGoogleSync|googleSync/i,
+    googleTrafficSuites,
+  ],
+  [
+    /\/traffic\/(?:ga-report|search-console|sync-storage)\b|\/-?traffic-(?:connections|sync|ga|search)\b|\b(?:bootstrap-google-sync|rbac-google-sync-bootstrap)\b/i,
+    googleTrafficSuites,
+  ],
+  [
     /guest-access|guest-ledger|guest-policy|server\/guest\/|api\/guest|use-visitor|promotionCampaign|promotionBudget|promotionReservation|riskEvent|riskRule/i,
     ['tasks', 'admin', 'payment', 'atomic'],
+  ],
+  [
+    /\/-?(?:activity(?:-[\w-]+)?|activities|admin-activity-writes|(?:(?:use|verify|upgrade)-)?rewards?(?:-[\w-]+)?|signup-(?:bonus|window)|pack-(?:promos?|offers?))(?=[./'"`\s]|$)/i,
+    activitySuites,
+  ],
+  [
+    /activity[_-]?(?:engine|type|risk|expiry|timing)|activityScopeGuard|reward[_-]?(?:campaign|claim|policy|config|edit|ref|dailyUsage)|claimReward|rewards[._/]|risk(?:Event|Rule)|daily_checkin|once_claim/i,
+    activitySuites,
+  ],
+  [
+    /signup[_-]?(?:bonus|window|active|schema|timing)|initial_credits_(?:start|end|enabled|amount|valid_days)|pack[_-]?(?:promo|offer|bonus|checkout(?:Quote|Terms))|promotions\.pack\.|promotion(?:Campaign|Budget|Reservation|Usage)/i,
+    activitySuites,
   ],
   [
     /tasks?|ai-tasks|taskRun|taskEvent|taskRequest|TaskRequest|TaskRun|TaskType/i,
     ['tasks'],
   ],
   [/admin|rbac|permission|auth\/|initial-role/i, ['admin']],
+  [
+    /activity[_-]?(?:engine|type|risk)|\/api\/traffic-google\b|\/traffic\/google-(?:connection|http)\b|\bbootstrap-google-sync\b/i,
+    ['admin'],
+  ],
   [
     /payment|pricing|credits?|subscriptions?|refund|checkout|webhook|orders?|atomic|planConsume|planRevoke/i,
     ['payment', 'atomic'],

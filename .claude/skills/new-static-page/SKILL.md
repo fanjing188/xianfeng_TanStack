@@ -7,55 +7,12 @@ user-invocable: true
 
 # New Static Page — $ARGUMENTS
 
-Create a static MDX content page based on the user's description.
+用户指定 `xianfeng-seo` 时同时遵循该流程。按[页面用途与收录](../../../docs/seo-planning.md)检查是否需要独立页面，确定类型和小写连字符 slug，比如 `refund-policy`、`cookies`、`about`、`faq`。公司及联系方式、退款条件、数据处理、时效和团队信息要有产品事实依据。缺失项明确待确认，禁止发布占位内容。
 
-先核对[页面用途与收录](../../../docs/seo-planning.md)。公司、联系信息、退款条件、数据处理和时效须有产品事实依据。缺失时向用户标明待确认项，禁止把占位内容发布到页面。
+## 内容与路由
 
-## Step 1: Determine Page Details
-
-From "$ARGUMENTS", figure out:
-- **Page type:** privacy policy, terms of service, refund policy, cookies policy, about, FAQ, contact, etc.
-- **Route slug:** e.g., `refund-policy`, `cookies`, `about`, `faq`
-- **Content specifics:** any details the user mentioned (e.g., "30-day refund window", "we use Google Analytics cookies")
-
-## Step 2: Create the MDX Content Files
-
-Create one MDX file per locale at `src/content/pages/<slug>.en.mdx` and `src/content/pages/<slug>.zh.mdx`. Each file exports a `meta` object (title/description for the page `head`) and then the Markdown body.
-
-These files are rendered by per-slug route files (via an eager `import.meta.glob` in `(pages)/-static-page.tsx`) inside the `(pages)` route group, which automatically provides:
-- Back link to homepage
-- `prose` typography styling (element styles from `src/components/mdx-components.tsx`)
-- Clean centered layout (max-w-3xl)
-
-**MDX template:**
-
-```mdx
-export const meta = {
-  title: "Page Title",
-  description: "Short description for SEO.",
-};
-
-# Page Title
-
-*Last updated: YYYY-MM-DD*
-
-## Section 1
-
-Content here...
-
-## Section 2
-
-- List item 1
-- List item 2
-
-## Contact
-
-If you have questions, please contact us at the email address provided on our website.
-```
-
-## Step 2b: Create the Route File
-
-Create a thin route file at `src/routes/(pages)/<slug>.tsx` using the shared factory (route paths are locale-free — the `/zh` prefix is handled by the router rewrite):
+1. 创建 `src/content/pages/<slug>.en.mdx` 和 `src/content/pages/<slug>.zh.mdx`。两份都导出 `meta`（`title`、`description`、`updated_at`），然后写 Markdown 正文。共享布局显示标题、描述和最后更新日期，提供返回首页链接、居中布局及 prose 排版。正文使用描述性标题、清单和已核实的联系方式。
+2. 创建 `src/routes/(pages)/<slug>.tsx`，由工厂读取双语 MDX 并注入 title、description、canonical 和语言链接。路由不带 locale 段，`/zh` 由路由器处理。
 
 ```tsx
 import { createFileRoute } from '@tanstack/react-router';
@@ -67,44 +24,10 @@ export const Route = createFileRoute('/(pages)/<slug>')(
 );
 ```
 
-The factory in `(pages)/-static-page.tsx` handles the MDX lookup, `head()` metadata (title/description/canonical), and rendering.
+3. 退款页覆盖适用条件、例外、申请步骤及退款时效。Cookie 页覆盖用途、类别、第三方和管理方式。关于页说明产品与使命，FAQ 按服务、账单、账号和数据选题，联系页写核实过的邮箱及服务时间。按站点需求决定页脚和相关入口。
 
-## Step 3: Generate Content
+## 验证与交付
 
-Write professional, complete content in Markdown. Guidelines:
+执行 `pnpm build` 与 `pnpm exec tsc --noEmit`。用仓库 Playwright 在桌面和手机打开中英文实际路径，验证正文、排版、导航链接和语言切换。按[分层验收](../../../docs/tool-development.md#分层验收)复用同一版本的 `pnpm verify:product` 或 `pnpm verify:ui` 结果并补测本页。按[文案与 SEO 检查](../launch-audit/SKILL.md)复核每种语言的 SSR 标题描述、canonical、hreflang、公开发现及预期收录状态。
 
-- **Markdown body + a `meta` export** — the layout handles typography and chrome; only the `meta` export is required boilerplate
-- **Write both locales** — `.en.mdx` and `.zh.mdx`
-- **Be thorough** — cover all standard sections for that page type
-- **Use standard Markdown** — `#` for headings, `-` for lists, `*text*` for emphasis
-- Use only confirmed information relevant to this product
-- **Include "Last updated" date** and a "Contact" section
-
-### Content guidelines by type:
-
-**Refund Policy:** cancellation process, refund timeframe, eligible/ineligible items, how to request
-**Cookie Policy:** what cookies are used, types (essential, analytics, marketing), how to manage, third-party cookies
-**About:** company mission, what the product does, verified team information if available
-**FAQ:** common questions about the service, billing, accounts, data
-**Contact:** email, support hours, response time expectations
-
-## Step 4: Verify
-
-Verify the build and apply the relevant [copy and SEO checks](../launch-audit/SKILL.md) to each locale. Reuse existing results for the same snapshot.
-
-## Step 5: Report
-
-Tell the user:
-- Page URL: `/<slug>`
-- File locations: `src/content/pages/<slug>.en.mdx` and `src/content/pages/<slug>.zh.mdx`
-- Route file: `src/routes/(pages)/<slug>.tsx`
-- Suggest adding a link in the landing page footer
-
-## Rules
-
-1. **MDX content files** — both `.en.mdx` and `.zh.mdx` in `src/content/pages/`
-2. **Create the route file** — `(pages)/<slug>.tsx` via `staticPageRouteOptions`, or the page won't resolve
-3. **Markdown body + `meta` export** — the layout wraps everything; element styling lives in `src/components/mdx-components.tsx`
-4. **`(pages)` route group** — shared layout with back link + prose typography
-5. **Slug format** — lowercase, hyphenated (e.g., `refund-policy`, not `refundPolicy`)
-6. **`pnpm build` must pass** after creating the page
+报告双语 URL、MDX 与路由文件、页脚入口及待确认事实。

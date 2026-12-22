@@ -89,45 +89,26 @@ Provider credentials live in admin Settings (encrypted at rest when
 
 ## Commands
 
-| Command             | Description                                            |
-| ------------------- | ------------------------------------------------------ |
-| `pnpm check:guides` | Check repository guidance and skill links              |
-| `pnpm check:tasks`  | Check task definitions and writes                      |
-| `pnpm test:tasks`   | Test task lifecycle                                    |
-| `pnpm dev`          | Start Vite dev server (port 3000)                      |
-| `pnpm build`        | Production build                                       |
-| `pnpm start`        | Run the production server                              |
-| `pnpm db:setup`     | Overwrite working schema from the selected template    |
-| `pnpm db:push`      | Sync an authorized disposable development database     |
-| `pnpm db:generate`  | Generate migration SQL (production)                    |
-| `pnpm db:migrate`   | Run migrations (production)                            |
-| `pnpm db:studio`    | Drizzle Studio GUI                                     |
-| `pnpm rbac:init`    | Seed a fresh authorized database only                  |
-| `pnpm rbac:assign`  | Assign role to user                                    |
-| `pnpm admin:token`  | Manage agent tokens; `sync-permissions` after upgrades |
-| `pnpm cf:deploy`    | Build and deploy to Cloudflare Workers                 |
+| Command            | Description                                            |
+| ------------------ | ------------------------------------------------------ |
+| `pnpm dev`         | Start Vite dev server (port 3000)                      |
+| `pnpm build`       | Production build                                       |
+| `pnpm start`       | Run the production server                              |
+| `pnpm db:setup`    | Overwrite working schema from the selected template    |
+| `pnpm db:push`     | Sync an authorized disposable development database     |
+| `pnpm db:generate` | Generate migration SQL (production)                    |
+| `pnpm db:migrate`  | Run migrations (production)                            |
+| `pnpm db:studio`   | Drizzle Studio GUI                                     |
+| `pnpm rbac:init`   | Seed a fresh authorized database only                  |
+| `pnpm rbac:assign` | Assign role to user                                    |
+| `pnpm admin:token` | Manage agent tokens; `sync-permissions` after upgrades |
+| `pnpm cf:deploy`   | Build and deploy to Cloudflare Workers                 |
 
-[Docker image publishing with GitHub Actions and Google Cloud Build](docs/container-build.md).
+[验证命令与提交门禁](docs/README.md#最短验证路径) · [Docker 镜像构建](docs/container-build.md)
 
 ## Repository skills
 
-| Skill                      | What it does                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------- |
-| `/quick-start`             | Build a complete SaaS from a brief or reference URL                                |
-| `/clone-website`           | Rebuild an existing website on this template                                       |
-| `/new-task`                | Integrate tracked work into the shared lifecycle                                   |
-| `/xianfeng-tanstack-admin` | Inspect site operations through the [admin API](docs/admin-agent.md)               |
-| `/new-module`              | Create a backend module (service + API)                                            |
-| `/new-page`                | Create a dashboard page with API wiring + nav entry                                |
-| `/new-static-page`         | Create an MDX content page (legal, about, FAQ)                                     |
-| `/design-theme`            | Restyle the palette and fonts                                                      |
-| `/generate-image`          | AI-generate a decorative image for a page                                          |
-| `/security-scan`           | Check the diff for secrets and vulnerabilities before a commit                     |
-| `/launch-audit`            | Product, UI, on-page SEO, copy, business, performance, security and release checks |
-| `/deploy-cloudflare`       | Deploy to Cloudflare Workers (D1 or Postgres + Hyperdrive)                         |
-
-Agent guidance lives in [AGENTS.md](./AGENTS.md); upgrade steps for existing
-projects in [UPGRADING.md](./UPGRADING.md).
+完整规则见 [AGENTS.md](AGENTS.md)，各任务的仓库 Skill 与专题手册集中在[开发导航](docs/README.md#按目标选入口)。
 
 ## Environment Variables
 
