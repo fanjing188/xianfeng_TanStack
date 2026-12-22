@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -50,6 +52,8 @@ async function fixture(t: TestContext) {
         process.execPath,
         ['--import', 'tsx', 'scripts/bootstrap-google-sync.ts', ...args],
         {
+          // A regression that waits indefinitely must fail the lock tests.
+          timeout: 15_000,
           env: {
             PATH: process.env.PATH,
             DATABASE_PROVIDER: 'sqlite',
@@ -77,7 +81,7 @@ async function fixture(t: TestContext) {
       )
       .all(name)
       .map((row) => String(row.code));
-  return { db, init, bootstrap, codes };
+  return { db, init, bootstrap, codes, path };
 }
 
 test('site owner can bootstrap existing wildcard-only RBAC without resetting custom grants', async (t) => {
@@ -187,4 +191,59 @@ test('concurrent bootstrap invocations create exactly one owner grant', async (t
   for (const result of results) assert.equal(result.code, 0, result.output);
   assert.deepEqual(codes('super_admin'), [TRAFFIC_GOOGLE_SYNC_PERMISSION]);
   assert.equal(db.prepare('SELECT count(*) AS n FROM permission').get()?.n, 1);
+});
+
+function holdOwnerReadLock(db: DatabaseSync) {
+  db.exec(`
+    PRAGMA journal_mode = DELETE;
+    INSERT INTO role (id, name, title, status) VALUES ('owner', 'super_admin', 'Super', 'active');
+    BEGIN;
+    SELECT * FROM role;
+  `);
+}
+
+test('concurrent bootstrap waits for a SQLite reader at commit', async (t) => {
+  const { db, bootstrap, codes, path } = await fixture(t);
+  holdOwnerReadLock(db);
+  let finished = false;
+  const pending = Promise.all([bootstrap(), bootstrap()]).finally(() => {
+    finished = true;
+  });
+  // Hold the read lock until a writer has changed pages. Synchronize on the
+  // rollback journal instead of guessing how long the CLI takes to start.
+  try {
+    while (!finished && !existsSync(path + '-journal')) await delay(5);
+    // Keep the reader through COMMIT, beyond a brief scheduler delay.
+    if (!finished) await delay(380);
+  } finally {
+    db.exec('ROLLBACK');
+  }
+  const results = await pending;
+  for (const result of results) assert.equal(result.code, 0, result.output);
+  assert.equal(results.filter((r) => r.output.includes('Granted ')).length, 1);
+  assert.equal(
+    results.filter((r) => r.output.includes('already holds')).length,
+    1
+  );
+  assert.deepEqual(codes('super_admin'), [TRAFFIC_GOOGLE_SYNC_PERMISSION]);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM permission').get()?.n, 1);
+});
+
+test('a persistent SQLite reader blocks the grant without leaving a partial permission', async (t) => {
+  const { db, bootstrap, codes, path } = await fixture(t);
+  holdOwnerReadLock(db);
+  try {
+    const result = await bootstrap();
+    assert.equal(result.code, 1, result.output);
+    assert.match(result.output, /bootstrap failed/);
+    assert.ok(!result.output.includes(path));
+  } finally {
+    db.exec('ROLLBACK');
+  }
+  assert.deepEqual(codes('super_admin'), []);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM permission').get()?.n, 0);
+  assert.equal(
+    db.prepare('SELECT count(*) AS n FROM role_permission').get()?.n,
+    0
+  );
 });

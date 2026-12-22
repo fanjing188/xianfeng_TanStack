@@ -36,7 +36,7 @@ async function hasGrant(roleId: string) {
   return Boolean(grant);
 }
 
-async function main(args: string[]) {
+async function main(args: string[], sqliteDeadline: number) {
   if (args.length !== 1 || args[0] !== '--grant-to-super-admin') {
     console.error(usage);
     return 1;
@@ -51,7 +51,17 @@ async function main(args: string[]) {
     );
     return 1;
   }
-  const [target] = await db()
+  const database = db();
+  if (provider === 'sqlite' && database.$client.protocol === 'file') {
+    // Wait on the same connection as atomic(). Otherwise a reader can make
+    // libSQL roll back COMMIT before another bootstrap gets to release its lock.
+    const remaining = Math.max(
+      1,
+      Math.ceil(sqliteDeadline - performance.now())
+    );
+    await database.$client.execute(`PRAGMA busy_timeout = ${remaining}`);
+  }
+  const [target] = await database
     .select({ id: role.id })
     .from(role)
     .where(activeOwner)
@@ -66,7 +76,7 @@ async function main(args: string[]) {
     console.log(`${ROLES.SUPER_ADMIN} already holds ${code}.`);
     return 0;
   }
-  const [defined] = await db()
+  const [defined] = await database
     .select({ id: permission.id })
     .from(permission)
     .where(eq(permission.code, code))
@@ -129,20 +139,23 @@ function isSqliteBusy(error: unknown) {
 }
 
 async function run(args: string[]) {
+  const sqliteDeadline = performance.now() + 2_000;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await main(args);
+      return await main(args, sqliteDeadline);
     } catch (error) {
+      const backoff = 25 * 2 ** attempt;
       if (
         attempt >= 6 ||
         process.env.DATABASE_PROVIDER !== 'sqlite' ||
-        !isSqliteBusy(error)
+        !isSqliteBusy(error) ||
+        performance.now() + backoff >= sqliteDeadline
       ) {
         throw error;
       }
       // Reload the role and grant in case the writer acquired the grant while
       // this invocation was blocked. A failed batch publishes no partial grant.
-      await delay(25 * 2 ** attempt);
+      await delay(backoff);
     }
   }
 }

@@ -11,6 +11,8 @@ Google Search Console 和 GA4 使用独立于登录的只读 OAuth。同步记�
 5. 报表读取要求 `admin.analytics.traffic.read`。浏览器连接和断开需要额外的 `admin.analytics.traffic.google.manage`，保存客户端还需要 `admin.analytics.traffic.google.configure`。同步、补拉和频率设置要求显式的 `admin.analytics.traffic.google.sync`。通配符不能授予同步权限。
 6. 既有 SQLite、Turso、PostgreSQL 或 MySQL 站点可在显式设置 `DATABASE_PROVIDER` 和 `DATABASE_URL`、选对工作 schema 后执行 `node --import tsx scripts/bootstrap-google-sync.ts --grant-to-super-admin`。它只补同步权限定义及对启用状态 `super_admin` 角色的授权，支持重复执行。D1 在获准后通过站点已有 RBAC 管理流程补同一权限。新站的 RBAC 初始化会登记三个权限定义，同步授权使用同一显式流程。
 
+本地 SQLite 文件并发首次授权时，脚本在执行原子写入的同一连接上等待短暂的读写锁。每轮按剩余重试时间设置 `busy_timeout`，初始预算为 2 秒。SQLite 对每次锁等待单独计时，命令总耗时可能超过 2 秒。持续占锁导致失败时先检查长事务，确认锁释放后再重跑同一授权命令。不要重置 RBAC。此设置只对当前脚本连接有效。
+
 如由部署环境托管报表客户端，GSC 使用 `TRAFFIC_GSC_CLIENT_ID`、`TRAFFIC_GSC_CLIENT_SECRET` 和 `TRAFFIC_GSC_PROPERTY`，GA4 使用 `GA4_CLIENT_ID`、`GA4_CLIENT_SECRET` 和 `GA4_PROPERTY_ID`。可选的 `TRAFFIC_GSC_REFRESH_TOKEN` 与 `GA4_REFRESH_TOKEN` 由部署环境托管。环境与数据库的凭据不会混用。断开浏览器授权会先清除本地授权。需在 Google 端主动撤销时，可在 Google 帐号中移除访问。仅当站点已确认专用项目且设置相应的 `TRAFFIC_GSC_REVOKE_DEDICATED_CLIENT_ID` 或 `GA4_REVOKE_DEDICATED_CLIENT_ID` 时，应用才会请求 Google 撤销。
 
 ## 操作和数据范围

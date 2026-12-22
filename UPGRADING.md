@@ -2,6 +2,10 @@
 
 派生站同步母模板时，先核实站点已接收的模板提交和本次目标提交。按实际提交范围、站点能力和已处理记录选取下方条目，再按依赖顺序应用。条目日期用于查阅，升级范围由 Git 提交及站点实际状态决定。
 
+## 2026-12-22 Google 同步首次授权的 SQLite 锁等待
+
+使用本地 SQLite 文件的站点同步 `scripts/bootstrap-google-sync.ts` 和 `tests/rbac-google-sync-bootstrap.test.ts` 后，可用 `pnpm test:traffic:google` 验证并发首次授权和占锁回滚。已授权站点无需重跑脚本，无表结构或权限码变化。需要首次授权时遵循[显式授权流程](docs/google-traffic-sync.md#升级和授权)。
+
 ## 2026-12-22 开发规则与指南门禁
 
 移植时一起更新 `AGENTS.md`、仓库 Skill、[开发导航](docs/README.md)、指南检查与门禁测试，以及 `package.json` 中的测试脚本。保留子站自己的规则和工具入口。主文件不超过 24 KiB，正文在唯一结束标记之前，较长的站点示例放专题文件。自有模块同步登记在[架构目录](docs/architecture.md)，自有 Skill 加入导航。检查 Claude 引用和三个共享 Skill 入口后执行 `pnpm check:guides` 和 `pnpm test:gates`。本条不涉及业务 API、数据库、权限、密钥或部署。
