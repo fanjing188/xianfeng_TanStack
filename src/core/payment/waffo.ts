@@ -162,7 +162,6 @@ type WaffoRefundRecord = {
   refundTicketMerchantExternalId: string;
   amount?: WaffoMoney;
   requestedAmountDetails?: WaffoMoney | null;
-  isAmountMismatch?: boolean;
 };
 
 const ORDER_FIELDS =
@@ -911,7 +910,6 @@ export class WaffoProvider implements PaymentProvider {
     }
     if (record?.status === 'succeeded') {
       if (
-        record.isAmountMismatch ||
         !record.amount ||
         usd(record.amount.currency) !== currency ||
         minorMoney(record.amount) !== request.amount

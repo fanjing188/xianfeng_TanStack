@@ -355,3 +355,68 @@ test('direct x-traffic-* edge headers and ASN sample search work end-to-end', as
     delete process.env.TRAFFIC_EDGE_SECRET;
   }
 });
+
+test('Cloudflare traffic only records the country supplied by its authenticated edge', async () => {
+  const { getCountryFromCtx } = await import('../src/lib/cookie');
+  assert.equal(
+    getCountryFromCtx({
+      headers: new Headers({ 'x-vercel-ip-country': 'ca' }),
+    }),
+    'CA'
+  );
+  assert.equal(
+    getCountryFromCtx({
+      headers: new Headers({ 'cloudfront-viewer-country': 'jp' }),
+    }),
+    'JP'
+  );
+
+  const edgeSecret = 'fixture-country-proof';
+  const trusted = { 'x-traffic-edge-secret': edgeSecret };
+  const cases: [string, Record<string, string>, string][] = [
+    ['Vercel fallback', { ...trusted, 'x-vercel-ip-country': 'CA' }, ''],
+    [
+      'CloudFront fallback',
+      { ...trusted, 'cloudfront-viewer-country': 'JP' },
+      '',
+    ],
+    [
+      'valid Cloudflare country',
+      { ...trusted, 'cf-ipcountry': 'de', 'x-vercel-ip-country': 'CA' },
+      'DE',
+    ],
+    [
+      'unknown country',
+      { ...trusted, 'cf-ipcountry': 'XX', 'cloudfront-viewer-country': 'JP' },
+      '',
+    ],
+    ['Tor sentinel', { ...trusted, 'cf-ipcountry': 'T1' }, ''],
+    ['missing edge proof', { 'cf-ray': 'fixture', 'cf-ipcountry': 'DE' }, ''],
+    [
+      'wrong edge proof',
+      { 'x-traffic-edge-secret': 'incorrect-proof', 'cf-ipcountry': 'DE' },
+      '',
+    ],
+  ];
+  process.env.TRAFFIC_EDGE_SECRET = edgeSecret;
+  try {
+    const countries: [string, string][] = [];
+    for (const [index, [name, headers]] of cases.entries()) {
+      const visit = request('/pricing', `198.51.100.${index + 140}`, headers);
+      await collector.observeServerRequest(visit, html());
+      await service.flushTrafficBuffer();
+      const samples = await service.getTrafficSamples({
+        range: '24h',
+        search: network(visit),
+      });
+      assert.equal(samples.total, 1, name);
+      countries.push([name, samples.items[0].country]);
+    }
+    assert.deepEqual(
+      countries,
+      cases.map(([name, , country]) => [name, country])
+    );
+  } finally {
+    delete process.env.TRAFFIC_EDGE_SECRET;
+  }
+});

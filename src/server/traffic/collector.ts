@@ -13,7 +13,7 @@ import {
   INTERNAL_ADMIN_PATH,
   isRetiredAdminPath,
 } from '@/lib/admin-panel-path';
-import { getCountryFromCtx } from '@/lib/cookie';
+import { normalizeCountryCode } from '@/lib/cookie';
 import { safeCrawlerEvent } from '@/lib/crawler-event';
 import { trafficSourceHost, trafficUtmSource } from '@/lib/traffic-attribution';
 import {
@@ -265,7 +265,7 @@ export async function observeServerRequest(
       pathGroup: response.status === 404 ? '/not-found' : path,
       statusCode: response.status,
       country: edge.edgeTrusted
-        ? getCountryFromCtx({ headers: request.headers })
+        ? normalizeCountryCode(request.headers.get('cf-ipcountry'))
         : '',
       asn: edge.asn,
       sourceHost: trafficSourceHost(

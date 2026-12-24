@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-24 回流 Cloudflare 国家采集边界、Waffo 退款查询与支付门禁预编译
+
+- 第一方流量采集在 `TRAFFIC_EDGE_SECRET` 验证通过后仅读取并校验同一条 Cloudflare 认证代理链提供的 `CF-IPCountry`，通过 `src/lib/cookie.ts` 拆出的 `normalizeCountryCode` 拦截缺失、未知（`XX`/`T1`）以及未由认证链覆写的 Vercel/CloudFront 备用头；保留原多平台 `getCountryFromCtx` 供注册归因使用，补 7 场景采集与多平台回退回归。同步更新 `docs/cloudflare-traffic-headers.md` 与 `UPGRADING.md`。
+- 移除 `src/core/payment/waffo.ts` 退款查询未请求的 `isAmountMismatch` 冗余类型字段与判定，保留既有退款关联、实际金额与币种校验，补实际退款额不足与币种不符拒绝回归。
+- `scripts/check-gates.mjs` 在干净索引快照的 Paraglide 预编译列表中补齐 `test:activities` 与 `test:payment`，避免依赖 `@/paraglide` 的派生站支付套件在 `pnpm check:staged` 中缺少编译产物。
+- 本地构建、`tsc --noEmit`、指南（55 份 / 13 Skill / 387 链接）、架构、契约（463 列 / 87 操作）、任务登记、设计检查全通过；专项通过 `test:traffic` 104/104、`test:payment` 59/59、`test:atomic` 25/25、`test:gates` 36/36。无数据库表、环境变量或权限码变更，真实 Cloudflare 代理链、真实退款与外部部署为 UNKNOWN。
+
 ## 2026-12-22 Google 同步首次授权的 SQLite 写锁
 
 在 `0160558` 复现双进程首次授权失败。跟踪到临时读锁使写入在 COMMIT 遇到 `SQLITE_BUSY` 并回滚，另一进程也可能在 UPDATE 争锁，原有整轮退避有时耗尽。仅在授权脚本的本地 SQLite 文件连接上按剩余重试时间设置锁等待，初始预算 2 秒。保留显式授权、启用角色校验、原子写入、唯一授权和读回验证。持续占锁仍失败退出，不残留部分权限。

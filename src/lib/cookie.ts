@@ -111,19 +111,22 @@ export function sanitizeReferrer(
   return `${url.origin}${path}`.slice(0, 500);
 }
 
+export function normalizeCountryCode(code: string | null | undefined): string {
+  const normalized = (code ?? '').trim().toUpperCase();
+  // Cloudflare uses XX (unknown) and T1 (Tor) as sentinels.
+  return /^[A-Z]{2}$/.test(normalized) && normalized !== 'XX' ? normalized : '';
+}
+
 /**
  * ISO 3166-1 alpha-2 country code from the edge/CDN geo header, or '' when
  * not behind one (e.g. localhost). Cloudflare, Vercel and CloudFront supported.
  */
 export function getCountryFromCtx(ctx: any): string {
-  const code =
+  return normalizeCountryCode(
     getHeaderValue(ctx, 'cf-ipcountry') ||
-    getHeaderValue(ctx, 'x-vercel-ip-country') ||
-    getHeaderValue(ctx, 'cloudfront-viewer-country') ||
-    '';
-  const normalized = code.trim().toUpperCase();
-  // Cloudflare uses XX (unknown) and T1 (Tor) as sentinels.
-  return /^[A-Z]{2}$/.test(normalized) && normalized !== 'XX' ? normalized : '';
+      getHeaderValue(ctx, 'x-vercel-ip-country') ||
+      getHeaderValue(ctx, 'cloudfront-viewer-country')
+  );
 }
 
 export function guessLocaleFromAcceptLanguage(

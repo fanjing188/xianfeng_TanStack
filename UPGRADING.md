@@ -2,6 +2,12 @@
 
 派生站同步母模板时，先核实站点已接收的模板提交和本次目标提交。按实际提交范围、站点能力和已处理记录选取下方条目，再按依赖顺序应用。条目日期用于查阅，升级范围由 Git 提交及站点实际状态决定。
 
+## 2026-12-24 Cloudflare 国家采集边界、Waffo 退款查询与支付门禁预编译
+
+- 第一方流量采集在 `TRAFFIC_EDGE_SECRET` 验证通过后仅读取并校验同一条 Cloudflare 认证代理链提供的 `CF-IPCountry`，不再回退读取 Vercel 或 CloudFront 国家头；缺失或未知（如 `XX`、`T1`）时留空。注册归因继续使用原多平台 `getCountryFromCtx`。按[边缘请求头指南](docs/cloudflare-traffic-headers.md)核对代理链配置，无需新增环境变量、迁移或权限码。
+- `src/core/payment/waffo.ts` 移除退款 GraphQL 查询未请求的 `isAmountMismatch` 冗余判断，保留既有退款关联、实际金额与币种校验。
+- `scripts/check-gates.mjs` 在干净索引快照的翻译预编译列表中补齐 `test:payment`，避免依赖 `@/paraglide` 的派生站支付测试在 `pnpm check:staged` 中缺少编译产物。
+
 ## 2026-12-22 Google 同步首次授权的 SQLite 锁等待
 
 使用本地 SQLite 文件的站点同步 `scripts/bootstrap-google-sync.ts` 和 `tests/rbac-google-sync-bootstrap.test.ts` 后，可用 `pnpm test:traffic:google` 验证并发首次授权和占锁回滚。已授权站点无需重跑脚本，无表结构或权限码变化。需要首次授权时遵循[显式授权流程](docs/google-traffic-sync.md#升级和授权)。

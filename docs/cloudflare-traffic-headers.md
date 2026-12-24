@@ -26,7 +26,7 @@ proxy_set_header X-Traffic-Edge-Secret $http_x_traffic_edge_secret;
 [Nginx 请求头覆盖与继承](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
 
 1. 核对域名的橙云代理，确认实际源站流量经本站 Cloudflare 区域认证，或通过 Cloudflare Tunnel 到达。封闭可绕过该路径的应用端口。仅有 Cloudflare IP 白名单时，仍需验证区域级源站保护。
-2. 核对 1Panel 的生效配置，确保 Nginx 总是覆盖传给应用的 `X-CF-Verified-Bot` 和 `X-CF-ASN`。核对当前 `GUEST_IP_HEADER` 对应的 `CF-Connecting-IP` 或 `X-Real-IP` 确实由可信代理提供或覆盖。
+2. 核对 1Panel 的生效配置，确保 Nginx 总是覆盖传给应用的 `X-CF-Verified-Bot` 和 `X-CF-ASN`。核对当前 `GUEST_IP_HEADER` 对应的 `CF-Connecting-IP` 或 `X-Real-IP` 确实由可信代理提供或覆盖。启用国家采集时，验证到达应用的 `CF-IPCountry` 由同一条认证代理链提供，代理会清除访客自带的国家头。
 3. 用 `nginx -t` 校验配置，按批准的发布流程重载。在隔离环境验证经代理到达的正常浏览器及 UA 自称 Googlebot 的请求。相同客户端自带的 `X-CF-Verified-Bot` 值应被覆盖，可信的 `false` 或 `0` 将后者计为 `spoofed`。Cloudflare 的 `true` 表示已知爬虫，无法证明 UA 所声明的具体家族。
 4. 核对日志和诊断输出没有打印认证头、原始 IP、Cookie 或查询参数。
 
@@ -34,6 +34,8 @@ proxy_set_header X-Traffic-Edge-Secret $http_x_traffic_edge_secret;
 [Cloudflare 已知爬虫字段](https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/cf.client.bot/)
 
 ## 服务端环境与统计口径
+
+第一方请求统计仅采用同一条已认证代理链提供的有效 `CF-IPCountry`。边缘凭证未通过校验、国家头缺失或国家未知时，国家字段留空。这些样本不进入按国家筛选的落地页统计。
 
 在本站私有 `.env.production` 中可选配置 `TRAFFIC_EDGE_SECRET`，值与规则一致。
 重启应用使配置生效。没有配置或值不一致时，忽略边缘地理信息、爬虫标记和 ASN。没有可信来源地址或有效 `AUTH_SECRET` 时，

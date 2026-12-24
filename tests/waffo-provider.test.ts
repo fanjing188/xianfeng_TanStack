@@ -289,6 +289,7 @@ test('Waffo correlates recovered renewals to the successful charge for their exa
 });
 
 test('Waffo finds an existing refund by its reference before submitting another request', async (t) => {
+  let actualAmount = { amount: '1080', currency: 'USD' };
   const fetchMock = t.mock.method(
     globalThis,
     'fetch',
@@ -303,7 +304,7 @@ test('Waffo finds an existing refund by its reference before submitting another 
               ticketId: 'TKT_test',
               refundTicketMerchantExternalId: 'ORD_local',
               status: 'succeeded',
-              amount: { amount: '1080', currency: 'USD' },
+              amount: actualAmount,
               requestedAmountDetails: { amount: '10.80', currency: 'USD' },
             },
           ],
@@ -324,9 +325,16 @@ test('Waffo finds an existing refund by its reference before submitting another 
   );
   await assert.rejects(
     merchant.getRefund({ ...request, amount: 1081 }),
-    /amount must be reconciled/
+    /ticket amount must be reconciled/
   );
-  assert.equal(fetchMock.mock.callCount(), 2);
+  actualAmount = { amount: '1079', currency: 'USD' };
+  await assert.rejects(
+    merchant.getRefund(request),
+    /refund amount must be reconciled/
+  );
+  actualAmount = { amount: '1080', currency: 'HKD' };
+  await assert.rejects(merchant.getRefund(request), /requires USD/);
+  assert.equal(fetchMock.mock.callCount(), 4);
 });
 
 test('Waffo checkout rejects redirects without forwarding its signature', async (t) => {
