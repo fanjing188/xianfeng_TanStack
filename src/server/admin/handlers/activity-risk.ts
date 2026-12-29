@@ -11,6 +11,7 @@ import { and, type SQL } from 'drizzle-orm';
 import {
   activityScopeGuard,
   matchingActivity,
+  readActivityPolicyRegistry,
 } from '@/core/activity-risk-policy';
 import { db } from '@/core/db';
 import { AtomicGuardError } from '@/core/db/atomic';
@@ -19,6 +20,7 @@ import { promotionCampaign, rewardCampaign } from '@/config/db/schema';
 import {
   campaignStatus,
   riskDecision,
+  riskEventFilters,
   riskRef,
   riskSimulation,
   riskWrite,
@@ -26,6 +28,10 @@ import {
   type RiskReport,
 } from '@/lib/activity-admin';
 import { activityTiming } from '@/lib/activity-expiry';
+import {
+  decideActivityPolicy,
+  resolveActivityPolicy,
+} from '@/lib/activity-operations-v2';
 import { builtinActivityTypeId } from '@/lib/activity-types';
 import { campaignSchema } from '@/lib/guest-policy';
 import { respData, respErr } from '@/lib/resp';
@@ -123,15 +129,18 @@ async function scopes() {
   };
 }
 export async function read() {
-  const [current, registry, events] = await Promise.all([
+  const [current, registry, events, v2] = await Promise.all([
     activityRiskPolicy(),
     scopes(),
     activityRiskEvents(),
+    readActivityPolicyRegistry(),
   ]);
   const siteKey = !!registry.site.siteKey.trim();
   const turnstileSecret = hasTurnstileSecret();
   const value: RiskReport = {
     policy: current,
+    registry: v2.registry,
+    registryRevision: v2.revision,
     applicable: registry.activities.map(
       ({ revision: _revision, ...activity }) => activity
     ),
@@ -186,13 +195,31 @@ export async function simulate({ request }: AdminHandlerContext) {
   const input = riskSimulation.parse(
     Object.fromEntries(new URL(request.url).searchParams)
   );
-  const [config, registry] = await Promise.all([
+  const [config, registry, v2] = await Promise.all([
     activityRiskPolicy(),
     scopes(),
+    readActivityPolicyRegistry(),
   ]);
   const activity = registry.activities.find((item) => item.ref === input.ref);
   if (!activity)
     return respErr('activity_risk_scope', { status: 404, headers });
+  const rule = resolveActivityPolicy(
+    v2.registry,
+    v2.registry.bindings[input.ref]
+  );
+  if (rule) {
+    const verdict =
+      activity.status === 'active'
+        ? decideActivityPolicy(rule, input.device, input.ip)
+        : { result: 'inactive' };
+    return respData(
+      verdict.result === 'verify' &&
+        (!registry.site.siteKey.trim() || !hasTurnstileSecret())
+        ? { ...verdict, result: 'unavailable' }
+        : verdict,
+      { headers }
+    );
+  }
   return respData(
     riskDecision(
       config,
@@ -203,4 +230,11 @@ export async function simulate({ request }: AdminHandlerContext) {
     ),
     { headers }
   );
+}
+
+export async function events({ request }: AdminHandlerContext) {
+  const input = riskEventFilters.parse(
+    Object.fromEntries(new URL(request.url).searchParams)
+  );
+  return respData(await activityRiskEvents(input), { headers });
 }

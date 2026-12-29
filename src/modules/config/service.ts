@@ -7,16 +7,18 @@ import {
   hasDatabaseConfigured,
   isCloudflareWorker,
 } from '@/core/db';
-import { atomic } from '@/core/db/atomic';
+import { atomic, guard } from '@/core/db/atomic';
+import { row } from '@/core/guest-ledger';
 import { envConfigs } from '@/config';
 import { imageTools } from '@/config/ai-tools';
-import { config } from '@/config/db/schema';
+import { config, riskRule } from '@/config/db/schema';
 import { validateModerationSettings } from '@/config/moderation';
 import {
   isPrivateConfigKey,
   normalizeConfigKey,
   PRIVATE_CONFIG_KEYS,
 } from '@/config/private-settings';
+import { signupKeys, signupValues } from '@/lib/activity-admin';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from '@/lib/crypto';
 
 import { getSettings } from './settings';
@@ -335,6 +337,26 @@ export function assertEndpointSecretsResupplied(
   }
 }
 
+const signupRevisionId = 'signup-bonus-revision';
+const signupRevisionWhere = eq(riskRule.id, signupRevisionId);
+export async function readSignupSettings() {
+  const version = await row(riskRule, signupRevisionId);
+  const values: Array<typeof config.$inferSelect> = await db()
+    .select()
+    .from(config)
+    .where(inArray(config.name, signupKeys));
+  const effective = Object.fromEntries(
+    signupKeys.map((key) => [key, envConfigs[key] ?? ''])
+  );
+  for (const { name, value } of values) {
+    if (value !== null) effective[name as keyof typeof effective] = value;
+  }
+  return {
+    revision: Number(version?.revision ?? 0),
+    settings: signupValues(effective),
+  };
+}
+
 /**
  * Save multiple configs to database (upsert). Protected keys are silently
  * dropped — see PROTECTED_CONFIG_KEYS. Masked values round-tripped from the
@@ -343,9 +365,11 @@ export function assertEndpointSecretsResupplied(
  */
 export async function saveConfigs(
   configs: ConfigMap,
-  claim?: { name: PrivateConfigKey; expected: string | null | undefined }
+  claim?:
+    | { name: PrivateConfigKey; expected: string | null | undefined }
+    | { signupRevision: number }
 ) {
-  if (claim) return savePrivateConfig(configs, claim);
+  if (claim && 'name' in claim) return savePrivateConfig(configs, claim);
 
   const reserved = reservedConfigKeys();
   const changes = Object.entries(configs).filter(
@@ -400,15 +424,43 @@ export async function saveConfigs(
     return;
   }
 
-  // Commit a provider selection and its credentials together on D1 as well.
-  await atomic((q) =>
-    entries.map(([name, value]) =>
+  let signupRevision: number | undefined;
+  if (entries.some(([key]) => signupKeys.some((name) => name === key))) {
+    const stored = await row(riskRule, signupRevisionId);
+    signupRevision = claim?.signupRevision ?? stored?.revision ?? 0;
+    if (!stored)
+      await db()
+        .insert(riskRule)
+        .values({ id: signupRevisionId, revision: 0, data: '{}' })
+        .onConflictDoUpdate({
+          target: riskRule.id,
+          set: { id: signupRevisionId },
+        });
+  }
+  // A provider selection and its credentials, or a signup window, commit together.
+  await atomic((q) => [
+    signupRevision === undefined
+      ? undefined
+      : guard({
+          table: riskRule,
+          where: signupRevisionWhere,
+          column: 'revision',
+          require: eq(riskRule.revision, signupRevision),
+          message: 'signup_bonus_conflict',
+        }),
+    ...entries.map(([name, value]) =>
       q
         .insert(config)
         .values({ name, value })
         .onConflictDoUpdate({ target: config.name, set: { value } })
-    )
-  );
+    ),
+    signupRevision === undefined
+      ? undefined
+      : q
+          .update(riskRule)
+          .set({ revision: signupRevision + 1 })
+          .where(signupRevisionWhere),
+  ]);
 
   // Invalidate cache
   cachedConfigs = null;

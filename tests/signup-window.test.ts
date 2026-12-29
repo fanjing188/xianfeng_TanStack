@@ -107,6 +107,21 @@ test('the registration grant writes to the ledger only during the window', async
   assert.equal((await getHistory('permanent'))[0].credits, 7);
 });
 
+test('concurrent and repeated signup hooks grant once per account', async () => {
+  const input = { userId: 'signup-retry', configs: permanent };
+  await Promise.all(Array.from({ length: 8 }, () => grantForNewUser(input)));
+  await grantForNewUser({
+    ...input,
+    configs: { ...permanent, initial_credits_amount: '19' },
+  });
+  const grants = await getHistory(input.userId);
+  assert.equal(grants.length, 1);
+  assert.equal(grants[0].credits, 7);
+  assert.equal(grants[0].remainingCredits, 7);
+  await grantForNewUser({ ...input, userId: 'other-account' });
+  assert.equal((await getHistory('other-account')).length, 1);
+});
+
 test('admin config saves the pair atomically and preserves guest policy', async () => {
   const ctx = (input?: Record<string, string>) => ({
     request: new Request(

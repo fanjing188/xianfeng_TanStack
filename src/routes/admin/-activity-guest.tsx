@@ -1,28 +1,16 @@
-import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { hasCurrentTrial } from '@/lib/activity-admin';
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
-import { DialogContent } from '@/blocks/admin-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
-import {
-  activityTypeError,
-  activityTypeId,
-  activityTypesKey,
-  type ActivityType,
-} from './-activity-types';
-import {
-  activityDrawer,
-  activityErrorCode,
-  useActivityConfirmation,
-} from './-activity-ui';
-import { CampaignForm, PolicyForm } from './-guest-forms';
+import { activityTypeError, activityTypesKey } from './-activity-types';
+import { activityErrorCode, useActivityConfirmation } from './-activity-ui';
 import {
   badgeTone,
   money,
@@ -114,12 +102,9 @@ export function useGuestAdmin(
   can: (code: string) => boolean,
   section: string,
   campaign: string,
-  go: (id: string) => void,
-  filter: (id: string) => void,
-  activityTypes: ReadonlyMap<string, ActivityType>
+  filter: (id: string) => void
 ) {
   const client = useQueryClient();
-  const [editing, setEdit] = useState<GuestActivity & { typeId?: string }>();
   const confirmation = useActivityConfirmation();
   const report = useQuery({
     queryKey: ['admin-guest'],
@@ -144,31 +129,22 @@ export function useGuestAdmin(
       return 'id' in value ? apiPut(url, value) : apiPost(url, value);
     },
     onSuccess: async (_, value) => {
-      setEdit(undefined);
       await Promise.all([
         report.refetch(),
         client.invalidateQueries({ queryKey: ['admin-activity-risk'] }),
+        ...('submit' in value
+          ? [client.invalidateQueries({ queryKey: ['visitor'] })]
+          : []),
         ...('id' in value && !('hours' in value)
           ? [client.invalidateQueries({ queryKey: activityTypesKey })]
           : []),
       ]);
-      if (
-        'id' in value &&
-        !('hours' in value) &&
-        !('action' in value) &&
-        !value.revision
-      )
-        go(value.id);
       toast.success(m['guest.admin.saved']());
     },
     onError: (error) => toast.error(guestError(error)),
   });
-  const edit = (value?: GuestActivity & { typeId?: string }) => {
-    save.reset();
-    setEdit(value);
-  };
-  const data = report.data;
-  const core = { report, edit, save };
+  const data = report.isSuccess ? report.data : undefined;
+  const core = { report, save };
   if (!can('guest.read') || !data)
     return {
       ...core,
@@ -177,22 +153,24 @@ export function useGuestAdmin(
       dialogs: null,
       status: null,
       pause: null,
-      policy: null,
       security: null,
     };
   const now = Date.now();
   const stopped = data.cfg.paused || !data.cfg.submit;
+  const scheduledNow = hasCurrentTrial(data.campaigns, now);
   const restrict = (id: string, hours: number) => save.mutate({ id, hours });
   const status = (
     <Badge
       variant="outline"
-      className={stopped ? badgeTone.amber : badgeTone.green}
+      className={stopped || !scheduledNow ? badgeTone.amber : badgeTone.green}
     >
       {data.cfg.paused
         ? m['guest.admin.trials_paused']()
         : stopped
-          ? m['guest.admin.off']()
-          : m['guest.admin.operating']()}
+          ? m['ops.v2.submit_disabled']()
+          : scheduledNow
+            ? m['guest.admin.operating']()
+            : m['ops.v2.noLiveTrial']()}
     </Badge>
   );
   const pause = can('guest.configure') && !data.cfg.paused && (
@@ -216,17 +194,6 @@ export function useGuestAdmin(
     </Button>
   );
   const risk = <BudgetOverview data={data} />;
-  const policy = (
-    <fieldset disabled={!can('guest.configure')} className="min-w-0">
-      <PolicyForm
-        key={data.cfg.revision}
-        policy={data.cfg}
-        save={save.mutate}
-        busy={save.isPending}
-        canWrite={can('guest.configure')}
-      />
-    </fieldset>
-  );
   const security = (
     <>
       <BlocksTable
@@ -253,54 +220,13 @@ export function useGuestAdmin(
       {section === 'visitors' && <VisitorsTable visitors={data.visitors} />}
     </>
   );
-  const dialogs = (
-    <>
-      {' '}
-      <Dialog
-        open={!!editing}
-        onOpenChange={(open) => {
-          if (!open && !save.isPending) edit(undefined);
-        }}
-      >
-        {editing && (
-          <DialogContent
-            aria-describedby={undefined}
-            className={activityDrawer}
-          >
-            <DialogHeader className="pr-7">
-              <DialogTitle>
-                {editing.revision
-                  ? m['guest.admin.edit_campaign']()
-                  : m['guest.admin.add']()}
-              </DialogTitle>
-            </DialogHeader>
-            <CampaignForm
-              key={editing.id}
-              activity={editing}
-              activityType={activityTypes.get(activityTypeId(editing, 'guest'))}
-              save={save.mutate}
-              close={() => edit(undefined)}
-              busy={save.isPending}
-            />
-            {save.error && (
-              <p role="alert" className="text-destructive text-sm">
-                {guestError(save.error)}
-              </p>
-            )}
-          </DialogContent>
-        )}
-      </Dialog>
-      {confirmation.dialog}
-    </>
-  );
   return {
     ...core,
     risk,
     panel,
-    dialogs,
+    dialogs: confirmation.dialog,
     status,
     pause,
-    policy,
     security,
   };
 }

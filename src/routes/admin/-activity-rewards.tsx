@@ -3,26 +3,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { tDynamic } from '@/core/i18n/dynamic';
 import { useCurrentLocale } from '@/core/i18n/navigation';
-import { apiGet, apiPost, apiPut } from '@/lib/api-client';
-import type { Receipt, Reward, RewardConfig } from '@/lib/rewards';
+import { localizedRewardTitle } from '@/lib/activity-admin';
+import { apiGet, apiPost } from '@/lib/api-client';
+import type { Receipt, Reward } from '@/lib/rewards';
 import { m } from '@/paraglide/messages.js';
-import { DialogContent } from '@/blocks/admin-dialog';
+import { getLocale } from '@/paraglide/runtime.js';
 import { DataTable } from '@/components/data-table';
-import { Dialog, DialogTitle } from '@/components/ui/dialog';
 
-import {
-  activityTypeError,
-  activityTypeId,
-  activityTypesKey,
-  type ActivityType,
-} from './-activity-types';
-import {
-  activityDrawer,
-  activityErrorCode,
-  localizeBilingualText,
-  localizedActivityName,
-} from './-activity-ui';
-import { RewardForm } from './-reward-form';
+import { adminSelect } from './-activity-controls';
+import { activityTypeError, activityTypesKey } from './-activity-types';
+import { activityErrorCode, localizedActivityName } from './-activity-ui';
 
 type Report = {
   campaigns: Reward[];
@@ -33,7 +23,7 @@ type Report = {
 };
 const base = '/api/admin/rewards';
 const label = (key: string) => tDynamic('rewards.' + key);
-const date = (v: string) => new Date(v).toLocaleString();
+const date = (v: string) => new Date(v).toLocaleString(getLocale());
 export function rewardError(error: unknown, deleting = false) {
   switch (activityErrorCode(error)) {
     case 'reward_conflict':
@@ -56,21 +46,13 @@ export function rewardError(error: unknown, deleting = false) {
 export function useRewardAdmin(
   can: (code: string) => boolean,
   campaign: string,
-  filter: (id: string) => void,
-  done: (kind?: RewardConfig['kind']) => void,
-  activityTypes: ReadonlyMap<string, ActivityType>
+  filter: (id: string) => void
 ) {
   const locale = useCurrentLocale(),
     client = useQueryClient();
   const [paging, changePage] = useState({ campaign, page: 1 });
   const page = paging.campaign === campaign ? paging.page : 1;
   const setPage = (page: number) => changePage({ campaign, page });
-  const [edit, setEdit] = useState<{
-    row?: Reward;
-    activityType?: ActivityType;
-    copy: boolean;
-    kind: RewardConfig['kind'];
-  }>();
   const query = useQuery({
     enabled: can('rewards.read'),
     queryKey: ['admin-rewards', campaign, page],
@@ -81,27 +63,9 @@ export function useRewardAdmin(
     refetchInterval: 60000,
   });
   const mutation = useMutation({
-    mutationFn: ({
-      action,
-      row,
-      config,
-    }: {
-      action: string;
-      row?: Reward;
-      config?: RewardConfig & { typeId?: string };
-    }) => {
-      const ref = { id: row?.id, revision: row?.revision };
-      return action === 'create'
-        ? apiPost(base, { config })
-        : action === 'update'
-          ? apiPut(base, { ...ref, config })
-          : apiPost(base + '/' + action, ref);
-    },
-    onSettled: async (_, err, input) => {
-      if (!err) {
-        setEdit(undefined);
-        if (input.action === 'create') done(input.config?.kind);
-      }
+    mutationFn: ({ action, row }: { action: string; row: Reward }) =>
+      apiPost(base + '/' + action, { id: row.id, revision: row.revision }),
+    onSettled: async (_, err) => {
       await Promise.all([
         ...['admin-rewards', 'admin-activity-risk', 'rewards'].map((key) =>
           client.invalidateQueries({ queryKey: [key] })
@@ -120,28 +84,7 @@ export function useRewardAdmin(
     rows.map((row) => [row.en + ' / ' + row.zh, name(row)])
   );
   const receiptName = (title: string) =>
-    campaignNames.get(title) ?? localizeBilingualText(title, locale);
-  const error = mutation.isError && (
-    <p className="text-destructive" role="alert">
-      {rewardError(mutation.error, mutation.variables?.action === 'delete')}
-    </p>
-  );
-  const open = (
-    row?: Reward,
-    copy = false,
-    kind: RewardConfig['kind'] = 'daily',
-    activityType?: ActivityType
-  ) => {
-    mutation.reset();
-    setEdit({
-      row,
-      copy,
-      kind,
-      activityType:
-        activityType ??
-        (row && activityTypes.get(activityTypeId(row, row.kind))),
-    });
-  };
+    campaignNames.get(title) ?? localizedRewardTitle(title, locale);
   const detail = (r: Reward) => (
     <article
       key={r.id}
@@ -175,47 +118,12 @@ export function useRewardAdmin(
       </div>
     </article>
   );
-  const dialogs = (
-    <>
-      {!edit && error}{' '}
-      <Dialog
-        open={!!edit}
-        onOpenChange={(v) => {
-          if (!v && !mutation.isPending) setEdit(undefined);
-        }}
-      >
-        <DialogContent aria-describedby={undefined} className={activityDrawer}>
-          <DialogTitle>
-            {label(edit?.copy ? 'copy' : edit?.row ? 'edit' : 'new')}
-          </DialogTitle>
-          {edit && (
-            <RewardForm
-              initialKind={edit.kind}
-              original={edit.row}
-              activityType={edit.activityType}
-              activityTypes={activityTypes}
-              copy={edit.copy}
-              pending={mutation.isPending}
-              save={(config) =>
-                mutation.mutate({
-                  action: edit.copy || !edit.row ? 'create' : 'update',
-                  row: edit.row,
-                  config,
-                })
-              }
-            />
-          )}
-          {error}
-        </DialogContent>
-      </Dialog>
-    </>
-  );
   const records = (
     <>
       {' '}
       <h2 className="text-lg font-semibold">{m['rewards.history']()}</h2>
       <select
-        className="bg-background max-w-full rounded-md border p-2"
+        className={adminSelect}
         aria-label={m['rewards.campaign']()}
         value={campaign}
         onChange={(e) => {
@@ -260,5 +168,5 @@ export function useRewardAdmin(
       />
     </>
   );
-  return { query, dialogs, records, detail, mutation, open };
+  return { query, records, detail, mutation };
 }

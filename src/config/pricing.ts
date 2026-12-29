@@ -32,6 +32,7 @@ export type PurchaseBonusSnapshot = z.infer<typeof purchaseBonusSchema> & {
 };
 
 export type PricingProduct = {
+  listed?: boolean;
   productId: string;
   productName: string;
   planName: string;
@@ -65,6 +66,7 @@ export type PricingProduct = {
  */
 export const pricingCatalog: Record<string, PricingProduct> = {
   starter_monthly: {
+    listed: true,
     productId: 'starter_monthly',
     productName: 'Starter',
     planName: 'Starter',
@@ -80,6 +82,7 @@ export const pricingCatalog: Record<string, PricingProduct> = {
     },
   },
   pro_monthly: {
+    listed: true,
     productId: 'pro_monthly',
     productName: 'Pro',
     planName: 'Pro',
@@ -91,6 +94,7 @@ export const pricingCatalog: Record<string, PricingProduct> = {
     plan: { name: 'Pro', interval: PaymentInterval.MONTH, intervalCount: 1 },
   },
   enterprise_monthly: {
+    listed: true,
     productId: 'enterprise_monthly',
     productName: 'Enterprise',
     planName: 'Enterprise',
@@ -106,6 +110,7 @@ export const pricingCatalog: Record<string, PricingProduct> = {
     },
   },
   starter_yearly: {
+    listed: true,
     productId: 'starter_yearly',
     productName: 'Starter',
     planName: 'Starter',
@@ -117,6 +122,7 @@ export const pricingCatalog: Record<string, PricingProduct> = {
     plan: { name: 'Starter', interval: PaymentInterval.YEAR, intervalCount: 1 },
   },
   pro_yearly: {
+    listed: true,
     productId: 'pro_yearly',
     productName: 'Pro',
     planName: 'Pro',
@@ -128,6 +134,7 @@ export const pricingCatalog: Record<string, PricingProduct> = {
     plan: { name: 'Pro', interval: PaymentInterval.YEAR, intervalCount: 1 },
   },
   enterprise_yearly: {
+    listed: true,
     productId: 'enterprise_yearly',
     productName: 'Enterprise',
     planName: 'Enterprise',
@@ -143,6 +150,7 @@ export const pricingCatalog: Record<string, PricingProduct> = {
     },
   },
   starter_lifetime: {
+    listed: true,
     productId: 'starter_lifetime',
     productName: 'Starter',
     planName: 'Starter Lifetime',
@@ -153,6 +161,7 @@ export const pricingCatalog: Record<string, PricingProduct> = {
     credits: 100000,
   },
   pro_lifetime: {
+    listed: true,
     productId: 'pro_lifetime',
     productName: 'Pro',
     planName: 'Pro Lifetime',
@@ -163,6 +172,7 @@ export const pricingCatalog: Record<string, PricingProduct> = {
     credits: 1000000,
   },
   enterprise_lifetime: {
+    listed: true,
     productId: 'enterprise_lifetime',
     productName: 'Enterprise',
     planName: 'Enterprise Lifetime',
@@ -211,6 +221,44 @@ export function getPricingProduct(productId: string): PricingProduct | null {
 export function listPricingProducts(): PricingProduct[] {
   return Object.values(pricingCatalog);
 }
+
+export function isListedProduct(product: PricingProduct) {
+  return product.listed === true && product.kind !== 'guest_post';
+}
+
+/** Send only display fields to the browser. Bonus eligibility is evaluated separately. */
+export function listPublicPricing(products = listPricingProducts()) {
+  return products
+    .filter(isListedProduct)
+    .map(
+      ({
+        productId,
+        productName,
+        description,
+        priceInCents,
+        currency,
+        cnyPriceInCents,
+        credits,
+        plan,
+      }) => ({
+        productId,
+        productName,
+        description,
+        priceInCents,
+        currency,
+        credits,
+        cnyPriceInCents:
+          cnyPriceInCents && cnyPriceInCents > 0 ? cnyPriceInCents : undefined,
+        plan: plan && {
+          name: plan.name,
+          interval: plan.interval,
+          intervalCount: plan.intervalCount,
+        },
+      })
+    );
+}
+
+export type PublicPricingProduct = ReturnType<typeof listPublicPricing>[number];
 
 export function listGuestPostPackages(): PricingProduct[] {
   return listPricingProducts().filter((p) => p.kind === 'guest_post');

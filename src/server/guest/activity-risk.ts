@@ -1,10 +1,13 @@
-import { and, desc, eq, like } from 'drizzle-orm';
+import { and, desc, eq, gte, like, lt } from 'drizzle-orm';
+import type { z } from 'zod';
 
 import {
   activityRiskPolicy,
   activityRiskWhere,
   ensureActivityRiskRow,
   policyGuard,
+  readActivityPolicyRegistry,
+  registryGuard,
 } from '@/core/activity-risk-policy';
 import { db } from '@/core/db';
 import { atomic, type guard } from '@/core/db/atomic';
@@ -15,9 +18,14 @@ import {
   riskConfig,
   riskDecision,
   riskRef,
+  type riskEventFilters,
   type RiskPolicy,
   type RiskSignal,
 } from '@/lib/activity-admin';
+import {
+  decideActivityPolicy,
+  resolveActivityPolicy,
+} from '@/lib/activity-operations-v2';
 
 import { audit, digest, network } from './shared';
 import { hasTurnstileSecret, verifyTurnstile } from './turnstile';
@@ -60,20 +68,37 @@ export async function checkActivityRisk(
   device: string,
   write = false
 ) {
-  const config = await activityRiskPolicy(write);
+  const [config, { registry, revision }] = await Promise.all([
+    activityRiskPolicy(write),
+    readActivityPolicyRegistry(write),
+  ]);
   const day = beijingDay();
-  const checks = [policyGuard(config.revision)];
+  const checks = [policyGuard(config.revision), registryGuard(revision)];
   const counters: [string, number][] = [];
-  const decision = riskDecision(config, ref, true, 0, 0);
-  if (decision.result !== 'allow')
-    return { day, checks, counters, decision, ref, subject: '' };
+  const binding = registry.bindings[ref];
+  const memberOnly = registry.options?.[ref]?.memberOnly ?? false;
+  const rule = resolveActivityPolicy(registry, binding);
+  const legacy = riskDecision(config, ref, true, 0, 0);
+  if (!binding && legacy.result !== 'allow')
+    return {
+      day,
+      checks,
+      counters,
+      decision: legacy,
+      ref,
+      memberOnly,
+      managed: Boolean(binding),
+      subject: '',
+    };
   const ip = request ? network(request) : '';
-  if (!ip || !device)
+  if (!ip || !device || (binding && !rule))
     return {
       day,
       checks,
       counters,
       ref,
+      memberOnly,
+      managed: Boolean(binding),
       subject: '',
       decision: { result: 'unavailable' as const, signal: 'identity' as const },
     };
@@ -82,11 +107,13 @@ export async function checkActivityRisk(
   const [d, n] = await Promise.all(
     ids.map(async (id) => (await row(promotionUsage, id))?.used ?? 0)
   );
-  const verdict = riskDecision(config, ref, true, d, n);
+  const verdict = rule
+    ? decideActivityPolicy(rule, d, n)
+    : riskDecision(config, ref, true, d, n);
   const verified = verdict.result === 'verify';
   counters.push(
-    [ids[0], verified ? 2_147_483_647 : config.device],
-    [ids[1], verified ? 2_147_483_647 : config.ip]
+    [ids[0], rule?.device ?? (verified ? 2_147_483_647 : config.device)],
+    [ids[1], verified ? 2_147_483_647 : (rule?.ip ?? config.ip)]
   );
   // Event identifiers are scoped to a single activity and Beijing day.
   const subject = digest(
@@ -94,10 +121,19 @@ export async function checkActivityRisk(
       'v5:event',
       day,
       ref,
-      verdict.signal === 'ip' ? ip : deviceId,
+      'signal' in verdict && verdict.signal === 'ip' ? ip : deviceId,
     ])
   ).slice(0, 12);
-  return { day, checks, counters, decision: verdict, ref, subject };
+  return {
+    day,
+    checks,
+    counters,
+    decision: { signal: undefined, ...verdict },
+    ref,
+    memberOnly,
+    managed: Boolean(binding),
+    subject,
+  };
 }
 
 type Assessment = Awaited<ReturnType<typeof checkActivityRisk>>;
@@ -117,6 +153,18 @@ async function riskAudit(result: Assessment, outcome: Outcome) {
   ).catch(() => {});
 }
 
+export function activityChallengeOutcome(
+  verdict: Assessment['decision']['result'],
+  base: boolean,
+  ready: boolean,
+  managed: boolean
+) {
+  if (verdict === 'block' || verdict === 'unavailable') return verdict;
+  if ((verdict === 'verify' || (base && managed)) && !ready)
+    return 'unavailable';
+  return base || verdict === 'verify' ? 'verify' : 'allow';
+}
+
 export async function authorizeActivityRisk(
   result: Assessment,
   token: string | undefined,
@@ -125,19 +173,21 @@ export async function authorizeActivityRisk(
   base = false
 ) {
   const verdict = result.decision.result;
-  if (verdict === 'unavailable' || verdict === 'block') {
-    await riskAudit(result, verdict === 'block' ? 'blocked' : 'unavailable');
+  const outcome = activityChallengeOutcome(
+    verdict,
+    base,
+    !!siteKey.trim() && hasTurnstileSecret(),
+    result.managed
+  );
+  if (outcome === 'unavailable' || outcome === 'block') {
+    await riskAudit(result, outcome === 'block' ? 'blocked' : 'unavailable');
     throw new ActivityRiskError(
-      verdict === 'block'
+      outcome === 'block'
         ? 'activity_risk_blocked'
         : 'activity_risk_unavailable'
     );
   }
-  if (verdict === 'verify' && (!siteKey.trim() || !hasTurnstileSecret())) {
-    await riskAudit(result, 'unavailable');
-    throw new ActivityRiskError('activity_risk_unavailable');
-  }
-  if (base || verdict === 'verify') {
+  if (outcome === 'verify') {
     if (!(await verifyTurnstile(token, action))) {
       if (verdict === 'verify')
         await riskAudit(result, token ? 'rejected' : 'required');
@@ -153,15 +203,24 @@ export async function primeRiskCounters(counters: Assessment['counters']) {
   await Promise.all(counters.map(([id]) => ensureCounter(id)));
 }
 
-export async function activityRiskEvents(ref?: string) {
+export async function activityRiskEvents(
+  filter: z.infer<typeof riskEventFilters> = {}
+) {
+  const { ref, from, until, signal, outcome, page } = filter;
+  const reason = `v5|${ref ? riskRef.parse(ref) : '%'}|${signal ?? '%'}|${outcome ?? '%'}`;
   const stored: (typeof riskEvent.$inferSelect)[] = await db()
     .select()
     .from(riskEvent)
     .where(
-      and(like(riskEvent.reason, ref ? `v5|${riskRef.parse(ref)}|%` : 'v5|%'))
+      and(
+        like(riskEvent.reason, reason),
+        from ? gte(riskEvent.created, from) : undefined,
+        until ? lt(riskEvent.created, until) : undefined
+      )
     )
     .orderBy(desc(riskEvent.created), desc(riskEvent.id))
-    .limit(50);
+    .limit(50)
+    .offset(((page ?? 1) - 1) * 50);
   return stored.flatMap(({ id, owner, created, reason }) => {
     const [, ref, signal, outcome] = reason.split('|');
     if (

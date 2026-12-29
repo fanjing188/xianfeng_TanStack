@@ -66,6 +66,18 @@ export type PackReport = {
   products: { id: string; name: string; credits: number }[];
 };
 
+// A later type preset must never extend the set of rewarded packs on edit or copy.
+export function packDraftBonuses(
+  products: PackReport['products'],
+  source?: Record<string, number>,
+  preset?: Record<string, number>
+): Record<string, string> {
+  const amounts = source ?? preset;
+  return Object.fromEntries(
+    products.map(({ id }) => [id, String(amounts?.[id] ?? 0)])
+  );
+}
+
 export const publicBonusQuote = z.strictObject({
   campaignId: z.string().min(1).max(100),
   bonusCredits: z.int().positive().max(maxCredits),

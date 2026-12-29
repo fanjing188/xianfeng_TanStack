@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   localizeBilingualText,
   localizedActivityName,
+  localizedRewardTitle,
 } from '../src/lib/activity-admin';
 
 test('localizeBilingualText extracts the active locale from EN / ZH and ZH / EN snapshots', () => {
@@ -46,6 +47,18 @@ test('localizeBilingualText preserves single-language slash labels and numeric r
   assert.equal(localizeBilingualText('10 / 20 积分', 'zh'), '10 / 20 积分');
   assert.equal(localizeBilingualText('', 'zh'), '');
   assert.equal(localizeBilingualText(null, 'en'), '');
+});
+
+test('reward receipts collapse repeated snapshots without changing ordinary labels', () => {
+  for (const title of ['Welcome', '每日签到', 'January / Morning', '10 / 10']) {
+    assert.equal(localizedRewardTitle(title + ' / ' + title, 'en'), title);
+  }
+  assert.equal(localizedRewardTitle('Daily / 每日签到', 'zh'), '每日签到');
+  assert.equal(
+    localizedRewardTitle('January / Morning', 'en'),
+    'January / Morning'
+  );
+  assert.equal(localizeBilingualText('10 / 10', 'en'), '10 / 10');
 });
 
 test('localizedActivityName prefers locale, falls back cleanly, and strips bilingual duplicates', () => {

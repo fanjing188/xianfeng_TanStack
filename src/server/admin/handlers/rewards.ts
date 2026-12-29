@@ -38,7 +38,7 @@ export function write(
     } catch (error) {
       if (
         error instanceof AtomicGuardError &&
-        error.message.startsWith('activity_type_')
+        error.message.startsWith('activity_')
       )
         return respErr(error.message, { status: 409 });
       if (error instanceof Error) {

@@ -4,11 +4,12 @@ import { CalendarCheck, CheckCircle2, Gift } from 'lucide-react';
 
 import { tDynamic } from '@/core/i18n/dynamic';
 import { Link, useCurrentLocale } from '@/core/i18n/navigation';
-import { localizeBilingualText } from '@/lib/activity-admin';
+import { localizedRewardTitle } from '@/lib/activity-admin';
 import { ApiError, apiGet } from '@/lib/api-client';
 import type { Receipt } from '@/lib/rewards';
 import { m } from '@/paraglide/messages.js';
 import { useClaim, useRewards } from '@/hooks/use-rewards';
+import { useUserFeatures } from '@/hooks/use-user-features';
 import { Button } from '@/components/ui/button';
 
 import { ActivityTime } from './activity-time';
@@ -39,10 +40,12 @@ export function RewardsCenter({
       : undefined;
   const data = query.data,
     eligible = data?.identity === 'eligible';
+  const features = useUserFeatures();
+  const showBalance = eligible && features.loaded && features.credits;
   const balance = useQuery({
     queryKey: ['credits-balance', key[0]],
     queryFn: () => apiGet<{ balance: number }>('/api/credits'),
-    enabled: eligible,
+    enabled: showBalance,
     staleTime: 10000,
   });
   const log = useQuery({
@@ -62,7 +65,7 @@ export function RewardsCenter({
       className="space-y-4 text-sm [overflow-wrap:anywhere]"
       data-clarity-mask="true"
     >
-      {eligible && balance.data && (
+      {showBalance && balance.data && (
         <p className="flex items-center justify-between border-b pb-3">
           {m['rewards.balance']()}
           <strong className="text-xl tabular-nums">
@@ -210,7 +213,7 @@ export function RewardsCenter({
               className="flex justify-between gap-3 border-b pb-3"
             >
               <div>
-                {localizeBilingualText(r.title, locale)}
+                {localizedRewardTitle(r.title, locale)}
                 <p className="text-muted-foreground text-xs">
                   <ActivityTime instant={r.claimedAt} locale={locale} />
                 </p>

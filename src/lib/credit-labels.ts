@@ -1,6 +1,6 @@
 import { tDynamic } from '@/core/i18n/dynamic';
 import { imageTools } from '@/config/ai-tools';
-import { localizeBilingualText } from '@/lib/activity-admin';
+import { localizedRewardTitle } from '@/lib/activity-admin';
 import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
 
@@ -97,7 +97,7 @@ export function creditDescriptionLabel(
   description: string | null | undefined
 ) {
   return scene === 'daily_checkin' || scene === 'campaign_reward'
-    ? localizeBilingualText(description, getLocale())
+    ? localizedRewardTitle(description, getLocale())
     : (description ?? '');
 }
 
@@ -106,7 +106,7 @@ export function creditFeatureLabel(
 ): string {
   switch (feature?.kind) {
     case 'campaign':
-      return localizeBilingualText(feature.title, getLocale());
+      return localizedRewardTitle(feature.title, getLocale());
     case 'ai_tool': {
       const tool = creditToolLabel(feature);
       return feature.mode ? `${tool} · ${creditModeLabel(feature.mode)}` : tool;

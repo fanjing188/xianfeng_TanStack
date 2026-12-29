@@ -1,19 +1,8 @@
-'use client';
-
 import { useMemo, useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Check,
-  Folder,
-  Folders,
-  Headphones,
-  Infinity as InfinityIcon,
-  Mail,
-  Puzzle,
-  Sparkles,
-  Terminal,
-  Zap,
-} from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { createServerFn } from '@tanstack/react-start';
+import { capabilities } from '@/product/capabilities';
+import { Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useSession } from '@/core/auth/client';
@@ -22,6 +11,7 @@ import {
   PAYMENT_PROVIDERS,
   type PaymentProvider,
 } from '@/config/payment-providers';
+import type { PublicPricingProduct } from '@/config/pricing';
 import { apiPost } from '@/lib/api-client';
 import { packCheckoutQuote, type PackOffer } from '@/lib/pack-promo';
 import { currentPathWithQuery } from '@/lib/redirect';
@@ -36,15 +26,110 @@ import {
   type PricingGroup,
   type PricingPlan,
 } from '@/components/pricing-table';
+import { Button } from '@/components/ui/button';
+
+export const getPublicPricing = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    if (!capabilities.billing) return [];
+    const { listPublicPricing } = await import('@/config/pricing');
+    return listPublicPricing();
+  }
+);
+
+function price(amount: number, currency: string) {
+  return new Intl.NumberFormat(getLocale(), {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(amount / 100);
+}
+
+function pricingGroups(products: PublicPricingProduct[]): PricingGroup[] {
+  const labels = new Map([
+    ['month', m['landing.pricing.monthly']()],
+    ['year', m['landing.pricing.yearly']()],
+    ['one-time', m['landing.pricing.lifetime']()],
+  ]);
+  const groups = new Map<string, PricingGroup>();
+  for (const product of products) {
+    const { productId, productName, currency, priceInCents, plan, credits } =
+      product;
+    const key = plan?.interval ?? 'one-time';
+    const group = groups.get(key) ?? {
+      key,
+      label: labels.get(key) ?? key,
+      plans: [] as PricingPlan[],
+    };
+    const monthly =
+      key === 'year' && plan?.intervalCount === 1
+        ? products.find(
+            (other) =>
+              other.plan?.interval === 'month' &&
+              other.plan.intervalCount === 1 &&
+              other.plan.name === plan.name &&
+              other.currency === currency
+          )
+        : undefined;
+    const features: PricingPlan['features'] = [];
+    if (credits > 0)
+      features.push({
+        icon: Sparkles,
+        label:
+          credits.toLocaleString(getLocale()) +
+          ' ' +
+          m['landing.chips.credits'](),
+      });
+    const interval = key === 'month' ? 'mo' : key === 'year' ? 'yr' : key;
+    group.plans.push({
+      id: productId.replaceAll('_', '-'),
+      productId,
+      name: productName,
+      description: product.description,
+      price: price(priceInCents, currency),
+      originalPrice:
+        monthly && monthly.priceInCents * 12 > priceInCents
+          ? price(monthly.priceInCents * 12, currency)
+          : undefined,
+      interval: plan
+        ? plan.intervalCount === 1
+          ? interval
+          : plan.intervalCount + ' ' + interval
+        : undefined,
+      currency,
+      cnyPriceInCents: product.cnyPriceInCents,
+      plan,
+      features,
+    });
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
 
 export function Pricing({ title }: { title?: string } = {}) {
+  const catalog = useQuery({
+    queryKey: ['public-pricing'],
+    queryFn: () => getPublicPricing(),
+  });
+  const products = catalog.data ?? [];
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data: session } = useSession();
-  const visitor = useVisitor().data;
+  const auth = useSession();
+  const session = auth.data;
+  const guest = useVisitor();
+  const visitor = guest.data;
 
-  const { data: configsData } = usePublicConfig();
+  const configuration = usePublicConfig();
+  const configsData = configuration.data;
   const configs = configsData ?? {};
+  // Until the session and guest policy arrive we cannot choose between
+  // sign-in, guest email verification and the payment provider.
+  const unavailable =
+    catalog.isError ||
+    !!auth.error ||
+    guest.isError ||
+    (configuration.isError && !configsData);
+  const waiting = auth.isPending || guest.isPending || configuration.isPending;
   const navigating = useRef(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [pending, setPending] = useState<{
@@ -65,179 +150,15 @@ export function Pricing({ title }: { title?: string } = {}) {
   );
 
   function providersFor(plan: PricingPlan) {
-    return enabledProviders.filter(
-      (provider) =>
-        provider !== 'waffo' || waffoProductIds.includes(plan.productId ?? '')
-    );
+    return enabledProviders.filter((provider) => {
+      if (provider === 'waffo') return waffoProductIds.includes(plan.productId);
+      if (provider === 'alipay' || provider === 'wechat')
+        return plan.currency?.toLowerCase() === 'cny' || !!plan.cnyPriceInCents;
+      return true;
+    });
   }
 
-  const starterFeatures = [
-    { icon: Folder, label: m['landing.pricing.feature_1_project']() },
-    { icon: Sparkles, label: m['landing.pricing.feature_5k_credits']() },
-    { icon: Mail, label: m['landing.pricing.feature_email_support']() },
-  ];
-  const proFeatures = [
-    { icon: Folders, label: m['landing.pricing.feature_unlimited_projects']() },
-    { icon: Sparkles, label: m['landing.pricing.feature_50k_credits']() },
-    { icon: Zap, label: m['landing.pricing.feature_priority_support']() },
-    { icon: Terminal, label: m['landing.pricing.feature_api_access']() },
-  ];
-  const enterpriseFeatures = [
-    { icon: Check, label: m['landing.pricing.feature_everything_pro']() },
-    {
-      icon: InfinityIcon,
-      label: m['landing.pricing.feature_unlimited_credits'](),
-    },
-    {
-      icon: Headphones,
-      label: m['landing.pricing.feature_dedicated_support'](),
-    },
-    { icon: Puzzle, label: m['landing.pricing.feature_custom_integrations']() },
-  ];
-
-  const groups: PricingGroup[] = [
-    {
-      key: 'monthly',
-      label: m['landing.pricing.monthly'](),
-      plans: [
-        {
-          id: 'starter-monthly',
-          name: m['landing.pricing.starter'](),
-          description: m['landing.pricing.starter_desc'](),
-          price: '$9',
-          interval: 'mo',
-          features: starterFeatures,
-          productId: 'starter_monthly',
-          priceInCents: 900,
-          currency: 'usd',
-          credits: 5000,
-          plan: { name: 'Starter', interval: 'month', intervalCount: 1 },
-        },
-        {
-          id: 'pro-monthly',
-          name: m['landing.pricing.pro'](),
-          description: m['landing.pricing.pro_desc'](),
-          price: '$29',
-          interval: 'mo',
-          featured: true,
-          badge: m['landing.pricing.popular'](),
-          features: proFeatures,
-          productId: 'pro_monthly',
-          priceInCents: 2900,
-          currency: 'usd',
-          credits: 50000,
-          plan: { name: 'Pro', interval: 'month', intervalCount: 1 },
-        },
-        {
-          id: 'enterprise-monthly',
-          name: m['landing.pricing.enterprise'](),
-          description: m['landing.pricing.enterprise_desc'](),
-          price: '$99',
-          interval: 'mo',
-          features: enterpriseFeatures,
-          productId: 'enterprise_monthly',
-          priceInCents: 9900,
-          currency: 'usd',
-          credits: 500000,
-          plan: { name: 'Enterprise', interval: 'month', intervalCount: 1 },
-        },
-      ],
-    },
-    {
-      key: 'yearly',
-      label: m['landing.pricing.yearly'](),
-      plans: [
-        {
-          id: 'starter-yearly',
-          name: m['landing.pricing.starter'](),
-          description: m['landing.pricing.starter_desc'](),
-          price: '$86',
-          originalPrice: '$108',
-          interval: 'yr',
-          features: starterFeatures,
-          productId: 'starter_yearly',
-          priceInCents: 8600,
-          currency: 'usd',
-          credits: 60000,
-          plan: { name: 'Starter', interval: 'year', intervalCount: 1 },
-        },
-        {
-          id: 'pro-yearly',
-          name: m['landing.pricing.pro'](),
-          description: m['landing.pricing.pro_desc'](),
-          price: '$278',
-          originalPrice: '$348',
-          interval: 'yr',
-          featured: true,
-          badge: m['landing.pricing.popular'](),
-          features: proFeatures,
-          productId: 'pro_yearly',
-          priceInCents: 27800,
-          currency: 'usd',
-          credits: 600000,
-          plan: { name: 'Pro', interval: 'year', intervalCount: 1 },
-        },
-        {
-          id: 'enterprise-yearly',
-          name: m['landing.pricing.enterprise'](),
-          description: m['landing.pricing.enterprise_desc'](),
-          price: '$950',
-          originalPrice: '$1,188',
-          interval: 'yr',
-          features: enterpriseFeatures,
-          productId: 'enterprise_yearly',
-          priceInCents: 95000,
-          currency: 'usd',
-          credits: 6000000,
-          plan: { name: 'Enterprise', interval: 'year', intervalCount: 1 },
-        },
-      ],
-    },
-    {
-      key: 'lifetime',
-      label: m['landing.pricing.lifetime'](),
-      plans: [
-        {
-          id: 'starter-lifetime',
-          name: m['landing.pricing.starter'](),
-          description: m['landing.pricing.starter_desc'](),
-          price: '$149',
-          features: starterFeatures,
-          productId: 'starter_lifetime',
-          priceInCents: 14900,
-          currency: 'usd',
-          credits: 100000,
-          buttonText: m['landing.pricing.buy_lifetime'](),
-        },
-        {
-          id: 'pro-lifetime',
-          name: m['landing.pricing.pro'](),
-          description: m['landing.pricing.pro_desc'](),
-          price: '$499',
-          features: proFeatures,
-          featured: true,
-          badge: m['landing.pricing.best_value'](),
-          productId: 'pro_lifetime',
-          priceInCents: 49900,
-          currency: 'usd',
-          credits: 1000000,
-          buttonText: m['landing.pricing.buy_lifetime'](),
-        },
-        {
-          id: 'enterprise-lifetime',
-          name: m['landing.pricing.enterprise'](),
-          description: m['landing.pricing.enterprise_desc'](),
-          price: '$1,999',
-          features: enterpriseFeatures,
-          productId: 'enterprise_lifetime',
-          priceInCents: 199900,
-          currency: 'usd',
-          credits: 10000000,
-          buttonText: m['landing.pricing.buy_lifetime'](),
-        },
-      ],
-    },
-  ];
+  const groups = pricingGroups(products);
 
   const checkoutMutation = useMutation({
     mutationFn: ({
@@ -251,15 +172,6 @@ export function Pricing({ title }: { title?: string } = {}) {
     }) =>
       apiPost<{ checkout_url?: string }>('/api/payment/checkout', {
         product_id: plan.productId,
-        product_name: plan.productName || plan.name,
-        plan_name: plan.plan?.name || plan.name,
-        price: plan.priceInCents,
-        currency: plan.currency || 'usd',
-        type: plan.plan ? 'subscription' : 'one-time',
-        description: plan.name,
-        plan: plan.plan,
-        credits: plan.credits,
-        credits_valid_days: plan.creditsValidDays,
         payment_provider: provider,
         purchase_bonus: packCheckoutQuote(offer, provider),
         // Land on the order list so the user sees the payment they just made.
@@ -309,28 +221,27 @@ export function Pricing({ title }: { title?: string } = {}) {
 
   function paymentOptions(plan: PricingPlan) {
     const providers = providersFor(plan);
-    const configuredDefault = configs.default_payment_provider as
-      | PaymentProvider
-      | undefined;
-    const defaultProvider =
-      configuredDefault === 'waffo' && !providers.includes('waffo')
-        ? providers[0]
-        : configuredDefault ||
-          providers[0] ||
-          (enabledProviders.includes('waffo') ? undefined : 'stripe');
+    const configuredDefault = configs.default_payment_provider;
+    const defaultProvider = configuredDefault
+      ? providers.find((provider) => provider === configuredDefault)
+      : providers[0];
     const showPicker =
-      configs.select_payment_enabled === 'true' && providers.length > 1;
+      configs.select_payment_enabled === 'true' &&
+      providers.length > 0 &&
+      (providers.length > 1 || !defaultProvider);
     return { providers, defaultProvider, showPicker };
   }
 
   function canUseWaffo(plan: PricingPlan) {
     const { providers, defaultProvider, showPicker } = paymentOptions(plan);
+    if (visitor?.purchase && !session?.user) return false;
     return showPicker
       ? providers.includes('waffo')
       : defaultProvider === 'waffo';
   }
 
   function handleCheckout(plan: PricingPlan, offer?: PackOffer) {
+    if (waiting || unavailable) return;
     if (
       (visitor?.linked && !visitor.purchase) ||
       (!session?.user && visitor?.purchase && !visitor.verified)
@@ -346,14 +257,14 @@ export function Pricing({ title }: { title?: string } = {}) {
 
     const { defaultProvider, showPicker } = paymentOptions(plan);
 
-    if (!defaultProvider) {
-      toast.error(m['common.pricing.no_payment_method']());
-      return;
-    }
-
     if (showPicker) {
       setPending({ plan, offer });
       setModalOpen(true);
+      return;
+    }
+
+    if (!defaultProvider) {
+      toast.error(m['common.pricing.no_payment_method']());
       return;
     }
 
@@ -365,6 +276,7 @@ export function Pricing({ title }: { title?: string } = {}) {
     startCheckout(pending.plan, provider, pending.offer);
   }
 
+  if (!groups.length && !catalog.isError) return null;
   return (
     <section
       id="pricing"
@@ -379,8 +291,32 @@ export function Pricing({ title }: { title?: string } = {}) {
             {m['landing.pricing.description']()}
           </p>
         </div>
+        {unavailable && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-center gap-2 text-sm"
+          >
+            {m['common.error.description']()}
+            <Button
+              variant="outline"
+              disabled={waiting}
+              onClick={() => {
+                if (catalog.isError) void catalog.refetch();
+                if (auth.error) void auth.refetch();
+                if (guest.isError) void guest.refetch();
+                if (configuration.isError) void configuration.refetch();
+              }}
+            >
+              {m['common.error.retry']()}
+            </Button>
+          </div>
+        )}
         <PricingTable
           groups={groups}
+          disabled={waiting || unavailable}
+          loadingId={
+            loadingProvider ? checkoutMutation.variables?.plan.id : undefined
+          }
           onCheckout={handleCheckout}
           canUseWaffo={canUseWaffo}
         />

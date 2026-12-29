@@ -9,6 +9,11 @@ import {
 import { digest, network, policy } from '@/server/guest/shared';
 import { z } from 'zod';
 
+import {
+  activityMembershipGuard,
+  currentActivityMembership,
+} from '@/core/activity-membership';
+import { readActivityPolicyRegistry } from '@/core/activity-risk-policy';
 import { AtomicGuardError } from '@/core/db/atomic';
 import { take } from '@/core/guest-ledger';
 import { envConfigs } from '@/config';
@@ -91,21 +96,29 @@ export async function claimReward(
         return { creditId: grant.newCredit.id, step: grant.step };
       },
       async () => {
-        const cfg = await activityRiskPolicy();
+        const [cfg, { registry }] = await Promise.all([
+          activityRiskPolicy(),
+          readActivityPolicyRegistry(),
+        ]);
         if (
           request &&
-          cfg.enabled &&
-          cfg.refs.includes(ref) &&
+          ((cfg.enabled && cfg.refs.includes(ref)) || registry.bindings[ref]) &&
           network(request)
         )
           device = browserDevice(request);
         const current = await checkActivityRisk(ref, request, device, true);
+        // Use the snapshot guarded by the actual claim, even if an editor changed the audience while the device cookie was being checked.
+        const membership = current.memberOnly
+          ? await currentActivityMembership(userId)
+          : undefined;
+        if (current.memberOnly && !membership) throw new Error('forbidden');
         await verify(current, token);
         await primeRiskCounters(current.counters);
         if (current.day !== beijingDay())
           throw new ActivityRiskError('activity_risk_changed');
         return (q) => [
           ...current.checks,
+          ...(membership ? [activityMembershipGuard(userId, membership)] : []),
           ...current.counters.flatMap(([key, max]) => take(q, key, max)),
         ];
       }

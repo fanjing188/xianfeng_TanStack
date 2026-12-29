@@ -1,18 +1,10 @@
-import { useRef, useState, type ComponentType, type SVGProps } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useState, type ComponentType, type SVGProps } from 'react';
 import { Check } from 'lucide-react';
-import { toast } from 'sonner';
 
-import { useSession } from '@/core/auth/client';
-import { useRouter } from '@/core/i18n/navigation';
-import { apiPost } from '@/lib/api-client';
-import { packCheckoutQuote, type PackOffer } from '@/lib/pack-promo';
-import { track } from '@/lib/track';
+import type { PackOffer } from '@/lib/pack-promo';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
-import { getLocale } from '@/paraglide/runtime.js';
-import { useCheckoutRestoration, usePackOffers } from '@/hooks/use-pack-offers';
-import { useVisitor } from '@/hooks/use-visitor';
+import { usePackOffers } from '@/hooks/use-pack-offers';
 import { Button } from '@/components/ui/button';
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
@@ -33,12 +25,8 @@ export interface PricingPlan {
   badge?: string;
   features: PricingFeature[];
   buttonText?: string;
-  productId?: string;
-  productName?: string;
-  paymentProvider?: string;
-  priceInCents?: number;
-  credits?: number;
-  creditsValidDays?: number;
+  productId: string;
+  cnyPriceInCents?: number;
   plan?: {
     name: string;
     interval: string;
@@ -54,105 +42,32 @@ export interface PricingGroup {
 
 export function PricingTable({
   groups,
+  loadingId,
+  disabled = false,
   onCheckout,
   canUseWaffo,
 }: {
   groups: PricingGroup[];
-  onCheckout?: (plan: PricingPlan, offer?: PackOffer) => void;
+  loadingId?: string;
+  disabled?: boolean;
+  onCheckout: (plan: PricingPlan, offer?: PackOffer) => void;
   canUseWaffo?: (plan: PricingPlan) => boolean;
 }) {
-  const account = useSession();
-  const visitor = useVisitor(!onCheckout);
-  const router = useRouter();
-  const navigating = useRef(false);
   const [activeGroup, setActiveGroup] = useState(groups[0]?.key || '');
-  const [loadingId, setLoadingId] = useState<string | null>(null);
-
-  const { data: offers = [], refetch } = usePackOffers(
-    groups.some((group) =>
-      group.plans.some((plan) => plan.productId && !plan.plan)
-    )
+  const { data: offers = [] } = usePackOffers(
+    groups.some((group) => group.plans.some((plan) => !plan.plan))
   );
   const offerFor = (plan: PricingPlan) =>
     offers.find(
       (offer) =>
         offer.productId === plan.productId &&
-        (!offer.provider ||
-          ((!visitor.data?.purchase || Boolean(account.data?.user)) &&
-            (canUseWaffo?.(plan) ?? plan.paymentProvider === 'waffo')))
+        (!offer.provider || canUseWaffo?.(plan))
     );
 
   const currentGroup = groups.find((g) => g.key === activeGroup) || groups[0];
 
-  const checkoutMutation = useMutation({
-    mutationFn: (plan: PricingPlan) =>
-      apiPost<{ checkout_url?: string }>('/api/payment/checkout', {
-        product_id: plan.productId,
-        product_name: plan.productName || plan.name,
-        plan_name: plan.plan?.name || plan.name,
-        price: plan.priceInCents,
-        currency: plan.currency || 'usd',
-        type: plan.plan ? 'subscription' : 'one-time',
-        description: plan.name,
-        plan: plan.plan,
-        credits: plan.credits,
-        credits_valid_days: plan.creditsValidDays,
-        payment_provider: plan.paymentProvider || 'stripe',
-        purchase_bonus: packCheckoutQuote(
-          offerFor(plan),
-          plan.paymentProvider || 'stripe'
-        ),
-        // Land on the order list so the user sees the payment they just made,
-        // in the language they paid in.
-        redirect: '/settings/payments',
-        locale: getLocale(),
-      }),
-    onSuccess: (data) => {
-      if (data?.checkout_url) {
-        navigating.current = true;
-        window.location.href = data.checkout_url;
-      }
-    },
-    onError: (error) => {
-      if (error.message === 'offer_changed') {
-        void refetch();
-        toast.error(m['common.pricing.offer_changed']());
-      }
-    },
-    onSettled: () => {
-      setLoadingId(null);
-    },
-  });
-
-  useCheckoutRestoration(checkoutMutation.isPending, navigating, () => {
-    setLoadingId(null);
-    checkoutMutation.reset();
-    void refetch();
-  });
-
   function handleCheckout(plan: PricingPlan) {
-    // Shows in the admin user timeline; ignored for signed-out visitors.
-    track('plan_selected', {
-      plan: plan.id,
-      product: plan.productId ?? null,
-      interval: plan.plan?.interval ?? plan.interval ?? null,
-    });
-    if (onCheckout) {
-      onCheckout(plan, offerFor(plan));
-      return;
-    }
-
-    if (!plan.productId || !plan.priceInCents) return;
-    if (
-      (visitor.data?.linked && !visitor.data.purchase) ||
-      (!account.data?.user && visitor.data?.purchase && !visitor.data.verified)
-    ) {
-      router.push('/settings/guest');
-      return;
-    }
-
-    setLoadingId(plan.id);
-    checkoutMutation.mutate(plan);
+    onCheckout(plan, offerFor(plan));
   }
 
   return (
@@ -251,7 +166,7 @@ export function PricingTable({
                 variant={plan.featured ? 'default' : 'outline'}
                 className="h-10 w-full rounded-full text-sm font-medium"
                 onClick={() => handleCheckout(plan)}
-                disabled={loadingId === plan.id}
+                disabled={disabled || loadingId === plan.id}
               >
                 {loadingId === plan.id
                   ? m['common.pricing.processing']()

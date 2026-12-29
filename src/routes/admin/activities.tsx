@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, notFound } from '@tanstack/react-router';
+import { capabilities } from '@/product/capabilities';
 import { z } from 'zod';
 
 import { tDynamic } from '@/core/i18n/dynamic';
@@ -11,6 +12,11 @@ import {
   signupValues,
 } from '@/lib/activity-admin';
 import { activityTiming, signupTiming } from '@/lib/activity-expiry';
+import {
+  activityFilterState,
+  resolveActivityPolicy,
+  type ActivityProposal,
+} from '@/lib/activity-operations-v2';
 import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiGet } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
@@ -18,9 +24,16 @@ import { DialogContent } from '@/blocks/admin-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 
+import {
+  adminFilterPair,
+  adminSelect,
+  SectionTabs,
+} from './-activity-controls';
 import { guestError, useGuestAdmin } from './-activity-guest';
 import { ActivityOverview, type OverviewRow } from './-activity-overview';
+import { ActivityPolicies } from './-activity-policies-v2';
 import { rewardError, useRewardAdmin } from './-activity-rewards';
 import {
   ActivityRisk,
@@ -31,13 +44,13 @@ import {
   useRiskWrite,
   v5,
 } from './-activity-risk';
+import { ActivitySite } from './-activity-site-v2';
 import {
   activityTypeId,
   typeName as activityTypeName,
   ActivityTypes,
   at,
   TypeContext,
-  typeRiskLabel,
   useActivityTypes,
   type ActivityKind,
   type ActivityType,
@@ -46,11 +59,24 @@ import {
   activityDrawer,
   localizeBilingualText,
   localizedActivityName,
+  activityPeriod as period,
   StatusBadge,
   useActivityConfirmation,
 } from './-activity-ui';
-import { fresh, GuestDetail } from './-guest-campaigns';
-import { dollars, Quota } from './-guest-shared';
+import {
+  ActivityEditor,
+  activitySelect,
+  existingGuest,
+  existingReward,
+  ModeSummary,
+  newActivity,
+  policySummary,
+  v2,
+  type GuardedTemplate,
+  type Template,
+} from './-activity-v2';
+import { GuestDetail } from './-guest-campaigns';
+import { dollars, Quota, type GuestPolicy } from './-guest-shared';
 import {
   ExpiryWarning,
   PackFigures,
@@ -75,7 +101,12 @@ const search = z
 export const Route = createFileRoute('/admin/activities')({
   validateSearch: (s) => search.safeParse(s).data ?? {},
   beforeLoad: ({ context }) => {
-    if (!context.activity.some((k) => k.endsWith('.read'))) throw notFound();
+    if (
+      !context.activity.some(
+        (k) => k.endsWith('.read') && k !== 'activities.read'
+      )
+    )
+      throw notFound();
   },
   component: Activities,
 });
@@ -99,14 +130,6 @@ const statusName = (k: string) =>
   ['day', 'cap', 'enabled', 'disabled', 'preview'].includes(k)
     ? ops(k)
     : reward(k);
-const utc = (value: string) =>
-  Number.isFinite(Date.parse(value))
-    ? new Date(value).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
-    : '—';
-const period = (c: { start: string; end: string }) =>
-  c.end
-    ? `${utc(c.start)} – ${utc(c.end)}`
-    : `${ops('ongoing')} · ${utc(c.start)}`;
 const grid =
   'grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(5.8rem,.6fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,.9fr)] lg:grid-cols-[minmax(0,1.4fr)_minmax(5.8rem,.6fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,.9fr)_auto]';
 const action = (name: string, click: () => void, busy = false) => (
@@ -126,11 +149,11 @@ const picker = (
   label: (k: string) => string,
   select: (v: string) => void
 ) => (
-  <div className="bg-muted inline-flex max-w-full min-w-0 flex-wrap gap-1 rounded-lg p-1">
+  <div className="bg-muted inline-flex max-w-full min-w-0 flex-wrap gap-1 rounded-lg">
     {values.map((v) => (
       <Button
         key={v}
-        size="sm"
+        className="px-2 text-xs @max-[26rem]/filters:flex-[1_0_29%]"
         variant={v === value ? 'secondary' : 'ghost'}
         aria-pressed={v === value}
         onClick={() => select(v)}
@@ -141,6 +164,7 @@ const picker = (
   </div>
 );
 type Row = OverviewRow & {
+  alternateName?: string;
   audience: string;
   typeId: string;
   amount: string;
@@ -161,25 +185,30 @@ function Activities() {
     packs = can('promotions.read'),
     signup = can('settings.read'),
     risk = can('activity-risk.read');
+  const canEditV2 = can('activities.read') && can('activities.write');
   const canList = g || r || packs || signup;
   const tabs = [
-    ...(canList ? ['overview', 'list'] : []),
-    'types',
+    ...(canList ? ['overview', 'list', 'types'] : []),
     ...(g || r ? ['records'] : []),
-    ...(g || risk ? ['risk'] : []),
+    ...(risk ? ['risk'] : []),
+    ...(g ? ['settings'] : []),
     ...(canList ? ['archive'] : []),
   ];
-  const tab = tabs.includes(s.tab ?? '')
-    ? s.tab!
-    : !canList
-      ? g || risk
-        ? 'risk'
-        : 'types'
-      : s.state === 'ended'
-        ? 'archive'
-        : s.kind || s.type || s.q || s.state
-          ? 'list'
-          : 'overview';
+  const oldSettingsLink =
+    s.tab === 'risk' &&
+    ['policy', 'blocks', 'events'].includes(s.section ?? '') &&
+    g;
+  const tab = oldSettingsLink
+    ? 'settings'
+    : tabs.includes(s.tab ?? '')
+      ? s.tab!
+      : !canList
+        ? g || risk
+          ? 'risk'
+          : 'types'
+        : s.state === 'ended'
+          ? 'archive'
+          : 'list';
   const archive = tab === 'archive';
   const sections =
     tab === 'records'
@@ -191,29 +220,34 @@ function Activities() {
   const locale = useCurrentLocale();
   const now = useActivityClock();
   const [modal, show] = useState('');
+  // Stay within the current admin scope. Switching activity tabs must not
+  // discard the draft or apply it to a different revision on the next poll.
+  const [siteDraft, setSiteDraft] = useState<GuestPolicy>();
   const confirmation = useActivityConfirmation();
-  const [linkWarning, setLinkWarning] = useState('');
+  const [editor, setEditor] = useState<{
+    initial: ActivityProposal;
+    status: string;
+    picker?: boolean;
+  }>();
+  const [cached, setCached] = useState<
+    Partial<Record<GuardedTemplate, ActivityProposal>>
+  >({});
+  const [template, setTemplate] = useState<GuardedTemplate>('guest_trial');
   const [riskFocus, setRiskFocus] = useState<string>();
   const riskReturnFocus = useRef<string>(undefined);
-  const activityTypes = useActivityTypes(true, can);
+  const activityTypes = useActivityTypes(canList, can);
   const guestAdmin = useGuestAdmin(
     can,
     section,
     section === 'attempts' ? (s.campaign ?? '') : '',
-    () => go({ tab: 'list', kind: 'guest' }),
     (id) =>
-      go({ tab: 'records', section: 'attempts', campaign: id || undefined }),
-    activityTypes.byId
+      go({ tab: 'records', section: 'attempts', campaign: id || undefined })
   );
   const rewards = useRewardAdmin(
     can,
     section === 'history' && s.campaign !== 'paid' ? (s.campaign ?? '') : '',
     (id) =>
-      go({ tab: 'records', section: 'history', campaign: id || undefined }),
-    (created) => {
-      if (created) go({ tab: 'list', kind: created });
-    },
-    activityTypes.byId
+      go({ tab: 'records', section: 'history', campaign: id || undefined })
   );
   const pack = usePackAdmin(
     packs,
@@ -222,19 +256,23 @@ function Activities() {
   );
   const riskReport = useActivityRisk(risk);
   const riskWrite = useRiskWrite(riskReport);
-  useEffect(() => {
-    if (linkWarning && riskReport.data?.policy.refs.includes(linkWarning))
-      setLinkWarning('');
-  }, [linkWarning, riskReport.data]);
+  const riskData = risk && riskReport.isSuccess ? riskReport.data : undefined;
   const config = useQuery({
     queryKey: ['admin-config'],
     queryFn: () => apiGet<Record<string, string>>('/api/admin/config'),
     enabled: signup,
   });
-  const data = g ? guestAdmin.report.data : undefined;
+  const data =
+    g && guestAdmin.report.isSuccess ? guestAdmin.report.data : undefined;
   const guestReportReady = Boolean(data);
+  const guestSection = ['security', 'blocks', 'events'].includes(
+    s.section ?? ''
+  )
+    ? 'security'
+    : 'access';
+  const riskSection = s.section === 'legacy' ? 'legacy' : 'policies';
   useEffect(() => {
-    if (tab !== 'risk' || !guestReportReady) return;
+    if (tab !== 'settings' || !guestReportReady) return;
     if (s.section === 'policy')
       document.getElementById('guest-policy')?.focus();
     if (s.section === 'blocks' || s.section === 'events') {
@@ -243,15 +281,14 @@ function Activities() {
   }, [tab, guestReportReady, s.section]);
   const configureGuest = () => {
     setRiskFocus(undefined);
-    if (tab === 'risk') document.getElementById('guest-policy')?.focus();
-    go({ tab: 'risk', section: 'policy' });
+    go({ tab: 'settings', section: 'policy' });
   };
   const siteBudget = data?.budgets.find((item) => item.id === 'site');
   const siteUsed = (siteBudget?.spent ?? 0) + (siteBudget?.held ?? 0);
   const guestStrip = data && (
     <div className="bg-card flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border p-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <strong>{v5('guestStatus')}</strong>
+        <ModeSummary submit={data.cfg.submit} purchase={data.cfg.purchase} />
         {guestAdmin.status}
       </div>
       <div className="w-44 max-w-full">
@@ -259,7 +296,7 @@ function Activities() {
           label={m['guest.admin.site_budget']()}
           used={siteUsed}
           limit={data.cfg.budget}
-          detail={`${dollars(siteUsed)} / ${dollars(data.cfg.budget)}`}
+          detail={`${v2('remaining')} ${dollars(Math.max(0, data.cfg.budget - siteUsed))}`}
         />
       </div>
       <div className="flex flex-wrap gap-2">
@@ -273,39 +310,68 @@ function Activities() {
     const item = activityTypes.byId.get(id);
     return item ? activityTypeName(item, locale) : typeName(kind);
   };
-  const riskOption = (typeId: string, ref: string) => {
-    const report = riskReport.data;
-    if (
-      !risk ||
-      !can('activity-risk.write') ||
-      !report ||
-      riskReport.isError ||
-      report.policy.refs.includes(ref)
-    )
-      return undefined;
-    return {
-      label: at('linkOnEnable'),
-      initial: activityTypes.byId.get(typeId)?.defaultRiskLink ?? false,
-      hint: report.policy.enabled ? undefined : at('linkWhenOff'),
-    };
+  const openEditor = (
+    initial: ActivityProposal,
+    status: string,
+    picker = false
+  ) => {
+    show('');
+    setEditor({ initial, status, picker });
+    go({ tab: 'list' });
   };
-  const linkAfterEnable = async (ref: string) => {
-    setLinkWarning('');
-    try {
-      const latest = await riskReport.refetch();
-      if (!latest.isSuccess) throw latest.error;
-      const { policy, applicable } = latest.data;
-      if (policy.refs.includes(ref)) return;
-      if (!applicable.some((item) => item.ref === ref && !item.archived))
-        throw new Error('activity_risk_scope');
-      await riskWrite.mutateAsync({ ...policy, refs: [...policy.refs, ref] });
-    } catch {
-      const latest = await riskReport.refetch();
-      if (latest.isSuccess) riskWrite.reset();
-      setLinkWarning(ref);
-    }
+  const copyActivity = (source: ActivityProposal) => {
+    const guest = source.engine === 'guest_trial';
+    const ref = (guest ? 'guest:' : 'reward:') + source.id;
+    const registry = riskData?.registry;
+    const binding = can('activity-risk.write')
+      ? (source.binding ?? registry?.bindings[ref])
+      : undefined;
+    const id = crypto.randomUUID();
+    const start = new Date(now).toISOString();
+    const end = source.config.end
+      ? new Date(now + 7 * 86_400_000).toISOString()
+      : '';
+    // Fixed expirations on copied rewards follow the new end, preserving
+    // the original interval between the end and expiration.
+    const expiryDelay =
+      !guest && source.config.expiry === 'fixed' && end
+        ? Date.parse(source.config.until) - Date.parse(source.config.end)
+        : NaN;
+    const common = { id, revision: 0, binding };
+    openEditor(
+      guest
+        ? {
+            ...source,
+            ...common,
+            guestPurchase:
+              source.guestPurchase ??
+              registry?.options?.[ref]?.guestPurchase ??
+              false,
+            config: { ...source.config, start, end, status: 'draft' },
+          }
+        : {
+            ...source,
+            ...common,
+            config: {
+              ...source.config,
+              start,
+              end,
+              ...(expiryDelay >= 0
+                ? {
+                    until: new Date(
+                      Date.parse(end) + expiryDelay
+                    ).toISOString(),
+                  }
+                : {}),
+            },
+          },
+      'draft'
+    );
   };
-
+  const configuredRule = (ref: string) => {
+    const registry = riskData?.registry;
+    return registry && resolveActivityPolicy(registry, registry.bindings[ref]);
+  };
   for (const item of data?.campaigns ?? []) {
     const stats = data?.campaignStats[item.id],
       budget = data?.budgets.find((b) => b.id === item.id);
@@ -327,30 +393,37 @@ function Activities() {
       item.status === 'draft' ? '' : item.end,
       now
     );
-    const current =
-      lifecycle === 'active' && (data?.cfg.paused || !data?.cfg.submit)
-        ? 'disabled'
-        : lifecycle;
-    const state = timing.archived ? 'ended' : current;
-    const busy = guestAdmin.save.isPending;
     const ref = 'guest:' + item.id,
       typeId = activityTypeId(item, 'guest');
+    const restricted =
+      data?.cfg.paused ||
+      !data?.cfg.submit ||
+      data.ready?.network === false ||
+      (data.cfg.challenge !== 'off' && data.ready?.verification === false) ||
+      (configuredRule(ref) &&
+        (!riskData?.ready.verification || !riskData.ready.network));
+    const current =
+      lifecycle === 'active' && restricted ? 'disabled' : lifecycle;
+    const state = timing.archived ? 'ended' : current;
+    const busy = guestAdmin.save.isPending;
     const guestName =
       localizeBilingualText(item.name, locale) || ops('unknownCampaign');
+    const allowance = `${ops('uses')} · ${item.n} ${v2(item.daily ? 'usesPerDay' : 'usesTotal')}`;
     const change = (status: 'ended' | 'active' | 'paused' | 'delete') => {
-      if (status === 'paused') {
-        guestAdmin.save.mutate({ ...item, status });
-        return;
-      }
+      if (status === 'active')
+        return openEditor(
+          existingGuest(item, item.id, item.revision),
+          item.status
+        );
       confirmation.confirm({
         title:
           status === 'delete'
             ? v5('deleteDraft')
-            : reward(status === 'active' ? 'publish' : 'endAction'),
+            : reward(status === 'paused' ? 'pause' : 'endAction'),
         name: guestName,
         summary: [
           period(item),
-          `${ops('uses')} ${item.n}`,
+          allowance,
           `${ops('budget')} ${dollars(item.budget)}`,
         ],
         warning:
@@ -359,15 +432,13 @@ function Activities() {
             : status === 'ended'
               ? reward('confirm')
               : undefined,
-        destructive: status !== 'active',
-        option: status === 'active' ? riskOption(typeId, ref) : undefined,
-        run: async (link) => {
+        destructive: true,
+        run: async () => {
           await guestAdmin.save.mutateAsync(
             status === 'delete'
               ? { action: 'delete', id: item.id, revision: item.revision }
               : { ...item, status }
           );
-          if (status === 'active' && link) await linkAfterEnable(ref);
         },
         message: guestError,
       });
@@ -378,12 +449,12 @@ function Activities() {
       kind: 'guest',
       typeLabel: typeLabel('guest', typeId),
       name: guestName,
-      audience: ops('guests'),
+      audience: v2('guestAudience'),
       state,
       ...timing,
       end: item.end,
       period: period(item),
-      amount: `${ops('uses')} · ${item.n}`,
+      amount: allowance,
       dailyQuota: `${dollars(dayUsed)} / ${dollars(item.dayBudget)}`,
       progress: (
         <Quota
@@ -398,44 +469,42 @@ function Activities() {
         <>
           {state !== 'ended' && (
             <>
-              {action(
-                reward('edit'),
-                () => {
-                  show('');
-                  guestAdmin.edit(item);
-                },
-                busy
-              )}
+              {canEditV2 &&
+                (item.status !== 'active' || can('promotions.publish')) &&
+                action(
+                  reward('edit'),
+                  () =>
+                    openEditor(
+                      existingGuest(item, item.id, item.revision),
+                      item.status
+                    ),
+                  busy
+                )}
               {item.status === 'active'
                 ? action(reward('pause'), () => change('paused'), busy)
-                : action(reward('publish'), () => change('active'), busy)}
+                : canEditV2 &&
+                  can('promotions.publish') &&
+                  action(
+                    item.status === 'paused' ? v2('resume') : reward('publish'),
+                    () => change('active'),
+                    busy
+                  )}
               {action(reward('endAction'), () => change('ended'), busy)}
               {item.status === 'draft' &&
                 action(v5('deleteDraft'), () => change('delete'), busy)}
             </>
           )}
-          {action(
-            reward('copy'),
-            () => {
-              const draft = fresh();
-              show('');
-              guestAdmin.edit({
-                ...item,
-                id: draft.id,
-                start: draft.start,
-                end: item.end ? new Date(now + 604_800_000).toISOString() : '',
-                totalCount: item.totalCount ?? draft.totalCount,
-                revision: 0,
-                status: 'draft',
-              });
-            },
-            busy
-          )}
+          {canEditV2 &&
+            action(
+              reward('copy'),
+              () => copyActivity(existingGuest(item, item.id, item.revision)),
+              busy
+            )}
         </>
       ),
     });
   }
-  if (signup && config.data) {
+  if (signup && config.isSuccess) {
     const values = signupValues(config.data);
     const { start, end, ...timing } = signupTiming(config.data, now);
     rows.push({
@@ -460,7 +529,9 @@ function Activities() {
       actions: null,
     });
   }
-  for (const item of r ? (rewards.query.data?.campaigns ?? []) : []) {
+  for (const item of r && rewards.query.isSuccess
+    ? rewards.query.data.campaigns
+    : []) {
     const lifecycle = rewardState(item, now),
       timing = activityTiming(
         lifecycle,
@@ -470,17 +541,21 @@ function Activities() {
     const state = timing.archived ? 'ended' : lifecycle;
     const name =
       localizedActivityName(locale, item.en, item.zh) || ops('unknownCampaign');
+    const alternateName = localizedActivityName(
+      locale === 'zh' ? 'en' : 'zh',
+      item.en,
+      item.zh
+    );
     const ref = 'reward:' + item.id,
       typeId = activityTypeId(item, item.kind);
     const run = (key: string) => {
-      if (key === 'copy' || key === 'edit') {
-        show('');
-        return rewards.open(item, key === 'copy');
-      }
-      if (key === 'pause') {
-        rewards.mutation.mutate({ action: key, row: item });
-        return;
-      }
+      if (key === 'copy')
+        return copyActivity(existingReward(item, item.id, item.revision));
+      if (key === 'edit' || key === 'publish')
+        return openEditor(
+          existingReward(item, item.id, item.revision),
+          item.status
+        );
       confirmation.confirm({
         title:
           key === 'delete'
@@ -499,11 +574,9 @@ function Activities() {
             : key === 'end'
               ? reward('confirm')
               : undefined,
-        destructive: key !== 'publish',
-        option: key === 'publish' ? riskOption(typeId, ref) : undefined,
-        run: async (link) => {
+        destructive: true,
+        run: async () => {
           await rewards.mutation.mutateAsync({ action: key, row: item });
-          if (key === 'publish' && link) await linkAfterEnable(ref);
         },
         message: (error) => rewardError(error, key === 'delete'),
       });
@@ -514,7 +587,8 @@ function Activities() {
       kind: item.kind,
       typeLabel: typeLabel(item.kind, typeId),
       name,
-      audience: ops('users'),
+      alternateName: alternateName !== name ? alternateName : undefined,
+      audience: item.memberOnly ? v2('memberAudience') : v2('verifiedAudience'),
       period: period(item),
       end: item.end,
       amount: `+${item.amount} ${ops('credit')}`,
@@ -541,23 +615,31 @@ function Activities() {
             ]),
         'copy',
       ]
-        .filter((k) =>
-          can(
-            'rewards.' +
-              (k === 'copy'
-                ? 'create'
-                : k === 'edit'
-                  ? 'update'
-                  : k === 'delete'
-                    ? 'end'
-                    : k)
-          )
+        .filter(
+          (k) =>
+            (canEditV2 || !['copy', 'edit', 'publish'].includes(k)) &&
+            (k !== 'publish' || can('rewards.update')) &&
+            (k !== 'edit' ||
+              item.status !== 'active' ||
+              can('rewards.publish')) &&
+            can(
+              'rewards.' +
+                (k === 'copy'
+                  ? 'create'
+                  : k === 'edit'
+                    ? 'update'
+                    : k === 'delete'
+                      ? 'end'
+                      : k)
+            )
         )
         .map((k) =>
           action(
             k === 'delete'
               ? v5('deleteDraft')
-              : reward(k === 'end' ? 'endAction' : k),
+              : k === 'publish' && item.status === 'paused'
+                ? v2('resume')
+                : reward(k === 'end' ? 'endAction' : k),
             () => run(k),
             rewards.mutation.isPending
           )
@@ -598,6 +680,7 @@ function Activities() {
       ),
       detail: (
         <div className="space-y-2 text-sm">
+          <p className="text-muted-foreground">{m['ops.pack.eligibility']()}</p>
           <ul className="space-y-1">
             {bonuses.map(([id, bonus]) => (
               <li key={id}>
@@ -616,6 +699,7 @@ function Activities() {
               {action(
                 reward('edit'),
                 () => {
+                  if (!pack.report?.products.length) return show('no-products');
                   show('');
                   pack.open(item, true);
                 },
@@ -629,8 +713,11 @@ function Activities() {
             </>
           )}
           {!timing.archived &&
+            (item.status === 'active' || can('promotions.pack.publish')) &&
             action(
-              reward(item.status === 'active' ? 'pause' : 'publish'),
+              item.status === 'paused'
+                ? v2('resume')
+                : reward(item.status === 'active' ? 'pause' : 'publish'),
               () =>
                 pack.change(
                   item.status === 'active' ? 'pause' : 'publish',
@@ -647,6 +734,7 @@ function Activities() {
           {action(
             reward('copy'),
             () => {
+              if (!pack.report?.products.length) return show('no-products');
               show('');
               pack.open(item);
             },
@@ -661,24 +749,30 @@ function Activities() {
     ...(r ? (['daily', 'once'] as const) : []),
     ...(g ? (['guest'] as const) : []),
     ...(packs ? (['purchase'] as const) : []),
+    ...(signup ? (['signup'] as const) : []),
   ];
   const kind = kinds.find((key) => key === s.kind) ?? '';
   const matching = rows.filter(
     (row) =>
-      row.kind !== 'signup' &&
+      (row.kind !== 'signup' ||
+        s.kind === 'signup' ||
+        modal === 'signup' ||
+        config.data?.initial_credits_enabled === 'true' ||
+        Number(config.data?.initial_credits_amount) > 0) &&
       row.archived === archive &&
       (!kind || row.kind === kind) &&
       (!s.type || row.typeId === s.type) &&
-      row.name.toLowerCase().includes(s.q?.trim().toLowerCase() ?? '')
+      [row.name, row.alternateName].some((name) =>
+        name?.toLowerCase().includes(s.q?.trim().toLowerCase() ?? '')
+      )
   );
+  const filterState = activityFilterState(s.state ?? '');
   const stateGroup = (row: Row, key: string) =>
-    row.state === key ||
-    (key === 'active' && ['enabled', 'day', 'cap'].includes(row.state)) ||
-    (key === 'paused' && row.state === 'disabled');
+    activityFilterState(row.state) === key;
   const visible =
-    archive || !s.state
+    archive || !filterState
       ? matching
-      : matching.filter((row) => stateGroup(row, s.state!));
+      : matching.filter((row) => stateGroup(row, filterState));
   const stateChoices = [
     '',
     'active',
@@ -688,35 +782,60 @@ function Activities() {
     ...statuses.filter(
       (key) =>
         !['active', 'scheduled', 'paused', 'draft'].includes(key) &&
-        (s.state === key || matching.some((item) => item.state === key))
+        (filterState === key ||
+          matching.some((item) => activityFilterState(item.state) === key))
     ),
   ];
   const selected = rows.find((row) => row.id === modal);
-  const signupRow = rows.find((row) => row.kind === 'signup');
+  const signupRow = visible.find((row) => row.kind === 'signup');
   const canCreate = (item: ActivityType) =>
     item.engine === 'pack_bonus'
       ? !!pack.report?.products.length && can('promotions.pack.write')
       : item.engine === 'guest_trial'
-        ? !!data && can('promotions.write')
-        : item.engine !== 'signup_bonus' &&
+        ? canEditV2 && !!data && can('promotions.write')
+        : canEditV2 &&
+          item.engine !== 'signup_bonus' &&
           !!rewards.query.data &&
           can('rewards.create');
-  const choices = activityTypes.items
-    .filter((item) => item.status === 'active' && canCreate(item))
-    .sort((a, b) => Number(a.builtin) - Number(b.builtin));
   const create = (item: ActivityType) => {
     if (item.status !== 'active' || !canCreate(item)) return;
     show('');
-    if (item.engine === 'guest_trial') guestAdmin.edit(fresh(item));
+    if (item.engine === 'guest_trial')
+      openEditor(newActivity('guest_trial', item), 'draft');
     if (item.engine === 'pack_bonus') pack.open(null, false, item);
     if (item.engine === 'daily_checkin' || item.engine === 'once_claim')
-      rewards.open(
-        undefined,
-        false,
-        item.engine === 'daily_checkin' ? 'daily' : 'once',
-        item
-      );
+      openEditor(newActivity(item.engine, item), 'draft');
   };
+  const templates: Template[] = [
+    ...(canEditV2 && g && can('promotions.write')
+      ? (['guest_trial'] as const)
+      : []),
+    ...(canEditV2 && r && can('rewards.create')
+      ? (['daily_checkin', 'once_claim'] as const)
+      : []),
+    ...(signup && can('settings.write') ? (['signup_bonus'] as const) : []),
+    ...(packs && can('promotions.pack.write') ? (['pack_bonus'] as const) : []),
+    ...(capabilities.billing && canEditV2 && r && can('rewards.create')
+      ? (['member'] as const)
+      : []),
+  ];
+  const openTemplate = (value: Template, stash?: ActivityProposal) => {
+    if (stash) setCached((previous) => ({ ...previous, [template]: stash }));
+    if (value === 'signup_bonus') {
+      show('signup');
+      return;
+    }
+    if (value === 'pack_bonus') {
+      if (pack.report?.products.length) pack.open(null, false);
+      else show('no-products');
+      return;
+    }
+    setTemplate(value);
+    openEditor(cached[value] ?? newActivity(value), 'draft', true);
+  };
+  const primary = ['list', 'risk', 'settings'].filter((key) =>
+    tabs.includes(key)
+  );
   const filterTypes = activityTypes.items.filter((item) => !item.builtin);
   const queries = [
     ...(g ? [guestAdmin.report] : []),
@@ -734,7 +853,7 @@ function Activities() {
           : []
         : queries.filter((query) => query !== riskReport);
   const pending = visibleQueries.some((query) => query.isPending);
-  const linkedActivity = riskReport.data?.applicable.find(
+  const linkedActivity = riskData?.applicable.find(
     ({ ref }) => ref === selected?.id
   );
   const packTotals =
@@ -759,6 +878,21 @@ function Activities() {
           : guest(key === 'visitors' ? 'visitor_list' : key),
       (key) => go({ tab, section: key })
     );
+  const siteRisk = (
+    <ActivityRisk
+      report={riskReport}
+      activityTypes={activityTypes.byId}
+      canWrite={can('activity-risk.write')}
+      onActivity={(ref) => {
+        if (!rows.some((row) => row.id === ref)) return false;
+        show(ref);
+        return true;
+      }}
+      focus={riskSection === 'legacy' ? riskFocus : undefined}
+      linkSave={riskWrite}
+      configureGuest={g && can('guest.configure') ? configureGuest : undefined}
+    />
+  );
   const records = (
     <>
       {submenu}
@@ -776,7 +910,6 @@ function Activities() {
         </h1>
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            size="sm"
             variant="outline"
             onClick={() =>
               [...queries, activityTypes.query].forEach(
@@ -786,18 +919,25 @@ function Activities() {
           >
             {reward('refresh')}
           </Button>
-          {['list', 'overview'].includes(tab) && choices.length > 0 && (
-            <Button size="sm" onClick={() => show('new')}>
-              ＋ {reward('new')}
-            </Button>
-          )}
+          {['list', 'overview'].includes(tab) &&
+            !editor &&
+            templates.length > 0 && (
+              <Button
+                onClick={() => {
+                  setCached({});
+                  openTemplate(templates[0]);
+                }}
+              >
+                ＋ {v2('new')}
+              </Button>
+            )}
         </div>
       </header>
       <nav
         aria-label={ops('title')}
         className="flex min-w-0 flex-wrap gap-x-2 border-b sm:gap-x-6"
       >
-        {tabs.map((key) => (
+        {primary.map((key) => (
           <button
             type="button"
             key={key}
@@ -813,18 +953,69 @@ function Activities() {
               go({ tab: key });
             }}
           >
-            {key === 'risk'
-              ? v5('risk')
-              : key === 'types'
-                ? at('tab')
-                : ops(key)}
+            {v2(
+              key === 'list' ? 'management' : key === 'settings' ? 'site' : key
+            )}
           </button>
         ))}
       </nav>
-      {linkWarning && linkWarning !== selected?.id && (
-        <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">
-          {at('linkAfterEnableFailed')}
-        </p>
+      {editor && (
+        <ActivityEditor
+          key={editor.initial.id}
+          initial={editor.initial}
+          template={editor.picker ? template : undefined}
+          status={editor.status}
+          riskReport={riskData}
+          can={can}
+          hidden={tab !== 'list'}
+          types={activityTypes.items}
+          onExit={() => {
+            setEditor(undefined);
+            setCached({});
+          }}
+          onSettings={configureGuest}
+          onCopy={copyActivity}
+          templateSelector={
+            editor.picker
+              ? (proposal) => (
+                  <label className="block text-sm font-medium">
+                    {v2('template')}
+                    <select
+                      aria-label={v2('template')}
+                      className={activitySelect}
+                      value={template}
+                      onChange={(e) =>
+                        openTemplate(e.target.value as Template, proposal)
+                      }
+                    >
+                      {templates.map((value) => (
+                        <option key={value} value={value}>
+                          {v2(value)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )
+              : undefined
+          }
+        />
+      )}
+      {!editor && !['settings', 'risk'].includes(tab) && (
+        <div className="flex flex-wrap gap-1 sm:gap-2" aria-label={v2('more')}>
+          {tabs
+            .filter((key) => !primary.includes(key))
+            .map((key) => (
+              <Button
+                key={key}
+                className="max-sm:h-8 max-sm:flex-auto max-sm:px-1.5"
+                variant={key === tab ? 'secondary' : 'ghost'}
+                size="sm"
+                onClick={() => go({ tab: key })}
+              >
+                {key === 'types' ? at('tab') : ops(key)}
+              </Button>
+            ))}
+        </div>
       )}
       {visibleQueries.map(
         (query, idx) =>
@@ -843,8 +1034,9 @@ function Activities() {
           {guest('loading')}
         </p>
       )}
-      {(tab === 'list' || archive) && (
+      {((tab === 'list' && !editor) || archive) && (
         <>
+          {!archive && guestStrip}
           {!archive && signupRow && (
             <section
               data-campaign="signup"
@@ -866,6 +1058,7 @@ function Activities() {
                         : v5('disabled')}
                     </span>
                   )}
+                  <span>{signupRow.audience}</span>
                   <span>{signupRow.amount}</span>
                 </div>
                 <p className="text-muted-foreground text-xs break-words">
@@ -878,25 +1071,26 @@ function Activities() {
               )}
             </section>
           )}
-          {!archive && guestStrip}
           {archive && (
             <header className="bg-card rounded-xl border p-4">
               <h2 className="font-semibold">{v5('archiveTitle')}</h2>
             </header>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="@container/filters flex flex-wrap items-center justify-between gap-2">
             {!archive &&
               picker(
                 stateChoices,
-                s.state ?? '',
+                filterState,
                 (key) =>
                   `${key ? statusName(key) : reward('all')} · ${key ? matching.filter((row) => stateGroup(row, key)).length : matching.length}`,
                 (key) => go({ ...s, tab, state: key || undefined })
               )}
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div
+              className={`${adminFilterPair} w-full @min-[42rem]/filters:w-auto`}
+            >
               <Input
                 type="search"
-                className="w-40 min-w-0 sm:w-48"
+                className="w-full min-w-0 @min-[42rem]/filters:w-48"
                 placeholder={ops('search')}
                 aria-label={ops('search')}
                 value={s.q ?? ''}
@@ -905,7 +1099,7 @@ function Activities() {
                 }
               />
               <select
-                className="bg-background min-h-8 max-w-full min-w-0 rounded-lg border px-2 text-sm"
+                className={`${adminSelect} w-full @min-[42rem]/filters:w-40`}
                 aria-label={v5('type')}
                 value={s.type ?? kind}
                 onChange={(e) => {
@@ -958,37 +1152,61 @@ function Activities() {
               <span>{v5('quotas')}</span>
               <span className="hidden lg:block">{v5('details')}</span>
             </div>
-            {visible.map((row) => (
-              <button
-                type="button"
-                key={row.id}
-                data-campaign={row.id}
-                onClick={() => show(row.id)}
-                className={`${grid} hover:bg-muted/45 min-h-14 w-full px-3 py-3 text-left text-sm sm:px-4`}
-              >
-                <span className="min-w-0 break-words">
-                  <strong>{row.name}</strong>
-                  <small className="text-muted-foreground block">
-                    {row.typeLabel}
-                    <span className="sm:hidden">
-                      {row.amount && ' · ' + row.amount}
-                    </span>
-                  </small>
-                </span>
-                <StatusBadge state={row.state} label={statusName(row.state)} />
-                <span className="hidden min-w-0 break-words sm:block">
-                  {row.amount || '—'}
-                </span>
-                <span className="text-muted-foreground min-w-0 space-y-1 text-xs break-words">
-                  <span className="block">{row.period}</span>
-                  <ExpiryWarning hours={row.warning} />
-                </span>
-                <div className="min-w-0 text-xs">{row.progress ?? '—'}</div>
-                <span className="hidden items-center gap-1 text-sm font-medium lg:inline-flex">
-                  {v5('details')} <span aria-hidden="true">›</span>
-                </span>
-              </button>
-            ))}
+            {visible
+              .filter((row) => row.kind !== 'signup')
+              .map((row) => (
+                <button
+                  type="button"
+                  key={row.id}
+                  data-campaign={row.id}
+                  onClick={() => show(row.id)}
+                  className={`${grid} hover:bg-muted/45 min-h-14 w-full px-3 py-3 text-left text-sm sm:px-4`}
+                >
+                  <span className="min-w-0 break-words">
+                    <strong>{row.name}</strong>
+                    {row.alternateName && (
+                      <span className="text-muted-foreground block text-xs wrap-anywhere">
+                        {row.alternateName}
+                      </span>
+                    )}
+                    {configuredRule(row.id) && (
+                      <span className="text-muted-foreground block text-xs">
+                        {policySummary(configuredRule(row.id)!)}
+                      </span>
+                    )}
+                    <small className="text-muted-foreground block">
+                      {row.typeLabel} · {row.audience}
+                      <span className="sm:hidden">
+                        {row.amount && ' · ' + row.amount}
+                      </span>
+                    </small>
+                  </span>
+                  <StatusBadge
+                    state={row.state}
+                    label={
+                      row.kind === 'guest' && row.state === 'disabled'
+                        ? v2('restricted')
+                        : statusName(row.state)
+                    }
+                  />
+                  <span className="hidden min-w-0 break-words sm:block">
+                    {row.amount || '—'}
+                  </span>
+                  <span className="text-muted-foreground min-w-0 space-y-1 text-xs break-words">
+                    <span className="block">{row.period}</span>
+                    <ExpiryWarning hours={row.warning} />
+                  </span>
+                  <div className="min-w-0 text-xs">{row.progress ?? '—'}</div>
+                  <span className="hidden items-center gap-1 text-sm font-medium lg:inline-flex">
+                    {row.state === 'draft'
+                      ? v2('continueSetup')
+                      : row.state === 'paused'
+                        ? v2('reviewResume')
+                        : v5('details')}{' '}
+                    <span aria-hidden="true">›</span>
+                  </span>
+                </button>
+              ))}
             {!pending && visible.length === 0 && (
               <p className="p-6 text-center text-sm">
                 {ops('empty')} {action(v5('clear'), () => go({ tab }))}
@@ -996,6 +1214,24 @@ function Activities() {
             )}
           </section>
         </>
+      )}
+      {tab === 'list' && !editor && templates.length > 0 && (
+        <section className="space-y-2 border-t pt-3">
+          <h2 className="text-sm font-semibold">{v2('templates')}</h2>
+          <div className="flex flex-wrap gap-2">
+            {templates.map((value) => (
+              <Button
+                key={value}
+                size="sm"
+                variant="outline"
+                data-create={value}
+                onClick={() => openTemplate(value)}
+              >
+                {v2(value)}
+              </Button>
+            ))}
+          </div>
+        </section>
       )}
       {tab === 'overview' && (
         <ActivityOverview
@@ -1006,12 +1242,20 @@ function Activities() {
             <div className="bg-card flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border p-3 text-sm">
               {risk && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <strong>{v5('guard')}</strong>
+                  <strong>{v2('boundPolicies')}</strong>
+                  <span className="tabular-nums">
+                    {riskData
+                      ? riskData.applicable.filter(
+                          (item) => !item.archived && configuredRule(item.ref)
+                        ).length
+                      : v5('statusUnknown')}
+                  </span>
+                  <strong>{v2('legacyPolicy')}</strong>
                   <StatusBadge
-                    state={riskReport.data?.policy.enabled ? 'active' : 'draft'}
+                    state={riskData?.policy.enabled ? 'active' : 'draft'}
                     label={v5(
-                      riskReport.data
-                        ? riskReport.data.policy.enabled
+                      riskData
+                        ? riskData.policy.enabled
                           ? 'enabled'
                           : 'disabled'
                         : 'statusUnknown'
@@ -1047,65 +1291,85 @@ function Activities() {
         />
       )}
       {tab === 'records' && records}
-      {tab === 'risk' && (
-        <>
-          {risk && (
-            <ActivityRisk
-              report={riskReport}
-              activityTypes={activityTypes.byId}
-              canWrite={can('activity-risk.write')}
-              onActivity={(ref) => {
-                if (!rows.some((row) => row.id === ref)) return false;
-                show(ref);
-                return true;
-              }}
-              focus={riskFocus}
-              linkSave={riskWrite}
-              configureGuest={
-                g && can('guest.configure') ? configureGuest : undefined
-              }
-            />
-          )}
-          {g && data && (
-            <>
-              <section
-                id="guest-policy"
-                tabIndex={-1}
-                className="bg-card min-w-0 space-y-4 rounded-xl border p-3 sm:p-4"
-              >
-                <header className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="font-semibold">
-                      {v5('guestConfiguration')}
-                    </h2>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {guestAdmin.status}
-                    {guestAdmin.pause}
-                  </div>
-                </header>
-                {guestAdmin.risk}
-                {guestAdmin.policy}
-                {guestAdmin.save.error && (
-                  <p role="alert" className="text-destructive text-sm">
-                    {guestError(guestAdmin.save.error)}
-                  </p>
-                )}
-              </section>
-              <section
-                id="guest-security"
-                tabIndex={-1}
-                className="bg-card min-w-0 space-y-4 rounded-xl border p-3 sm:p-4"
-              >
-                <h2 className="font-semibold">{v5('guestSecurity')}</h2>
-                {guestAdmin.security}
-              </section>
-            </>
-          )}
-        </>
+      {tab === 'settings' && g && data && (
+        <Tabs
+          value={guestSection}
+          onValueChange={(value) =>
+            go({ tab: 'settings', section: String(value) })
+          }
+          className="min-w-0 flex-col gap-4"
+        >
+          <SectionTabs
+            label={v2('site')}
+            items={[
+              { value: 'access', label: v2('accessBudget') },
+              { value: 'security', label: v2('guestSecurity') },
+            ]}
+          />
+          <TabsContent value="access" keepMounted>
+            <div id="guest-policy" tabIndex={-1}>
+              <ActivitySite
+                data={data}
+                pending={siteDraft}
+                onDraftChange={setSiteDraft}
+                save={guestAdmin.save.mutateAsync}
+                busy={guestAdmin.save.isPending}
+                canWrite={can('guest.configure')}
+                back={editor ? () => go({ tab: 'list' }) : undefined}
+              />
+            </div>
+          </TabsContent>
+          <TabsContent value="security">
+            <div
+              id="guest-security"
+              tabIndex={-1}
+              className="min-w-0 space-y-3"
+            >
+              <h2 className="text-xl font-semibold">{v5('guestSecurity')}</h2>
+              {guestAdmin.risk}
+              {guestAdmin.security}
+            </div>
+          </TabsContent>
+        </Tabs>
       )}
+      {tab === 'risk' &&
+        risk &&
+        (riskData ? (
+          <Tabs
+            value={riskSection}
+            onValueChange={(value) => {
+              setRiskFocus(undefined);
+              go({ tab: 'risk', section: String(value) });
+            }}
+            className="min-w-0 flex-col gap-4"
+          >
+            <SectionTabs
+              label={v2('risk')}
+              items={[
+                { value: 'policies', label: v2('policiesEvents') },
+                { value: 'legacy', label: v2('legacyPolicy') },
+              ]}
+            />
+            <TabsContent
+              value="policies"
+              keepMounted
+              className="min-w-0 space-y-4"
+            >
+              <ActivityPolicies
+                report={riskData}
+                canWrite={can('activity-risk.write')}
+                refresh={riskReport.refetch}
+                open={show}
+                canOpen={(ref) => rows.some((row) => row.id === ref)}
+              />
+            </TabsContent>
+            <TabsContent value="legacy">{siteRisk}</TabsContent>
+          </Tabs>
+        ) : (
+          siteRisk
+        ))}
       <Dialog
-        open={modal === 'new' || !!selected}
+        open={modal === 'no-products' || !!selected}
         onOpenChange={(open) => {
           if (!open) show('');
         }}
@@ -1122,37 +1386,10 @@ function Activities() {
           }}
         >
           <DialogTitle>{selected?.name ?? reward('new')}</DialogTitle>
-          {modal === 'new' && (
-            <div className="space-y-2">
-              {choices.map((item) => (
-                <Button
-                  key={item.id}
-                  data-create={
-                    item.builtin
-                      ? Object.entries({
-                          guest: 'guest_trial',
-                          daily: 'daily_checkin',
-                          once: 'once_claim',
-                          purchase: 'pack_bonus',
-                        }).find(([, value]) => value === item.engine)?.[0]
-                      : item.id
-                  }
-                  variant="outline"
-                  className="h-auto min-h-12 w-full justify-between whitespace-normal"
-                  onClick={() => create(item)}
-                >
-                  <span className="min-w-0 space-y-1 py-1 text-left [overflow-wrap:anywhere]">
-                    <strong className="block">
-                      {activityTypeName(item, locale)}
-                    </strong>
-                    <small className="text-muted-foreground block">
-                      {typeRiskLabel(item)}
-                    </small>
-                  </span>
-                  <span aria-hidden="true">›</span>
-                </Button>
-              ))}
-            </div>
+          {modal === 'no-products' && (
+            <p role="status" className="text-sm">
+              {v2('noProducts')}
+            </p>
           )}
           {selected && (
             <>
@@ -1169,15 +1406,12 @@ function Activities() {
                 type={activityTypes.byId.get(selected.typeId)}
                 id={selected.typeId}
               />
-              {risk && riskReport.data && (
+              {risk && riskData && !configuredRule(selected.id) && (
                 <div className="bg-muted space-y-2 rounded-lg p-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
                     <strong>{v5('guard')}</strong>
                     {linkedActivity ? (
-                      <RiskStatus
-                        data={riskReport.data}
-                        item={linkedActivity}
-                      />
+                      <RiskStatus data={riskData} item={linkedActivity} />
                     ) : (
                       <StatusBadge
                         state="unlinked"
@@ -1189,7 +1423,7 @@ function Activities() {
                     <div className="flex flex-wrap gap-2">
                       {can('activity-risk.write') && (
                         <RiskLinkButton
-                          data={riskReport.data}
+                          data={riskData}
                           item={linkedActivity}
                           save={riskWrite}
                         />
@@ -1201,7 +1435,7 @@ function Activities() {
                           riskReturnFocus.current = linkedActivity.ref;
                           setRiskFocus(linkedActivity.ref);
                           show('');
-                          go({ tab: 'risk' });
+                          go({ tab: 'risk', section: 'legacy' });
                         }}
                       >
                         {v5('configure')} ›
@@ -1218,12 +1452,9 @@ function Activities() {
                   />
                 </div>
               )}
-              {linkWarning === selected.id && (
-                <p
-                  role="alert"
-                  className="text-sm text-amber-800 dark:text-amber-300"
-                >
-                  {at('linkAfterEnableFailed')}
+              {configuredRule(selected.id) && (
+                <p className="bg-muted rounded-lg p-3 text-sm">
+                  {policySummary(configuredRule(selected.id)!)}
                 </p>
               )}
               {selected.detail}
@@ -1254,7 +1485,6 @@ function Activities() {
         </DialogContent>
       </Dialog>
       {guestAdmin.dialogs}
-      {r && rewards.dialogs}
       {pack.dialogs}
       {confirmation.dialog}
     </div>

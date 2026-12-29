@@ -7,6 +7,7 @@ import {
   getExecution,
   reserveExecution,
 } from '@/modules/admin-access/service';
+import { activityProposal } from '@/lib/activity-operations-v2';
 import {
   isBuiltinActivityTypeId,
   type ActivityTypesReport,
@@ -20,8 +21,9 @@ import {
   activityTypeEngineHeader,
   activityTypesCacheControl,
 } from './activity-type-access';
-import { authenticateAdmin, checkSessionOrigin } from './auth';
+import { authenticateAdmin, canOperate, checkSessionOrigin } from './auth';
 import { handlers } from './handlers';
+import { activityV2Access } from './handlers/activities-v2';
 import {
   canUseOperation,
   providerTestEnabled,
@@ -123,6 +125,45 @@ export async function executeAdmin(
       headers: { 'Cache-Control': cacheControl },
     });
   const input = operation.schema.parse(rawInput) as Record<string, unknown>;
+  if (operation.name.startsWith('activities_v2_')) {
+    const proposal = activityProposal.parse(input.proposal);
+    const action =
+      operation.name === 'activities_v2_preflight'
+        ? 'read'
+        : operation.name === 'activities_v2_enable'
+          ? 'enable'
+          : 'save';
+    if (!activityV2Access(actor, proposal, action))
+      throw new AdminError('Forbidden', 403);
+  }
+  if (
+    operation.name === 'pack_promos_write' &&
+    (!canOperate(actor, 'admin.promotions.read') ||
+      (input.action === 'publish' &&
+        !canOperate(actor, 'admin.promotions.pack.publish')))
+  )
+    throw new AdminError('Forbidden', 403);
+  if (
+    operation.name === 'guest_campaign' &&
+    input.status === 'active' &&
+    !canOperate(actor, 'admin.promotions.publish')
+  )
+    throw new AdminError('Forbidden', 403);
+  if (
+    operation.name === 'activities_signup_save' &&
+    !canOperate(actor, 'admin.settings.read')
+  )
+    throw new AdminError('Forbidden', 403);
+  if (operation.readOnly && operation.method === 'POST') {
+    return handlers[operation.name]({
+      actor,
+      params: {},
+      request: new Request('http://admin.internal' + operation.path, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    });
+  }
   if (
     operation.name === 'settings_test' &&
     !providerTestEnabled(String(input.group))
@@ -198,6 +239,18 @@ export async function executeAdmin(
           engines.some(({ key, canRead }) => key === engine && canRead)
         ),
       };
+    }
+    if (
+      operation.name.startsWith('activities_v2_') &&
+      !canOperate(actor, 'admin.activity-risk.read')
+    ) {
+      const result = replay.body as {
+        data?: { binding?: unknown; policy?: unknown };
+      };
+      if (result.data) {
+        delete result.data.binding;
+        delete result.data.policy;
+      }
     }
     return Response.json(replay.body, {
       status: replay.status,

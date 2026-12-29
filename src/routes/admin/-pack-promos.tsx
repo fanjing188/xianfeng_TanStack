@@ -6,13 +6,15 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 import { useCurrentLocale } from '@/core/i18n/navigation';
 import { localizeBilingualText } from '@/lib/activity-admin';
 import { activityTiming } from '@/lib/activity-expiry';
-import { apiGet, apiPost } from '@/lib/api-client';
+import { ApiError, apiGet, apiPost } from '@/lib/api-client';
 import {
   packCommandSchema,
+  packDraftBonuses,
   type PackCommand,
   type PackReport,
   type PackRow,
@@ -114,7 +116,7 @@ type Draft = {
   activityType?: ActivityType;
 };
 
-function packError(error: unknown) {
+function packError(error: unknown, action?: PackCommand['action']) {
   switch (activityErrorCode(error)) {
     case 'pack_promo_stale':
       return m['ops.pack.stale']();
@@ -127,7 +129,9 @@ function packError(error: unknown) {
     case 'pack_promo_not_found':
       return m['ops.pack.notFound']();
     case 'pack_promo_budget_in_use':
-      return m['ops.pack.budgetInUse']();
+      return action === 'delete'
+        ? m['ops.pack.budgetInUse']()
+        : m['ops.pack.insufficient']();
     case 'pack_promo_invalid':
       return m['ops.pack.invalid']();
     default:
@@ -168,12 +172,7 @@ function PackDraft({
   const typeId = (source && storedActivityType(source)) || activityType?.id;
   const preset = packTypeDefaults.safeParse(activityType?.defaults).data;
   const [bonuses, setBonuses] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      products.map(({ id }) => [
-        id,
-        String(source?.bonuses[id] ?? preset?.bonuses?.[id] ?? 0),
-      ])
-    )
+    packDraftBonuses(products, source?.bonuses, preset?.bonuses)
   );
   const [defaultValues] = useState(() => {
     return {
@@ -236,6 +235,9 @@ function PackDraft({
       }}
     >
       <TypeContext type={activityType} id={typeId} />
+      <p className="text-muted-foreground text-sm">
+        {m['ops.pack.eligibility']()}
+      </p>
       <p className="text-muted-foreground text-sm">{m['ops.pack.help']()}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {fields.map(([name, label, type]) => (
@@ -342,9 +344,12 @@ export function usePackAdmin(
     onError: () =>
       client.invalidateQueries({ queryKey: packReportOptions.queryKey }),
   });
-  const report = query.data;
+  const report = query.isSuccess ? query.data : undefined;
   const busy = mutation.isPending;
-  const errorMessage = packError(mutation.error);
+  const errorMessage = packError(
+    mutation.error,
+    mutation.variables?.command.action
+  );
   const open = (
     source: PackRow | null,
     editing = false,
@@ -368,7 +373,7 @@ export function usePackAdmin(
           : undefined),
     });
   };
-  const change = (
+  const change = async (
     action: 'publish' | 'pause' | 'end' | 'delete',
     row: PackRow
   ) => {
@@ -380,6 +385,18 @@ export function usePackAdmin(
         command: { action, revision: report.revision, id: row.id },
       });
     mutation.reset();
+    if (action === 'publish') {
+      try {
+        const review = await apiPost<{ blockers: string[] }>(
+          endpoint + '/preflight',
+          { action, revision: report.revision, id: row.id }
+        );
+        if (review.blockers.length) throw new ApiError(-1, review.blockers[0]);
+      } catch (error) {
+        toast.error(packError(error, action));
+        return;
+      }
+    }
     confirmation.confirm({
       title:
         action === 'delete'
@@ -388,12 +405,15 @@ export function usePackAdmin(
             ? m['rewards.endAction']()
             : action === 'pause'
               ? m['rewards.pause']()
-              : m['rewards.publish'](),
+              : row.status === 'paused'
+                ? m['ops.v2.resume']()
+                : m['rewards.publish'](),
       name:
         localizeBilingualText(row.name, locale) || m['ops.unknownCampaign'](),
       summary: [
         `${utcText(row.start)} – ${utcText(row.end)}`,
         `${m['ops.pack.cap']()} ${row.cap}`,
+        ...(action === 'publish' ? [m['ops.pack.eligibility']()] : []),
         ...Object.entries(row.bonuses)
           .filter(([, bonus]) => bonus > 0)
           .map(
@@ -408,7 +428,7 @@ export function usePackAdmin(
             : undefined,
       destructive: action !== 'publish',
       run,
-      message: packError,
+      message: (error) => packError(error, action),
     });
   };
   const error = mutation.error && draft === undefined && (

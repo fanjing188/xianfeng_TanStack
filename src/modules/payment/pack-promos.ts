@@ -104,6 +104,12 @@ function overlaps(
 }
 
 export async function savePackPromo(input: PackCommand): Promise<void> {
+  await preparePackPromo(input, false);
+}
+export async function preflightPackPromo(input: PackCommand) {
+  return preparePackPromo(input, true);
+}
+async function preparePackPromo(input: PackCommand, inspect: boolean) {
   const parsed = packCommandSchema.safeParse(input);
   if (!parsed.success) throw new Error('pack_promo_invalid');
   const command = parsed.data;
@@ -115,12 +121,14 @@ export async function savePackPromo(input: PackCommand): Promise<void> {
   let typeGuard: Awaited<ReturnType<typeof assertActivityTypeUsable>>;
   let newId: string | undefined;
   let removedPool: ReturnType<typeof eq> | undefined;
+  let publishPool: { id: string; remainingAfterOne: number } | undefined;
   if (command.action === 'create') {
     validateCatalogBonuses(command.promo);
     typeGuard = await assertActivityTypeUsable(
       command.promo.typeId,
       'pack_bonus'
     );
+    if (inspect) return { revision, config: command.promo, status: 'draft' };
     newId = crypto.randomUUID();
     promos.push({ ...command.promo, id: newId, status: 'draft' });
   } else {
@@ -150,6 +158,17 @@ export async function savePackPromo(input: PackCommand): Promise<void> {
       if (Date.parse(promo.end) <= Date.now())
         throw new Error('pack_promo_expired');
       validateCatalogBonuses(promo);
+      const poolId = packPoolPrefix + promo.id;
+      const minimum = Math.min(
+        ...Object.values(promo.bonuses).filter((bonus) => bonus > 0)
+      );
+      const [pool] = await db()
+        .select()
+        .from(promotionBudget)
+        .where(eq(promotionBudget.id, poolId));
+      if (!pool || pool.held + pool.spent > promo.cap - minimum)
+        throw new Error('pack_promo_budget_in_use');
+      publishPool = { id: poolId, remainingAfterOne: promo.cap - minimum };
       promo.status = 'active';
     } else if (command.action === 'pause' && promo.status === 'active') {
       promo.status = 'paused';
@@ -158,6 +177,17 @@ export async function savePackPromo(input: PackCommand): Promise<void> {
     } else {
       throw new Error('pack_promo_invalid_transition');
     }
+  }
+  if (inspect) {
+    const config =
+      'id' in command
+        ? promos.find((promo) => promo.id === command.id)
+        : command.promo;
+    return {
+      revision,
+      config,
+      status: config && 'status' in config ? config.status : 'draft',
+    };
   }
   const data = JSON.stringify(promos);
   try {
@@ -172,6 +202,14 @@ export async function savePackPromo(input: PackCommand): Promise<void> {
             message: 'pack_promo_stale',
           })
         : null,
+      publishPool &&
+        guard({
+          table: promotionBudget,
+          column: 'held',
+          where: eq(promotionBudget.id, publishPool.id),
+          require: sql`${promotionBudget.held} + ${promotionBudget.spent} <= ${publishPool.remainingAfterOne}`,
+          message: 'pack_promo_budget_in_use',
+        }),
       removedPool &&
         guard({
           table: riskRule,

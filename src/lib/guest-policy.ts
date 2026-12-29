@@ -99,3 +99,10 @@ export const guestDraftRef = z.strictObject({
   id: z.uuid(),
   revision: z.coerce.number().int().positive(),
 });
+
+export function guestCheckoutAllowed(
+  purchase: boolean,
+  verifiedEmail: boolean
+) {
+  return purchase && verifiedEmail;
+}

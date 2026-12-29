@@ -1,4 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+import { m } from '@/paraglide/messages.js';
+import { Button } from '@/components/ui/button';
 
 type Widget = {
   render: (node: HTMLElement, opts: Record<string, unknown>) => string;
@@ -13,7 +16,10 @@ function load() {
     script.async = true;
     script.onload = () =>
       resolve((window as unknown as { turnstile: Widget }).turnstile);
-    script.onerror = reject;
+    script.onerror = () => {
+      script.remove();
+      reject(new Error('verification_unavailable'));
+    };
     document.head.appendChild(script);
   }));
 }
@@ -27,9 +33,16 @@ export function GuestChallenge({
   onChange: (value: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (failed) return;
     let remove: (() => void) | undefined,
       live = true;
+    const fail = () => {
+      if (!live) return;
+      onChange('');
+      setFailed(true);
+    };
     void load()
       .then((api) => {
         if (!live || !ref.current) return;
@@ -37,20 +50,34 @@ export function GuestChallenge({
           sitekey: siteKey,
           action,
           size: 'flexible',
-          callback: onChange,
-          'expired-callback': () => onChange(''),
-          'error-callback': () => onChange(''),
+          callback: (token: string) => live && onChange(token),
+          'expired-callback': () => live && onChange(''),
+          'error-callback': fail,
         });
         remove = () => api.remove(id);
       })
       .catch(() => {
         loading = undefined;
-        onChange('');
+        fail();
       });
     return () => {
       live = false;
       remove?.();
     };
-  }, [action, siteKey, onChange]);
+  }, [action, siteKey, onChange, failed]);
+  if (failed)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+        {m['guest.challenge_failed']()}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => setFailed(false)}
+        >
+          {m['common.error.retry']()}
+        </Button>
+      </div>
+    );
   return <div ref={ref} />;
 }

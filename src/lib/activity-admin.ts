@@ -1,6 +1,69 @@
 import { z } from 'zod';
 
+import type {
+  ActivityPolicyRegistry,
+  ActivityProposal,
+} from './activity-operations-v2';
 import type { Reward } from './rewards';
+
+// A cross-field refinement can have an empty Zod path. Give operators the
+// field that needs attention without relaxing the server's validation.
+export function activityInputIssue(proposal: ActivityProposal) {
+  const c = proposal.config;
+  if (!Number.isFinite(Date.parse(c.start))) return 'startRequired';
+  if (!c.end && proposal.engine === 'once_claim') return 'endRequired';
+  if (c.end && !(Date.parse(c.end) > Date.parse(c.start)))
+    return 'endAfterStart';
+  if (proposal.engine !== 'guest_trial') {
+    const reward = proposal.config;
+    if (
+      reward.expiry === 'fixed' &&
+      (!reward.end || !(Date.parse(reward.until) >= Date.parse(reward.end)))
+    )
+      return 'invalidExpiry';
+    if (reward.dailyCap < reward.amount) return 'dailyBelowReward';
+    if (reward.totalCap < reward.amount) return 'totalBelowReward';
+  }
+}
+
+const siteIssues = new Set([
+  'submit_disabled',
+  'site_paused',
+  'purchase_disabled',
+  'checkout_email_unavailable',
+  'verification_unavailable',
+  'network_unavailable',
+]);
+
+// Only explain blockers returned by preflight. Site and activity budgets
+// can both be insufficient, even though they share a server reason code.
+export function activityBlockers(
+  proposal: ActivityProposal,
+  blockers: readonly string[],
+  siteBudgetLow = false
+) {
+  const site: string[] = [];
+  const activity: string[] = [];
+  for (const reason of blockers) {
+    if (siteIssues.has(reason)) site.push(reason);
+    else if (reason !== 'budget_insufficient') activity.push(reason);
+    else if (proposal.engine === 'guest_trial') {
+      const { dayBudget, budget, maxCost } = proposal.config;
+      if (siteBudgetLow) site.push('siteBudgetLow');
+      if (dayBudget > budget) activity.push('dailyExceedsTotal');
+      if (Math.min(dayBudget, budget) < maxCost)
+        activity.push('trialBudgetLow');
+      else if (!siteBudgetLow && dayBudget <= budget) activity.push(reason);
+    } else {
+      activity.push(
+        proposal.config.dailyCap > proposal.config.totalCap
+          ? 'dailyExceedsTotal'
+          : reason
+      );
+    }
+  }
+  return { site, activity };
+}
 
 export const signupKeys = [
   'initial_credits_enabled',
@@ -20,6 +83,24 @@ export function signupValues(c: Record<string, string>) {
     initial_credits_end: c.initial_credits_end ?? '',
   };
 }
+// Configuration reads can omit an unset switch or return an empty string.
+export function signupFormValues(config: Record<string, string>) {
+  const values = signupValues(config);
+  return {
+    ...values,
+    initial_credits_enabled: values.initial_credits_enabled || 'false',
+  };
+}
+
+export function sameSignupSettings(
+  a: Record<string, string>,
+  b: Record<string, string>
+) {
+  const left = signupFormValues(a);
+  const right = signupFormValues(b);
+  return signupKeys.every((key) => left[key] === right[key]);
+}
+
 const number = z
   .string()
   .regex(/^\d+$/)
@@ -80,6 +161,18 @@ export function campaignStatus(
   if (c.status === 'paused') return 'paused';
   if (Date.parse(c.start) > now) return 'scheduled';
   return total ? 'cap' : daily ? 'day' : 'active';
+}
+
+export function hasCurrentTrial(
+  campaigns: { status: string; start: string; end: string }[],
+  now = Date.now()
+) {
+  return campaigns.some(
+    (c) =>
+      c.status === 'active' &&
+      Date.parse(c.start) <= now &&
+      (!c.end || now < Date.parse(c.end))
+  );
 }
 
 export function rewardState(item: Reward, now: number) {
@@ -171,6 +264,16 @@ export const riskSimulation = z
   })
   .strict();
 
+export const riskEventFilters = z.strictObject({
+  ref: riskRef.optional(),
+  from: z.iso.datetime().optional(),
+  until: z.iso.datetime().optional(),
+  signal: z.enum(['device', 'ip', 'both', 'identity']).optional(),
+  outcome: z
+    .enum(['blocked', 'required', 'rejected', 'unavailable', 'verified'])
+    .optional(),
+  page: z.coerce.number().int().min(1).max(10000).optional(),
+});
 export type RiskActivity = {
   ref: string;
   typeId: string;
@@ -182,6 +285,8 @@ export type RiskActivity = {
 };
 
 export type RiskReport = {
+  registry?: ActivityPolicyRegistry;
+  registryRevision?: number;
   policy: RiskPolicy;
   applicable: RiskActivity[];
   ready: {
@@ -244,6 +349,17 @@ export function localizeBilingualText(
     }
   }
   return trimmed;
+}
+
+// A reward receipt stores a single "en / zh" snapshot. Single-language
+// sites can supply the same title twice, including titles with a slash.
+export function localizedRewardTitle(
+  snapshot: string | null | undefined,
+  locale: string
+) {
+  const title = snapshot?.trim() ?? '';
+  const repeated = /^(.+) \/ \1$/u.exec(title);
+  return localizeBilingualText(repeated?.[1] ?? title, locale);
 }
 
 export function localizedActivityName(

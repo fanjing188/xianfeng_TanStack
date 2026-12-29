@@ -1,6 +1,7 @@
 import {
   getAdminConfigs,
   getAllConfigs,
+  readSignupSettings,
   saveConfigs,
 } from '@/modules/config/service';
 import { getRoleByName, roleGrantsAdmin } from '@/modules/rbac/service';
@@ -44,8 +45,8 @@ export async function POST({ request, actor }: AdminHandlerContext) {
     }
 
     // These values end up inside inline <script> tags / script URLs. Only
-    // values being changed are checked: the settings form posts every field
-    // of the tab, and a stored value that stopped passing (e.g. a
+    // values being changed are checked: an API client can include an unchanged
+    // stored value that stopped passing (e.g. a
     // self-hosted Plausible host not yet in PLAUSIBLE_SCRIPT_HOSTS) must not
     // block saving the others. It is still dropped at render.
     const stored = await getAllConfigs();
@@ -66,12 +67,17 @@ export async function POST({ request, actor }: AdminHandlerContext) {
     )
       return respErr('Invalid signup bonus');
     const signupChanged = signupKeys.some((key) => Object.hasOwn(body, key));
+    const signup = signupChanged ? await readSignupSettings() : undefined;
     if (
-      signupChanged &&
-      !signupSchema.safeParse(signupValues({ ...stored, ...body })).success
+      signup &&
+      !signupSchema.safeParse(signupValues({ ...signup.settings, ...body }))
+        .success
     )
       return respErr('Invalid signup bonus');
-    await saveConfigs(body);
+    await saveConfigs(
+      body,
+      signup ? { signupRevision: signup.revision } : undefined
+    );
     return respOk(noStore);
   } catch (error: any) {
     return respErr(error.message || 'Internal error');

@@ -71,7 +71,6 @@ export function ToolPage() {
     refetchOnWindowFocus: false,
   });
   const free = trial && !paid && !guest.data?.linked;
-  const verify = free && quota.data?.verify;
 
   const [task, setTask] = useState<{
     taskId: string;
@@ -94,6 +93,11 @@ export function ToolPage() {
       }
     },
   });
+  // The quote omits risk thresholds. A submission can require verification.
+  const challengeRequired =
+    submit.error instanceof ApiError &&
+    submit.error.message === 'challenge_required';
+  const verify = free && (quota.data?.verify || challengeRequired);
   const taskId = task?.ownerId === userId ? task?.taskId : undefined;
   const result = useQuery({
     queryKey: ['tool-ai-task', userId, taskId],
@@ -119,7 +123,7 @@ export function ToolPage() {
       onSubmit: z.object({ prompt: z.string().trim().min(1).max(500) }),
     },
     onSubmit: ({ value }) => {
-      if (!userId) return;
+      if (!userId || (verify && !token)) return;
       setTask(undefined);
       submit.mutate(value.prompt, {
         onSuccess: (data) => {
@@ -134,7 +138,9 @@ export function ToolPage() {
   const busy = submit.isPending || result.isFetching || active;
   const image = result.data?.result?.images[0];
   const failure = result.data?.status === 'failed';
-  const error = submit.error ?? result.error;
+  const error = challengeRequired
+    ? result.error
+    : (submit.error ?? result.error);
   const notice = error instanceof ApiError ? notices[error.message] : undefined;
 
   return (
@@ -332,16 +338,20 @@ export function ToolPage() {
                   )}
                   {free &&
                     (quota.isError ||
-                      submit.isError ||
+                      (submit.isError && !challengeRequired) ||
+                      (verify && !guest.data?.siteKey) ||
                       quota.data?.remaining === 0) && (
                       <p>{m['guest.risk']()}</p>
                     )}
                   {verify && guest.data?.siteKey && (
-                    <GuestChallenge
-                      key={widget}
-                      siteKey={guest.data.siteKey}
-                      onChange={setToken}
-                    />
+                    <>
+                      <p role="status">{m['ops.v5.publicVerify']()}</p>
+                      <GuestChallenge
+                        key={widget}
+                        siteKey={guest.data.siteKey}
+                        onChange={setToken}
+                      />
+                    </>
                   )}
                 </div>
               )}
