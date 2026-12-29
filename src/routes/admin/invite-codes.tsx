@@ -15,9 +15,10 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiDelete, apiGet, apiPost, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
-import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { DialogContent } from '@/blocks/admin-dialog';
+import { adminPage } from '@/components/admin/controls';
+import { AdminListFilter } from '@/components/admin/list-filter';
 import { DataTable, type Column } from '@/components/data-table';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -231,42 +232,29 @@ function InviteCodesPage() {
   ];
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">
-            {m['admin.invite_codes.title']()}
-          </h1>
-          <p className="text-muted-foreground">
-            {m['admin.invite_codes.description']()}
-          </p>
-        </div>
+    <div className={adminPage}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">
+          {m['admin.invite_codes.title']()}
+        </h1>
         <Button onClick={() => setCreateOpen(true)} className="gap-2">
           <Plus className="size-4" />
           {m['admin.invite_codes.create_button']()}
         </Button>
       </div>
 
-      <div className="border-border flex gap-1 overflow-x-auto overflow-y-hidden border-b">
-        {TABS.map((tb) => (
-          <button
-            key={tb}
-            onClick={() => setTab(tb)}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-              tab === tb
-                ? 'border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground border-transparent'
-            )}
-          >
-            {tDynamic(`admin.invite_codes.tab_${tb}`)}
-          </button>
-        ))}
-      </div>
+      <AdminListFilter
+        label={m['admin.invite_codes.title']()}
+        options={TABS}
+        value={tab}
+        onChange={setTab}
+        optionLabel={(tb) => tDynamic(`admin.invite_codes.tab_${tb}`)}
+      />
 
       <Card>
         <CardContent>
           <DataTable
+            admin
             columns={columns}
             data={listQuery.data?.items ?? []}
             total={listQuery.data?.total ?? 0}

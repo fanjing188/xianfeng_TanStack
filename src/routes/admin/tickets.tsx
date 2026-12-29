@@ -16,6 +16,8 @@ import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { DialogContent } from '@/blocks/admin-dialog';
 import { AdminImageUploader as ImageUploader } from '@/blocks/admin-image-uploader';
+import { adminPage } from '@/components/admin/controls';
+import { AdminListFilter } from '@/components/admin/list-filter';
 import { DataTable, type Column } from '@/components/data-table';
 import type { ImageUploaderValue } from '@/components/image-uploader';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -278,34 +280,21 @@ function AdminTicketsPage() {
   ];
 
   return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold">{m['admin.tickets.title']()}</h1>
-        <p className="text-muted-foreground">
-          {m['admin.tickets.description']()}
-        </p>
-      </div>
+    <div className={adminPage}>
+      <h1 className="text-2xl font-bold">{m['admin.tickets.title']()}</h1>
 
-      <div className="border-border flex gap-1 overflow-x-auto overflow-y-hidden border-b">
-        {TABS.map((tb) => (
-          <button
-            key={tb}
-            onClick={() => setTab(tb)}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-              tab === tb
-                ? 'border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground border-transparent'
-            )}
-          >
-            {tDynamic(`admin.tickets.tab_${tb}`)}
-          </button>
-        ))}
-      </div>
+      <AdminListFilter
+        label={m['admin.tickets.title']()}
+        options={TABS}
+        value={tab}
+        onChange={setTab}
+        optionLabel={(tb) => tDynamic(`admin.tickets.tab_${tb}`)}
+      />
 
       <Card>
         <CardContent>
           <DataTable
+            admin
             columns={columns}
             data={rows}
             total={total}

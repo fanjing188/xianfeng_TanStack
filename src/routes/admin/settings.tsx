@@ -1,14 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useRouter } from '@tanstack/react-router';
-import {
-  ChevronDown,
-  ExternalLink,
-  FlaskConical,
-  Minus,
-  Plus,
-  Save,
-} from 'lucide-react';
+import { ExternalLink, FlaskConical, Minus, Plus, Save } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 
@@ -43,6 +36,7 @@ import {
   useAppearance,
 } from '@/hooks/use-appearance';
 import { ImageToolSettings } from '@/components/admin/image-tool-settings';
+import { SectionTabs } from '@/components/admin/section-tabs';
 import { SettingsTestDialog } from '@/components/admin/settings-test-dialog';
 import { AppearanceOptions } from '@/components/appearance-options';
 import { Button } from '@/components/ui/button';
@@ -57,6 +51,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 
 function AdminSettingsPage() {
   const placeholders: Record<string, string> = {
@@ -79,59 +74,63 @@ function AdminSettingsPage() {
   };
   const queryClient = useQueryClient();
   const router = useRouter();
-  const [configs, setConfigs] = useState<Record<string, string>>({});
+  const { activity, canEditSettings } = Route.useRouteContext();
+  const [draft, setDraft] = useState<Record<string, string>>({});
   const [activeTab, setActiveTab] = useState('general');
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [selection, setSelection] = useState<Record<string, string>>({});
   const [testingGroup, setTestingGroup] = useState<string | null>(null);
-  const [customRows, setCustomRows] = useState<
-    { key: string; value: string }[]
-  >([]);
-
-  function toggleCollapse(name: string) {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-  }
+  const [customDraft, setCustomRows] =
+    useState<{ key: string; value: string }[]>();
 
   const tabs = getSettingTabs();
   const groups = getSettingGroups();
   const settings = getSettings();
 
-  const { data: loadedConfigs, isLoading } = useQuery({
+  const generalQuery = useQuery({
     queryKey: ['admin-config'],
     queryFn: () => apiGet<Record<string, string>>('/api/admin/config'),
   });
 
-  useEffect(() => {
-    if (loadedConfigs) setConfigs(loadedConfigs);
-  }, [loadedConfigs]);
-
-  const { data: loadedCustom } = useQuery({
+  const customQuery = useQuery({
     queryKey: ['admin-config-custom'],
+    enabled: activeTab === 'custom',
     queryFn: () =>
       apiGet<{ key: string; value: string }[]>('/api/admin/config/custom'),
   });
 
-  useEffect(() => {
-    if (loadedCustom) setCustomRows(loadedCustom);
-  }, [loadedCustom]);
+  const activeQuery = activeTab === 'custom' ? customQuery : generalQuery;
+  const loadedConfigs = generalQuery.data;
+  const configs = { ...loadedConfigs, ...draft };
+  const customRows = customDraft ?? customQuery.data ?? [];
 
   function handleChange(name: string, value: string) {
-    setConfigs((prev) => ({ ...prev, [name]: value }));
+    if (!canEditSettings) return;
+    setDraft((prev) => ({ ...prev, [name]: value }));
     if (INSTANT_SETTINGS.has(name)) instantSaveMutation.mutate({ name, value });
   }
 
-  // Appearance settings save on click and repaint at once. Doesn't refetch
-  // admin-config, which would wipe other unsaved edits in the form.
+  // Keep changes made on other tabs when the server returns masked settings.
+  function clearSubmitted(values: Record<string, string>) {
+    setDraft((prev) => {
+      const next = { ...prev };
+      for (const [key, value] of Object.entries(values)) {
+        if (next[key] === value) delete next[key];
+      }
+      return next;
+    });
+  }
+
   const { applySiteAppearance } = useAppearance();
   const { setTheme } = useTheme();
   const instantSaveMutation = useMutation({
     mutationFn: ({ name, value }: { name: string; value: string }) =>
       apiPost('/api/admin/config', { [name]: value }),
     onSuccess: (_, { name, value }) => {
+      queryClient.setQueryData<Record<string, string>>(
+        ['admin-config'],
+        (old) => ({ ...old, [name]: value })
+      );
+      clearSubmitted({ [name]: value });
       if (name === APPEARANCE_ENABLED_KEY) {
         // Switches the style source (code vs settings); the root loader
         // re-renders <html> from it, keeping other unsaved form edits.
@@ -152,17 +151,18 @@ function AdminSettingsPage() {
       queryClient.invalidateQueries({ queryKey: ['public-config'] });
       toast.success(m['admin.settings.applied']());
     },
-    onError: (err: any) => {
+    onError: (err, { name, value }) => {
+      clearSubmitted({ [name]: value });
       toast.error(adminErrorMessage(err, m['admin.settings.save_error']()));
     },
   });
 
   function addCustomRow() {
-    setCustomRows((prev) => [...prev, { key: '', value: '' }]);
+    setCustomRows([...customRows, { key: '', value: '' }]);
   }
 
   function removeCustomRow(index: number) {
-    setCustomRows((prev) => prev.filter((_, i) => i !== index));
+    setCustomRows(customRows.filter((_, i) => i !== index));
   }
 
   function updateCustomRow(
@@ -170,17 +170,20 @@ function AdminSettingsPage() {
     field: 'key' | 'value',
     value: string
   ) {
-    setCustomRows((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, [field]: value } : row))
+    setCustomRows(
+      customRows.map((row, i) =>
+        i === index ? { ...row, [field]: value } : row
+      )
     );
   }
 
   const saveMutation = useMutation({
     mutationFn: (toSave: Record<string, string>) =>
       apiPost('/api/admin/config', toSave),
-    onSuccess: () => {
+    onSuccess: async (_, values) => {
+      clearSubmitted(values);
       toast.success(m['admin.settings.save_success']());
-      queryClient.invalidateQueries({ queryKey: ['admin-config'] });
+      await queryClient.invalidateQueries({ queryKey: ['admin-config'] });
       queryClient.invalidateQueries({ queryKey: ['public-config'] });
       // Root loader carries the site theme; re-run it to repaint.
       router.invalidate();
@@ -199,9 +202,12 @@ function AdminSettingsPage() {
   const customSaveMutation = useMutation({
     mutationFn: (rows: { key: string; value: string }[]) =>
       apiPost('/api/admin/config/custom', { configs: rows }),
-    onSuccess: () => {
+    onSuccess: async () => {
+      setCustomRows(undefined);
       toast.success(m['admin.settings.save_success']());
-      queryClient.invalidateQueries({ queryKey: ['admin-config-custom'] });
+      await queryClient.invalidateQueries({
+        queryKey: ['admin-config-custom'],
+      });
       queryClient.invalidateQueries({ queryKey: ['public-config'] });
     },
     onError: (err: any) => {
@@ -209,9 +215,27 @@ function AdminSettingsPage() {
     },
   });
 
-  const saving = saveMutation.isPending || customSaveMutation.isPending;
+  const saving =
+    saveMutation.isPending ||
+    customSaveMutation.isPending ||
+    instantSaveMutation.isPending;
+  const pending = settings.filter(
+    ({ name, group, defaultValue }) =>
+      group !== 'credit' &&
+      !INSTANT_SETTINGS.has(name) &&
+      draft[name] !== undefined &&
+      draft[name] !== (loadedConfigs?.[name] ?? defaultValue ?? '')
+  );
+  const changes = pending.filter((s) => s.tab === activeTab);
+  const canSave =
+    canEditSettings &&
+    (activeTab === 'custom' || changes.length > 0) &&
+    activeQuery.isSuccess &&
+    !activeQuery.isFetching &&
+    !saving;
 
   function handleSave() {
+    if (!canSave) return;
     if (activeTab === 'custom') {
       const rows = customRows
         .map((r) => ({ key: r.key.trim(), value: r.value }))
@@ -219,235 +243,293 @@ function AdminSettingsPage() {
       customSaveMutation.mutate(rows);
       return;
     }
-    const tabSettings = settings.filter(
-      (s) => s.tab === activeTab && s.group !== 'credit'
-    );
     const toSave: Record<string, string> = {};
-    for (const s of tabSettings) {
-      if (s.group === 'image_tools') {
-        const value = configs[s.name] ?? '';
-        if (!validModel(value)) {
-          toast.error(m['admin.aiTools.invalid']());
-          return;
-        }
-        if (value === (loadedConfigs?.[s.name] ?? '')) continue;
+    for (const { name, group } of changes) {
+      if (group === 'image_tools' && !validModel(draft[name])) {
+        selectGroup(group);
+        toast.error(m['admin.aiTools.invalid']());
+        return;
       }
-      if (configs[s.name] !== undefined) {
-        toSave[s.name] = configs[s.name];
-      }
+      toSave[name] = draft[name];
     }
     saveMutation.mutate(toSave);
   }
 
-  const { activity } = Route.useRouteContext();
-  const tabGroups = groups.filter((g) => g.tab === activeTab);
   const tabSettings = settings.filter(
     (s) => s.tab === activeTab && s.group !== 'credit'
   );
+  const pendingTabs = new Set(pending.map((s) => s.tab));
+  if (customDraft) pendingTabs.add('custom');
+  const pendingGroups = new Set(changes.map((s) => s.group));
+  const tabGroups = groups.filter(
+    (group) =>
+      group.tab === activeTab && tabSettings.some((s) => s.group === group.name)
+  );
+  const selected =
+    tabGroups.find((group) => group.name === selection[activeTab]) ??
+    tabGroups[0];
+  const selectGroup = (group: string) =>
+    setSelection((current) => ({ ...current, [activeTab]: group }));
+  const disabled = !canEditSettings || saving;
+  const groupLabel = (name: string) =>
+    tDynamic(`admin.settings.groups.${name}.title`);
+  const pendingMark = (
+    <span
+      aria-hidden="true"
+      title={m['admin.settings.unsaved']()}
+      className="bg-primary inline-block size-1.5 shrink-0 rounded-full"
+    />
+  );
+
+  function renderGroup(name: string) {
+    const testSpec = getTestSpec(name);
+    const fields = tabSettings.filter(
+      (s) =>
+        s.group === name &&
+        (name !== 'appearance' ||
+          s.name === APPEARANCE_ENABLED_KEY ||
+          configs[APPEARANCE_ENABLED_KEY] === 'true') &&
+        (name !== 'moderation' || showModerationField(s.name, configs))
+    );
+    return (
+      <Card>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2 border-b">
+          <CardTitle>{groupLabel(name)}</CardTitle>
+          {canEditSettings && testSpec && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={saving}
+              onClick={() => setTestingGroup(name)}
+            >
+              <FlaskConical aria-hidden />
+              {name === 'moderation'
+                ? m['admin.settings.moderation.test_connection']()
+                : m['admin.settings.test.button']()}
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          {name === 'image_tools' ? (
+            <ImageToolSettings
+              configs={configs}
+              saved={loadedConfigs ?? {}}
+              disabled={disabled}
+              onChange={handleChange}
+            />
+          ) : (
+            <fieldset disabled={disabled} className="min-w-0 space-y-5">
+              {fields.map((setting) => (
+                <SettingField
+                  key={setting.name}
+                  setting={setting}
+                  label={tDynamic(`admin.settings.fields.${setting.name}`)}
+                  placeholder={
+                    placeholders[setting.name] ?? setting.placeholder
+                  }
+                  tip={
+                    moderationFieldTip(setting.name, configs) ??
+                    fieldTip(setting.name)
+                  }
+                  extra={fieldExtra(setting.name, configs)}
+                  value={configs[setting.name] ?? setting.defaultValue ?? ''}
+                  onChange={(v) => handleChange(setting.name, v)}
+                />
+              ))}
+            </fieldset>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
-    <div className="space-y-6 p-6 lg:max-w-5xl">
-      <div className="flex items-start justify-between gap-4">
+    <div className="mx-auto w-full max-w-6xl min-w-0 space-y-5 p-3 sm:p-6">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold">{m['admin.settings.title']()}</h1>
-          <p className="text-muted-foreground">
-            {m['admin.settings.description']()}
+          <p className="text-muted-foreground mt-1 text-sm" role="status">
+            {pendingGroups.size
+              ? m['admin.settings.pending_groups']({
+                  groups: [...pendingGroups].map(groupLabel).join('、'),
+                })
+              : m['admin.settings.description']()}
           </p>
         </div>
-        <Button onClick={handleSave} disabled={saving} className="gap-2">
-          <Save className="size-4" />
-          {saving ? m['admin.settings.saving']() : m['admin.settings.save']()}
-        </Button>
+        {canEditSettings ? (
+          <Button onClick={handleSave} disabled={!canSave} className="gap-2">
+            <Save className="size-4" />
+            {saving ? m['admin.settings.saving']() : m['admin.settings.save']()}
+          </Button>
+        ) : (
+          <span className="text-muted-foreground shrink-0 text-sm">
+            {m['admin.settings.read_only']()}
+          </span>
+        )}
       </div>
 
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        {/* Tabs: horizontal scroll strip on small screens, sticky side nav on lg+ */}
-        <nav className="border-border -mx-6 flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden border-b px-6 lg:sticky lg:top-6 lg:mx-0 lg:w-48 lg:flex-col lg:overflow-visible lg:border-b-0 lg:px-0">
+      <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+        <nav
+          aria-label={m['admin.settings.title']()}
+          className="grid shrink-0 grid-cols-4 gap-1 sm:grid-cols-6 lg:sticky lg:top-6 lg:w-48 lg:grid-cols-1"
+        >
           {tabs.map((tab) => (
             <button
               key={tab.name}
               onClick={() => setActiveTab(tab.name)}
               aria-current={activeTab === tab.name ? 'page' : undefined}
               className={cn(
-                '-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-                'lg:mb-0 lg:rounded-md lg:border-b-0 lg:px-3 lg:text-left',
+                'focus-visible:ring-ring relative min-h-10 rounded-md px-1 py-2 text-sm font-medium transition-colors focus-visible:ring-2 lg:px-3 lg:text-left',
                 activeTab === tab.name
-                  ? 'border-primary text-foreground lg:bg-muted'
-                  : 'text-muted-foreground hover:text-foreground lg:hover:bg-muted/50 border-transparent'
+                  ? 'text-foreground bg-muted'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
               )}
             >
               {tDynamic(`admin.settings.tabs.${tab.name}`)}
+              {pendingTabs.has(tab.name) && (
+                <span className="absolute top-0.5 right-1 flex h-3 items-center lg:top-1/2 lg:right-3 lg:-translate-y-1/2">
+                  {pendingMark}
+                </span>
+              )}
             </button>
           ))}
         </nav>
 
-        <div className="min-w-0 flex-1 space-y-6">
-          {/* Groups */}
-          {isLoading ? (
+        <div className="min-w-0 flex-1 space-y-4">
+          {activeQuery.isError ? (
+            <div role="alert" className="space-y-3 text-sm">
+              <p>{m['admin.settings.load_error']()}</p>
+              <Button
+                variant="outline"
+                disabled={activeQuery.isFetching}
+                onClick={() => void activeQuery.refetch()}
+              >
+                {m['admin.settings.retry']()}
+              </Button>
+            </div>
+          ) : activeQuery.isPending ? (
             <div className="text-muted-foreground">{m['admin.loading']()}</div>
           ) : activeTab === 'custom' ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>{m['admin.settings.custom.title']()}</CardTitle>
-                <p className="text-muted-foreground text-sm">
-                  {m['admin.settings.custom.description']()}
-                </p>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {customRows.length === 0 && (
+            <fieldset disabled={disabled} className="min-w-0">
+              <Card>
+                <CardHeader>
+                  <CardTitle>{m['admin.settings.custom.title']()}</CardTitle>
                   <p className="text-muted-foreground text-sm">
-                    {m['admin.settings.custom.empty']()}
+                    {m['admin.settings.custom.description']()}
                   </p>
-                )}
-                {customRows.map((row, i) => (
-                  <div key={i} className="flex items-start gap-2">
-                    <Input
-                      value={row.key}
-                      onChange={(e) =>
-                        updateCustomRow(i, 'key', e.target.value)
-                      }
-                      placeholder={m['admin.settings.custom.key_placeholder']()}
-                      className="w-1/3 shrink-0 font-mono"
-                    />
-                    <textarea
-                      value={row.value}
-                      onChange={(e) =>
-                        updateCustomRow(i, 'value', e.target.value)
-                      }
-                      placeholder={m[
-                        'admin.settings.custom.value_placeholder'
-                      ]()}
-                      rows={1}
-                      className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 flex h-8 max-h-48 min-h-8 flex-1 resize-y rounded-lg border bg-transparent px-2.5 py-1 text-base leading-6 transition-colors outline-none focus-visible:ring-3 md:text-sm"
-                    />
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="shrink-0"
-                      onClick={() => removeCustomRow(i)}
-                      aria-label={m['admin.settings.custom.remove']()}
-                    >
-                      <Minus className="size-4" />
-                    </Button>
-                  </div>
-                ))}
-                <Button
-                  variant="outline"
-                  onClick={addCustomRow}
-                  className="gap-1.5"
-                >
-                  <Plus className="size-4" />
-                  {m['admin.settings.custom.add']()}
-                </Button>
-              </CardContent>
-            </Card>
-          ) : (
-            tabGroups.map((group) => {
-              if (group.name === 'credit')
-                return activity.includes('settings.read') ? (
-                  <Card key={group.name}>
-                    <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                      <span>{m['ops.moved']()}</span>
-                      <Link
-                        className="text-primary font-medium underline"
-                        href="/admin/activities?kind=signup"
-                      >
-                        {m['ops.manage']()} →
-                      </Link>
-                    </CardContent>
-                  </Card>
-                ) : null;
-              const groupSettings = tabSettings.filter(
-                (s) =>
-                  s.group === group.name &&
-                  // Appearance options only show once the switch is on.
-                  (s.group !== 'appearance' ||
-                    s.name === APPEARANCE_ENABLED_KEY ||
-                    configs[APPEARANCE_ENABLED_KEY] === 'true') &&
-                  (s.group !== 'moderation' ||
-                    showModerationField(s.name, configs))
-              );
-              if (groupSettings.length === 0) return null;
-
-              const testSpec = getTestSpec(group.name);
-              return (
-                <Card key={group.name}>
-                  <CardHeader
-                    className="cursor-pointer select-none"
-                    onClick={() => toggleCollapse(group.name)}
-                  >
-                    <div className="flex items-center justify-between">
-                      <CardTitle>
-                        {tDynamic(`admin.settings.groups.${group.name}.title`)}
-                      </CardTitle>
-                      <div className="flex items-center gap-2">
-                        {testSpec && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-1.5"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setTestingGroup(group.name);
-                            }}
-                          >
-                            <FlaskConical className="size-3.5" />
-                            {group.name === 'moderation'
-                              ? m['admin.settings.moderation.test_connection']()
-                              : m['admin.settings.test.button']()}
-                          </Button>
-                        )}
-                        <ChevronDown
-                          className={`text-muted-foreground size-5 transition-transform ${
-                            collapsed.has(group.name) ? '-rotate-90' : ''
-                          }`}
-                        />
-                      </div>
-                    </div>
-                  </CardHeader>
-                  {!collapsed.has(group.name) && (
-                    <CardContent className="space-y-4">
-                      {group.name === 'image_tools' ? (
-                        <ImageToolSettings
-                          configs={configs}
-                          saved={loadedConfigs ?? {}}
-                          onChange={handleChange}
-                        />
-                      ) : (
-                        groupSettings.map((setting) => (
-                          <SettingField
-                            key={setting.name}
-                            setting={setting}
-                            label={tDynamic(
-                              `admin.settings.fields.${setting.name}`
-                            )}
-                            placeholder={
-                              placeholders[setting.name] ?? setting.placeholder
-                            }
-                            tip={
-                              moderationFieldTip(setting.name, configs) ??
-                              fieldTip(setting.name)
-                            }
-                            extra={fieldExtra(setting.name, configs)}
-                            value={
-                              configs[setting.name] ??
-                              setting.defaultValue ??
-                              ''
-                            }
-                            onChange={(v) => handleChange(setting.name, v)}
-                          />
-                        ))
-                      )}
-                    </CardContent>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {customRows.length === 0 && (
+                    <p className="text-muted-foreground text-sm">
+                      {m['admin.settings.custom.empty']()}
+                    </p>
                   )}
-                </Card>
-              );
-            })
+                  {customRows.map((row, i) => (
+                    <div
+                      key={i}
+                      className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
+                    >
+                      <Input
+                        aria-label={m[
+                          'admin.settings.custom.key_placeholder'
+                        ]()}
+                        value={row.key}
+                        onChange={(e) =>
+                          updateCustomRow(i, 'key', e.target.value)
+                        }
+                        placeholder={m[
+                          'admin.settings.custom.key_placeholder'
+                        ]()}
+                        className="min-w-0 font-mono"
+                      />
+                      <textarea
+                        aria-label={m[
+                          'admin.settings.custom.value_placeholder'
+                        ]()}
+                        value={row.value}
+                        onChange={(e) =>
+                          updateCustomRow(i, 'value', e.target.value)
+                        }
+                        placeholder={m[
+                          'admin.settings.custom.value_placeholder'
+                        ]()}
+                        rows={1}
+                        className="border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 h-8 max-h-48 min-h-8 w-full min-w-0 resize-y rounded-lg border bg-transparent px-2.5 py-1 text-base leading-6 transition-colors outline-none focus-visible:ring-3 max-sm:col-span-full max-sm:row-start-2 md:text-sm"
+                      />
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="max-sm:col-start-2 max-sm:row-start-1"
+                        onClick={() => removeCustomRow(i)}
+                        aria-label={m['admin.settings.custom.remove']()}
+                      >
+                        <Minus className="size-4" />
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    variant="outline"
+                    onClick={addCustomRow}
+                    className="gap-1.5"
+                  >
+                    <Plus className="size-4" />
+                    {m['admin.settings.custom.add']()}
+                  </Button>
+                </CardContent>
+              </Card>
+            </fieldset>
+          ) : (
+            selected && (
+              <>
+                {tabGroups.length === 1 ? (
+                  renderGroup(selected.name)
+                ) : (
+                  <Tabs
+                    key={activeTab}
+                    value={selected.name}
+                    onValueChange={(value) => selectGroup(String(value))}
+                    className="min-w-0 flex-col gap-4"
+                  >
+                    <SectionTabs
+                      label={tDynamic(`admin.settings.tabs.${activeTab}`)}
+                      items={tabGroups.map(({ name }) => ({
+                        value: name,
+                        label: (
+                          <>
+                            {groupLabel(name)}
+                            {pendingGroups.has(name) && pendingMark}
+                          </>
+                        ),
+                      }))}
+                    />
+                    <TabsContent
+                      key={selected.name}
+                      className="min-w-0"
+                      value={selected.name}
+                    >
+                      {renderGroup(selected.name)}
+                    </TabsContent>
+                  </Tabs>
+                )}
+                {activeTab === 'user' && activity.includes('settings.read') && (
+                  <div className="bg-muted/50 flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3 text-sm">
+                    <span>{m['ops.moved']()}</span>
+                    <Link
+                      className="text-primary font-medium underline"
+                      href="/admin/activities?kind=signup"
+                    >
+                      {m['ops.manage']()} →
+                    </Link>
+                  </div>
+                )}
+              </>
+            )
           )}
         </div>
       </div>
 
-      {testingGroup && getTestSpec(testingGroup) && (
+      {canEditSettings && testingGroup && getTestSpec(testingGroup) && (
         <SettingsTestDialog
           open={!!testingGroup}
           onOpenChange={(open) => !open && setTestingGroup(null)}
@@ -698,16 +780,16 @@ function SettingField({
 
   if (setting.type === 'switch') {
     return (
-      <div className="space-y-2">
-        <Label htmlFor={setting.name}>{label}</Label>
-        <div>
-          <Switch
-            id={setting.name}
-            checked={value === 'true'}
-            onCheckedChange={(checked) => onChange(checked ? 'true' : 'false')}
-          />
+      <div className="flex min-w-0 items-start justify-between gap-4">
+        <div className="min-w-0 space-y-1.5">
+          <Label htmlFor={setting.name}>{label}</Label>
+          {tipNode}
         </div>
-        {tipNode}
+        <Switch
+          id={setting.name}
+          checked={value === 'true'}
+          onCheckedChange={(checked) => onChange(checked ? 'true' : 'false')}
+        />
       </div>
     );
   }
@@ -724,7 +806,7 @@ function SettingField({
           value={value}
           onValueChange={(v) => onChange(v || '')}
         >
-          <SelectTrigger id={setting.name}>
+          <SelectTrigger id={setting.name} className="w-full min-w-0">
             <SelectValue
               placeholder={placeholder || m['admin.select_placeholder']()}
             />

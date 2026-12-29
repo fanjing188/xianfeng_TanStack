@@ -892,7 +892,7 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'posts_create',
-    'Create a database post. Use status=draft unless publishing is requested.',
+    'Create a database post. Use status=draft unless publication is authorized and the public blog is enabled.',
     'posts.write',
     'POST',
     'posts',
@@ -900,7 +900,7 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'posts_update',
-    'Update a database post; status=published publishes it.',
+    'Update a database post. Only sites with a public blog accept status=published. For a private draft omit status or use draft.',
     'posts.write',
     'PUT',
     'posts',

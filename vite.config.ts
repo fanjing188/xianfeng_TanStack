@@ -153,6 +153,20 @@ export default defineConfig(({ command }) => ({
     viteReact(),
     command === 'build' && !isCloudflareBuild
       ? nitroWithVersionedAssets()
-      : nitro(),
+      : nitro(
+          command === 'serve'
+            ? {
+                routeRules: { '/**': { headers: { connection: 'close' } } },
+                handlers: [
+                  {
+                    route: '/api/**',
+                    handler: fileURLToPath(
+                      new URL('./src/core/runtime/dev-api.ts', import.meta.url)
+                    ),
+                  },
+                ],
+              }
+            : {}
+        ),
   ],
 }));

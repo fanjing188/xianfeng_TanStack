@@ -35,28 +35,23 @@ const checkAdminPage = createServerFn()
     const request = getRequest();
     const url = new URL(data, request.url);
     if (url.origin !== new URL(request.url).origin) {
-      return { access: 'denied' as const };
+      return { access: 'denied' as const, signInHref: null };
     }
-    const { access, activity, sections } = await resolveAdminPage(
-      request,
-      url.pathname
-    );
+    const result = await resolveAdminPage(request, url.pathname);
     return {
-      access,
-      activity,
-      sections,
+      ...result,
       signInHref:
-        access === 'sign-in' ? getAdminSignInHref(request, url) : null,
+        result.access === 'sign-in' ? getAdminSignInHref(request, url) : null,
     };
   });
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: async ({ location }) => {
-    const { access, signInHref, activity, sections } = await checkAdminPage({
+    const result = await checkAdminPage({
       data: location.publicHref,
     });
-    if (access === 'allowed')
-      return { activity: activity ?? [], sections: sections ?? [] };
+    if (result.access === 'allowed') return result;
+    const { signInHref } = result;
     if (signInHref) throw redirect({ href: signInHref, reloadDocument: true });
     throw notFound();
   },
@@ -74,9 +69,21 @@ function AdminLayout() {
       group,
     },
     {
+      href: '/admin/activities',
+      label: m['ops.title'](),
+      icon: Gift,
+      group,
+    },
+    {
       href: '/admin/traffic',
       label: m['admin.traffic.nav'](),
       icon: Activity,
+      group,
+    },
+    {
+      href: '/admin/ai-tasks',
+      label: m['admin.tasks.title'](),
+      icon: ListChecks,
       group,
     },
     {
@@ -92,18 +99,6 @@ function AdminLayout() {
       ],
     },
     {
-      href: '/admin/ai-tasks',
-      label: m['admin.tasks.title'](),
-      icon: ListChecks,
-      group,
-    },
-    {
-      href: '/admin/logs',
-      label: m['admin.logs.title'](),
-      icon: ScrollText,
-      group,
-    },
-    {
       href: '/admin/payments',
       label: m['admin.nav.billing'](),
       icon: CreditCard,
@@ -115,16 +110,25 @@ function AdminLayout() {
       ],
     },
     {
-      href: '/admin/categories',
-      label: m['admin.nav.content'](),
+      href: '/admin/posts',
+      label:
+        sections.includes('/posts') || sections.includes('/categories')
+          ? m['admin.nav.posts_categories']()
+          : m['admin.nav.content'](),
       icon: FolderOpen,
       group,
       items: [
-        { href: '/admin/categories', label: m['admin.nav.categories']() },
         { href: '/admin/posts', label: m['admin.nav.posts']() },
+        { href: '/admin/categories', label: m['admin.nav.categories']() },
         { href: '/admin/guest-posts', label: m['admin.nav.guest_posts']() },
         { href: '/admin/tickets', label: m['admin.nav.tickets']() },
       ],
+    },
+    {
+      href: '/admin/logs',
+      label: m['admin.logs.title'](),
+      icon: ScrollText,
+      group,
     },
   ];
 
@@ -141,12 +145,6 @@ function AdminLayout() {
       label: m['admin.nav.agent'](),
       icon: Bot,
     },
-    {
-      href: '/admin/activities',
-      label: m['ops.title'](),
-      icon: Gift,
-    },
-
     {
       href: '/admin/settings',
       label: m['admin.nav.settings'](),

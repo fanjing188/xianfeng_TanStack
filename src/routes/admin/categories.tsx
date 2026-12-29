@@ -24,6 +24,7 @@ import {
 import { formatDateTime } from '@/lib/time';
 import { m } from '@/paraglide/messages.js';
 import { DialogContent } from '@/blocks/admin-dialog';
+import { adminPage } from '@/components/admin/controls';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
@@ -58,6 +59,9 @@ type CategoryForm = z.infer<typeof categorySchema>;
 const emptyForm: CategoryForm = { slug: '', title: '', description: '' };
 
 function CategoriesPage() {
+  const { contentActions } = Route.useRouteContext();
+  const { writeCategories: canWrite, deleteCategories: canDelete } =
+    contentActions;
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -182,48 +186,50 @@ function CategoriesPage() {
         </span>
       ),
     },
-    {
+  ];
+  if (canWrite || canDelete)
+    columns.push({
       header: m['admin.categories.actions_col'](),
       className: 'w-[80px]',
       cell: (c) => (
         <div className="flex gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            onClick={() => openEdit(c)}
-          >
-            <Pencil className="size-3" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            onClick={() => setDeletingCat(c)}
-          >
-            <Trash2 className="size-3" />
-          </Button>
+          {canWrite && (
+            <Button
+              aria-label={m['admin.categories.edit_title']()}
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => openEdit(c)}
+            >
+              <Pencil className="size-3" />
+            </Button>
+          )}
+          {canDelete && (
+            <Button
+              aria-label={m['admin.categories.delete_title']()}
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => setDeletingCat(c)}
+            >
+              <Trash2 className="size-3" />
+            </Button>
+          )}
         </div>
       ),
-    },
-  ];
+    });
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">
-            {m['admin.categories.title']()}
-          </h1>
-          <p className="text-muted-foreground">
-            {m['admin.categories.description']()}
-          </p>
-        </div>
-        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-          <DialogTrigger className="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors">
-            <Plus className="size-4" />
-            {m['admin.categories.create']()}
-          </DialogTrigger>
+    <div className={adminPage}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{m['admin.categories.title']()}</h1>
+        <Dialog open={canWrite && createOpen} onOpenChange={setCreateOpen}>
+          {canWrite && (
+            <DialogTrigger render={<Button type="button" />}>
+              <Plus className="size-4" />
+              {m['admin.categories.create']()}
+            </DialogTrigger>
+          )}
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{m['admin.categories.create_title']()}</DialogTitle>
@@ -289,6 +295,7 @@ function CategoriesPage() {
       <Card>
         <CardContent>
           <DataTable
+            admin
             columns={columns}
             data={listQuery.data?.items ?? []}
             total={listQuery.data?.total ?? 0}
@@ -306,7 +313,7 @@ function CategoriesPage() {
       </Card>
 
       <Dialog
-        open={!!editingCat}
+        open={canWrite && !!editingCat}
         onOpenChange={(v) => !v && setEditingCat(null)}
       >
         <DialogContent>
@@ -371,7 +378,7 @@ function CategoriesPage() {
       </Dialog>
 
       <Dialog
-        open={!!deletingCat}
+        open={canDelete && !!deletingCat}
         onOpenChange={(v) => !v && setDeletingCat(null)}
       >
         <DialogContent>

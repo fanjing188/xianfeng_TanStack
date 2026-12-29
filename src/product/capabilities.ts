@@ -10,6 +10,7 @@ const defaults = {
   credits: false,
   ai: false,
   tasks: false,
+  adminPosts: false,
   blog: false,
   storage: false,
   tickets: false,
@@ -28,6 +29,7 @@ const requires: Partial<Record<Capability, Capability[]>> = {
   tasks: ['database'],
   tickets: ['auth'],
   storage: ['auth'],
+  adminPosts: ['admin'],
   blog: ['database'],
 };
 export function resolveCapabilities(config: {
@@ -40,6 +42,7 @@ export function resolveCapabilities(config: {
   const full = preset === 'legacy' || preset === 'saas';
   const flags = { ...defaults };
   for (const key of Object.keys(flags) as Capability[]) flags[key] = full;
+  flags.adminPosts = false;
   flags.trafficAnalytics = false;
   flags.googleTrafficSync = false;
   flags.serverApi = preset !== 'light';

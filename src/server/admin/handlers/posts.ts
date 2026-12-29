@@ -1,10 +1,16 @@
+import { capabilities } from '@/product/capabilities';
+
 import * as postsService from '@/modules/posts/service';
 import { respData, respErr, respOk, respPage } from '@/lib/resp';
 
 import type { AdminHandlerContext } from '../types';
 
-// Guest posts are paid content: they're published only by payment and edited
-// under Guest posts, never through the generic posts API.
+// An editorial-only site must not queue a post for future public release.
+export function rejectPublication(status: string | undefined, blog: boolean) {
+  return !blog && status !== undefined && status !== 'draft';
+}
+
+// Paid submissions are only editable through Guest posts.
 const GUEST_ONLY = 'Guest posts are managed under Guest posts';
 async function isGuestPost(id: string) {
   const post = await postsService.getById(id);
@@ -57,6 +63,8 @@ export async function POST({ request, actor }: AdminHandlerContext) {
       authorName,
       status,
     } = await request.json();
+    if (rejectPublication(status, capabilities.blog))
+      return respErr('Public blog disabled', { status: 400 });
     if (!slug || !title) return respErr('slug and title are required');
     const result = await postsService.create({
       userId: actor.userId,
@@ -88,6 +96,8 @@ export async function PUT({ request, actor }: AdminHandlerContext) {
       authorName,
       status,
     } = await request.json();
+    if (rejectPublication(status, capabilities.blog))
+      return respErr('Public blog disabled', { status: 400 });
     if (!id) return respErr('ID is required');
     if (await isGuestPost(id)) return respErr(GUEST_ONLY);
     const result = await postsService.update(id, {

@@ -6,8 +6,9 @@ import { tDynamic } from '@/core/i18n/dynamic';
 import { adminPaymentProvider, adminStatusLabel } from '@/lib/admin-labels';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
-import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import { adminPage } from '@/components/admin/controls';
+import { AdminListFilter } from '@/components/admin/list-filter';
 import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
@@ -170,36 +171,21 @@ function SubscriptionsPage() {
   ];
 
   return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold">
-          {m['admin.subscriptions.title']()}
-        </h1>
-        <p className="text-muted-foreground">
-          {m['admin.subscriptions.description']()}
-        </p>
-      </div>
+    <div className={adminPage}>
+      <h1 className="text-2xl font-bold">{m['admin.subscriptions.title']()}</h1>
 
-      <div className="border-border flex gap-1 overflow-x-auto overflow-y-hidden border-b">
-        {TABS.map((tb) => (
-          <button
-            key={tb}
-            onClick={() => setTab(tb)}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-              tab === tb
-                ? 'border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground border-transparent'
-            )}
-          >
-            {tDynamic(`admin.subscriptions.tab_${tb}`)}
-          </button>
-        ))}
-      </div>
+      <AdminListFilter
+        label={m['admin.subscriptions.title']()}
+        options={TABS}
+        value={tab}
+        onChange={setTab}
+        optionLabel={(tb) => tDynamic(`admin.subscriptions.tab_${tb}`)}
+      />
 
       <Card>
         <CardContent>
           <DataTable
+            admin
             columns={columns}
             data={subscriptions}
             total={total}

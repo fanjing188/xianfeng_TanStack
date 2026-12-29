@@ -35,6 +35,8 @@ import {
 } from '@/hooks/use-guest-posts';
 import { DialogContent } from '@/blocks/admin-dialog';
 import { AdminRichTextEditor as RichTextEditor } from '@/blocks/admin-rich-text-editor';
+import { adminPage } from '@/components/admin/controls';
+import { AdminListFilter } from '@/components/admin/list-filter';
 import { DataTable, type Column } from '@/components/data-table';
 import { MarkdownContent } from '@/components/markdown-content';
 import { SlugInput } from '@/components/slug-input';
@@ -191,7 +193,7 @@ function AdminGuestPostsPage() {
   ];
 
   return (
-    <div className="space-y-6 p-6">
+    <div className={adminPage}>
       <div>
         <h1 className="text-2xl font-bold">{m['admin.guest_posts.title']()}</h1>
         <p className="text-muted-foreground">
@@ -199,28 +201,22 @@ function AdminGuestPostsPage() {
         </p>
       </div>
 
-      <div className="border-border flex gap-1 overflow-x-auto overflow-y-hidden border-b">
-        {TABS.map((tb) => (
-          <button
-            key={tb}
-            onClick={() => setTab(tb)}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-              tab === tb
-                ? 'border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground border-transparent'
-            )}
-          >
-            {tb === 'all'
-              ? m['admin.guest_posts.tab_all']()
-              : tDynamic(`guest_posts.status_${tb}`)}
-          </button>
-        ))}
-      </div>
+      <AdminListFilter
+        label={m['admin.guest_posts.title']()}
+        options={TABS}
+        value={tab}
+        onChange={setTab}
+        optionLabel={(tb) =>
+          tb === 'all'
+            ? m['admin.guest_posts.tab_all']()
+            : tDynamic(`guest_posts.status_${tb}`)
+        }
+      />
 
       <Card>
         <CardContent>
           <DataTable
+            admin
             columns={columns}
             data={listQuery.data?.items ?? []}
             total={listQuery.data?.total ?? 0}

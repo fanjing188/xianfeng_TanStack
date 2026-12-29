@@ -1,11 +1,19 @@
 import { useState } from 'react';
-import { ChevronDown, Search } from 'lucide-react';
+import { Search, SlidersHorizontal } from 'lucide-react';
 
 import { tDynamic } from '@/core/i18n/dynamic';
 import { imageTools as registry } from '@/config/ai-tools';
 import { modelKey, validModel, type ImageMode } from '@/lib/ai-tools';
 import { m } from '@/paraglide/messages.js';
+import { DialogContent } from '@/blocks/admin-dialog';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 
 type Values = Record<string, string>;
@@ -20,29 +28,43 @@ function modeName(mode: ImageMode) {
 export function ImageToolSettings({
   configs,
   saved,
+  disabled,
   onChange,
 }: {
   configs: Values;
   saved: Values;
+  disabled: boolean;
   onChange: (name: string, value: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [editor, setEditor] = useState<{ key: string; changes: Values }>();
   const query = search.trim().toLowerCase();
-  function input(name: string, label: string, placeholder: string) {
-    const value = configs[name] ?? '';
+  function input(
+    name: string,
+    label: string,
+    placeholder: string,
+    editing = false
+  ) {
+    const value =
+      (editing ? editor?.changes[name] : undefined) ?? configs[name] ?? '';
     return (
       <div className="min-w-0 space-y-1">
         <Input
           id={name}
           aria-label={label}
+          disabled={disabled}
           autoComplete="off"
           spellCheck={false}
           maxLength={128}
           placeholder={placeholder}
           value={value}
           aria-invalid={!validModel(value)}
-          onChange={(e) => onChange(name, e.target.value)}
+          onChange={(e) =>
+            editing
+              ? edit(name, e.target.value)
+              : onChange(name, e.target.value)
+          }
         />
         {!validModel(value) && (
           <p role="alert" className="text-destructive text-xs">
@@ -76,6 +98,16 @@ export function ImageToolSettings({
     });
     return { tool, entries, label: title(tool.key) };
   });
+  const selected = rows.find(({ tool }) => tool.key === editor?.key);
+  function edit(name: string, value: string) {
+    setEditor(
+      (current) =>
+        current && {
+          ...current,
+          changes: { ...current.changes, [name]: value },
+        }
+    );
+  }
   const affected = rows.filter((row) =>
     row.entries.some((entry) => entry.changed)
   );
@@ -148,7 +180,6 @@ export function ImageToolSettings({
             <Button
               key={id}
               type="button"
-              size="sm"
               aria-pressed={filter === id}
               variant={filter === id ? 'secondary' : 'ghost'}
               onClick={() => setFilter(id)}
@@ -165,66 +196,118 @@ export function ImageToolSettings({
           </p>
         )}
         {visible.map(({ tool, label, entries }) => (
-          <details key={tool.key} className="group/tool min-w-0">
-            <summary className="flex cursor-pointer list-none items-center gap-3 p-3 [&::-webkit-details-marker]:hidden">
-              <div className="grid min-w-0 flex-1 items-center gap-2 sm:grid-cols-[1fr_2fr]">
-                <div className="min-w-0">
-                  <div className="font-medium break-words">{label}</div>
-                  <div className="text-muted-foreground text-xs break-all">
-                    {tool.id}
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  {entries.map(({ mode, model, custom }) => (
-                    <div
-                      key={mode}
-                      className="flex flex-wrap items-baseline gap-x-2 text-sm"
-                    >
-                      <span className="text-muted-foreground">
-                        {modeName(mode)}
-                      </span>
-                      <span className="min-w-0 break-all">{model}</span>
-                      <span className="text-muted-foreground text-xs">
-                        {custom
-                          ? m['admin.aiTools.custom']()
-                          : m['admin.aiTools.inherit']() +
-                            ' · ' +
-                            (tool.inherit ? title(tool.inherit) : shared)}
-                      </span>
-                    </div>
-                  ))}
+          <div
+            key={tool.key}
+            className="flex min-w-0 flex-wrap items-center gap-3 p-3"
+          >
+            <div className="grid min-w-0 flex-1 basis-48 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <div className="min-w-0">
+                <div className="font-medium break-words">{label}</div>
+                <div className="text-muted-foreground text-xs break-all">
+                  {tool.id}
                 </div>
               </div>
-              <ChevronDown
-                className="size-4 shrink-0 group-open/tool:rotate-180"
-                aria-hidden
-              />
-            </summary>
-            <div className="bg-muted/30 grid gap-3 border-t p-3 sm:grid-cols-2">
-              {entries.map(({ mode, name, custom, model }) => (
+              <div className="space-y-1">
+                {entries.map(({ mode, model, custom }) => (
+                  <div
+                    key={mode}
+                    className="flex flex-wrap items-baseline gap-x-2 text-sm"
+                  >
+                    <span className="text-muted-foreground">
+                      {modeName(mode)}
+                    </span>
+                    <span className="min-w-0 break-all">{model}</span>
+                    <span className="text-muted-foreground text-xs">
+                      {custom
+                        ? m['admin.aiTools.custom']()
+                        : m['admin.aiTools.inherit']() +
+                          ' · ' +
+                          (tool.inherit ? title(tool.inherit) : shared)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {!disabled && (
+              <Button
+                type="button"
+                variant="outline"
+                aria-haspopup="dialog"
+                aria-label={m['admin.aiTools.edit']() + ' · ' + label}
+                onClick={() => setEditor({ key: tool.key, changes: {} })}
+              >
+                <SlidersHorizontal aria-hidden />
+                {m['admin.aiTools.edit']()}
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+      <Dialog
+        open={!!editor && !disabled}
+        onOpenChange={(open) => !open && setEditor(undefined)}
+      >
+        {editor && selected && (
+          <DialogContent className="max-h-[90dvh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="pr-8 leading-snug wrap-anywhere">
+                {selected.label} · {m['admin.aiTools.edit']()}
+              </DialogTitle>
+              <DialogDescription>
+                {m['admin.aiTools.draft_hint']()}
+              </DialogDescription>
+            </DialogHeader>
+            <fieldset disabled={disabled} className="min-w-0 space-y-4">
+              {selected.entries.map(({ mode, name }) => (
                 <div className="min-w-0 space-y-1" key={name}>
                   <div className="flex min-h-7 items-center justify-between gap-2">
-                    <label className="text-sm" htmlFor={name}>
+                    <label className="font-medium" htmlFor={name}>
                       {modeName(mode)}
                     </label>
-                    {custom && (
+                    {(editor.changes[name] ?? configs[name])?.trim() && (
                       <Button
                         size="sm"
                         type="button"
                         variant="ghost"
-                        onClick={() => onChange(name, '')}
+                        onClick={() => edit(name, '')}
                       >
                         {m['admin.aiTools.reset']()}
                       </Button>
                     )}
                   </div>
-                  {input(name, label + ' · ' + modeName(mode), model)}
+                  {input(
+                    name,
+                    selected.label + ' · ' + modeName(mode),
+                    preview(
+                      { ...configs, [name]: '' },
+                      selected.tool.key,
+                      mode
+                    ),
+                    true
+                  )}
                 </div>
               ))}
-            </div>
-          </details>
-        ))}
-      </div>
+            </fieldset>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setEditor(undefined)}>
+                {m['common.confirm.cancel']()}
+              </Button>
+              <Button
+                disabled={
+                  disabled || !Object.values(editor.changes).every(validModel)
+                }
+                onClick={() => {
+                  for (const [name, value] of Object.entries(editor.changes))
+                    onChange(name, value);
+                  setEditor(undefined);
+                }}
+              >
+                {m['admin.settings.apply_draft']()}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
     </div>
   );
 }

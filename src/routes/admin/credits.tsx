@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 
@@ -16,6 +16,12 @@ import {
 import { formatDateTime } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
+import {
+  adminFilterWidth,
+  adminPage,
+  adminSelect,
+} from '@/components/admin/controls';
+import { AdminListFilter } from '@/components/admin/list-filter';
 import { DataTable, type Column } from '@/components/data-table';
 import { Card, CardContent } from '@/components/ui/card';
 import { UserCell } from '@/components/user-cell';
@@ -58,25 +64,19 @@ function CreditFilter({
   options: [value: string, label: string][];
   onChange: (value: string) => void;
 }) {
-  const id = useId();
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <label className="text-muted-foreground shrink-0" htmlFor={id}>
-        {label}
-      </label>
-      <select
-        id={id}
-        className="bg-background border-input focus-visible:ring-ring/50 h-8 min-w-0 rounded-md border px-2 text-sm focus-visible:ring-2"
-        value={value}
-        onChange={(event) => onChange(event.currentTarget.value)}
-      >
-        {options.map(([key, text]) => (
-          <option key={key} value={key}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </div>
+    <select
+      aria-label={label}
+      className={`${adminSelect} ${adminFilterWidth}`}
+      value={value}
+      onChange={(event) => onChange(event.currentTarget.value)}
+    >
+      {options.map(([key, text]) => (
+        <option key={key} value={key}>
+          {text}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -209,78 +209,67 @@ function CreditsPage() {
   ];
 
   return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold">{m['admin.credits.title']()}</h1>
-        <p className="text-muted-foreground">
-          {m['admin.credits.description']()}
-        </p>
-      </div>
+    <div className={adminPage}>
+      <h1 className="text-2xl font-bold">{m['admin.credits.title']()}</h1>
 
-      <div className="border-border flex gap-1 overflow-x-auto overflow-y-hidden border-b">
-        {TABS.map((tb) => (
-          <button
-            key={tb}
-            onClick={() => setTab(tb)}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-              tab === tb
-                ? 'border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground border-transparent'
-            )}
-          >
-            {tDynamic(`admin.credits.tab_${tb}`)}
-          </button>
-        ))}
-      </div>
+      <AdminListFilter
+        label={m['admin.credits.title']()}
+        options={TABS}
+        value={tab}
+        onChange={setTab}
+        optionLabel={(tb) => tDynamic(`admin.credits.tab_${tb}`)}
+      />
 
       <Card>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap gap-x-5 gap-y-3">
-            <CreditFilter
-              label={m['admin.credits.scene']()}
-              value={scene}
-              options={[
-                ['', m['admin.credits.filter_scene']()],
-                ...creditScenes.map((value): [string, string] => [
-                  value,
-                  creditSceneLabel(value),
-                ]),
-              ]}
-              onChange={(value) => {
-                setPage(1);
-                setScene(value);
-              }}
-            />
-            <CreditFilter
-              label={m['admin.credits.filter_identity']()}
-              value={userType}
-              options={[
-                ['', m['admin.credits.identity_all']()],
-                ['user', m['admin.credits.identity_user']()],
-                ['guest', m['admin.credits.identity_guest']()],
-              ]}
-              onChange={(value) => {
-                setPage(1);
-                setUserType(value);
-              }}
-            />
-            <CreditFilter
-              label={m['admin.credits.filter_status']()}
-              value={status}
-              options={[
-                ['active', m['admin.credits.status_active']()],
-                ['all', m['admin.credits.status_all']()],
-                ['deleted', m['admin.credits.status_deleted']()],
-                ['expired', m['admin.credits.status_expired']()],
-              ]}
-              onChange={(value) => {
-                setPage(1);
-                setStatus(value);
-              }}
-            />
-          </div>
+        <CardContent>
           <DataTable
+            admin
+            toolbar={
+              <div className="grid min-w-0 grid-cols-2 gap-2 @min-[26rem]/filters:grid-cols-3 @min-[42rem]/filters:flex @max-[26rem]/filters:[&>select:last-child]:col-span-full">
+                <CreditFilter
+                  label={m['admin.credits.scene']()}
+                  value={scene}
+                  options={[
+                    ['', m['admin.credits.filter_scene']()],
+                    ...creditScenes.map((value): [string, string] => [
+                      value,
+                      creditSceneLabel(value),
+                    ]),
+                  ]}
+                  onChange={(value) => {
+                    setPage(1);
+                    setScene(value);
+                  }}
+                />
+                <CreditFilter
+                  label={m['admin.credits.filter_identity']()}
+                  value={userType}
+                  options={[
+                    ['', m['admin.credits.identity_all']()],
+                    ['user', m['admin.credits.identity_user']()],
+                    ['guest', m['admin.credits.identity_guest']()],
+                  ]}
+                  onChange={(value) => {
+                    setPage(1);
+                    setUserType(value);
+                  }}
+                />
+                <CreditFilter
+                  label={m['admin.credits.filter_status']()}
+                  value={status}
+                  options={[
+                    ['active', m['admin.credits.status_active']()],
+                    ['all', m['admin.credits.status_all']()],
+                    ['deleted', m['admin.credits.status_deleted']()],
+                    ['expired', m['admin.credits.status_expired']()],
+                  ]}
+                  onChange={(value) => {
+                    setPage(1);
+                    setStatus(value);
+                  }}
+                />
+              </div>
+            }
             columns={columns}
             data={credits}
             total={total}
