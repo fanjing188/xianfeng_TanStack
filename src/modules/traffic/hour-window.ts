@@ -1,7 +1,11 @@
-import type { TrafficRange } from '@/lib/traffic-types';
+import {
+  utcDayStart,
+  type RollingRange,
+  type TrafficRange,
+} from '@/lib/traffic-types';
 
 const HOUR = 3_600_000;
-export const rangeHours: Record<TrafficRange, number> = {
+const rangeHours: Record<RollingRange, number> = {
   '24h': 24,
   '7d': 168,
   '30d': 720,
@@ -15,7 +19,9 @@ export function windowStart(range: TrafficRange, asOf = Date.now()) {
 export function hourWindow(range: TrafficRange, asOf = Date.now()) {
   const end = (Math.floor(asOf / HOUR) + 1) * HOUR;
   return {
-    since: new Date(end - rangeHours[range] * HOUR).toISOString(),
+    since: new Date(
+      range === 'today' ? utcDayStart(asOf) : end - rangeHours[range] * HOUR
+    ).toISOString(),
     until: new Date(end).toISOString(),
   };
 }

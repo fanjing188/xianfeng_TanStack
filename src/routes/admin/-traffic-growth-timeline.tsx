@@ -15,7 +15,6 @@ import {
 } from 'recharts';
 
 import { apiGet } from '@/lib/api-client';
-import { pageInventory } from '@/lib/crawler-report';
 import { channelKeys, sourceInfo } from '@/lib/traffic-channels';
 import {
   growthGranularity,
@@ -28,6 +27,8 @@ import {
   type TrafficGrowthResponse,
 } from '@/lib/traffic-growth';
 import type { TrafficHistoryReport } from '@/lib/traffic-history';
+import type { TrafficOverviewResponse } from '@/lib/traffic-types';
+import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
 import { Button } from '@/components/ui/button';
@@ -43,22 +44,20 @@ import {
   count,
   emptyValue,
   ratio,
+  TrafficChange,
   trafficDate,
   TrafficTable,
 } from './-traffic-charts';
+import { DirectorySearch, DirectorySort } from './-traffic-directory';
 import { trafficAccessMessage } from './-traffic-history';
 import { paymentReportError } from './-traffic-money';
-import { PublicPageLink } from './-traffic-pages';
+import { PublicPageLink, ScopeSelect } from './-traffic-pages';
 import {
   channelLabels,
   sourceDisplayName,
   SourceName,
 } from './-traffic-source';
-import {
-  toolbarSelect,
-  TrafficPeriod,
-  TrafficToolControls,
-} from './-traffic-toolbar';
+import { toolbarSelect, TrafficPeriod } from './-traffic-toolbar';
 
 type GrowthScope = {
   range: GrowthRange;
@@ -71,7 +70,7 @@ type Metric =
   | 'humanVisitors'
   | 'crawlers'
   | 'requests';
-type Breakdown = 'sources' | 'channels' | 'types' | 'pages';
+type Breakdown = 'total' | 'sources' | 'channels' | 'types' | 'pages';
 type Mode = 'stack' | 'line';
 type Track = 'conversions' | 'crawlers' | 'gsc' | 'payments';
 type Series = { id: string; label: string };
@@ -82,9 +81,6 @@ type SeriesValue = {
 type ChartPoint = { bucket: string } & Record<string, string | number | null>;
 
 const overviewEndpoint = '/api/admin/analytics/traffic/overview';
-const publicPages = pageInventory().filter(
-  ({ section }) => section !== 'unmapped'
-);
 const metricLabels = {
   humanTotal: m['admin.traffic.growth.humans'],
   humanEngaged: m['admin.traffic.growth.engaged'],
@@ -93,6 +89,7 @@ const metricLabels = {
   requests: m['admin.traffic.growth.requests'],
 };
 const breakdownLabels = {
+  total: m['admin.traffic.totalTrend'],
   sources: m['admin.traffic.growth.topSources'],
   channels: m['admin.traffic.reports.channel'],
   types: m['admin.traffic.reports.type'],
@@ -105,15 +102,16 @@ const trackLabels = {
   payments: m['admin.traffic.growth.payments'],
 };
 const selectClass = toolbarSelect;
+// Keep the primary metric blue. Extra series use a restrained blue and slate scale.
 const chartColors = [
-  'oklch(63% .17 252)',
-  'oklch(64% .15 162)',
-  'oklch(69% .17 57)',
-  'oklch(60% .19 306)',
-  'oklch(64% .18 15)',
-  'oklch(66% .05 220)',
-  'oklch(64% .02 250)',
-  'oklch(48% .04 250)',
+  'oklch(58% .16 250)',
+  'oklch(60% .035 250)',
+  'oklch(75% .1 225)',
+  'oklch(45% .09 255)',
+  'oklch(78% .035 250)',
+  'oklch(56% .08 210)',
+  'oklch(69% .12 260)',
+  'oklch(45% .02 245)',
 ];
 
 function crawlerSeries(): SeriesValue[] {
@@ -167,7 +165,10 @@ function breakdownSeries(
 ): SeriesValue[] {
   const bots = crawlerSeries();
   if (metric === 'crawlers') return bots;
-  if (metric !== 'humanTotal' && metric !== 'requests') {
+  if (
+    breakdown === 'total' ||
+    (metric !== 'humanTotal' && metric !== 'requests')
+  ) {
     return [{ label: metricLabels[metric](), value: (point) => point[metric] }];
   }
   const requestCounts: SeriesValue[] = [
@@ -278,6 +279,7 @@ function TrafficPlot({
   onSelect,
   markers = [],
   hourly,
+  comparisonLine = false,
   main = false,
   compact = false,
 }: {
@@ -289,6 +291,7 @@ function TrafficPlot({
   onSelect?: (bucket: string) => void;
   markers?: GrowthMarker[];
   hourly: boolean;
+  comparisonLine?: boolean;
   main?: boolean;
   compact?: boolean;
 }) {
@@ -310,61 +313,91 @@ function TrafficPlot({
   );
   const Chart = mode === 'stack' ? BarChart : LineChart;
   const label = (bucket: string) => trafficDate(bucket, hourly);
+  const sameUtcDay =
+    hourly &&
+    points.length > 0 &&
+    points[0].bucket.slice(0, 10) ===
+      points[points.length - 1].bucket.slice(0, 10);
   const markerBuckets = [...new Set(markers.map((marker) => marker.bucket))];
+  const eventsTitle = m['admin.traffic.growth.events']({
+    count: markers.length,
+  });
+  const events = (
+    <ul className="divide-y">
+      {markers.map((marker, index) => (
+        <li key={index} className="py-2 wrap-anywhere">
+          {trafficDate(marker.at)} · {markerName(marker)}
+        </li>
+      ))}
+    </ul>
+  );
   const hasPoints = points.some((point) =>
     entries.some(({ id }) => point[id] !== null)
   );
   const observed = points.filter((point) =>
-    visible.some(({ id }) => point[id] !== null)
+    comparisonLine
+      ? point.series0 !== null
+      : visible.some(({ id }) => point[id] !== null)
   );
   const drill = (bucket: unknown) => {
     if (
       typeof bucket === 'string' &&
       observed.some((point) => point.bucket === bucket)
     ) {
-      onSelect?.(bucket);
+      onSelect?.(selected === bucket ? '' : bucket);
     }
   };
   const drawDot = (
-    point: Pick<DotProps, 'cx' | 'cy' | 'fill'> & { payload?: ChartPoint },
+    point: Pick<DotProps, 'cx' | 'cy' | 'fill' | 'stroke'> & {
+      payload?: ChartPoint;
+    },
     radius: number
   ) => (
     <Dot
       cx={point.cx}
       cy={point.cy}
       r={radius}
-      fill={point.fill}
+      fill="var(--card)"
+      stroke={
+        point.stroke ??
+        (typeof point.fill === 'string' ? point.fill : undefined)
+      }
+      strokeWidth={2}
       className={onSelect ? 'cursor-pointer' : undefined}
       onClick={onSelect ? () => drill(point.payload?.bucket) : undefined}
     />
   );
 
   return (
-    <div className={compact ? 'contents' : 'min-w-0 space-y-2'}>
+    <div className="min-w-0 space-y-2">
       {hasPoints || markers.length > 0 ? (
         <>
           <ChartContainer
             aria-label={title}
             data-growth-plot={main ? 'main' : 'track'}
             config={config}
-            className={`aspect-auto w-full min-w-0 ${compact ? 'h-40 basis-full sm:h-48' : main ? 'h-56 sm:h-72' : 'h-32'}`}
+            className={`aspect-auto w-full min-w-0 ${compact ? 'h-44 sm:h-56' : main ? 'h-56 sm:h-72' : 'h-32'}`}
           >
             <Chart
               data={points}
               accessibilityLayer
-              margin={{ left: 0, right: 10 }}
+              margin={{ left: 0, right: 20, top: 10, bottom: 4 }}
             >
-              <CartesianGrid vertical={false} />
+              <CartesianGrid vertical={false} strokeDasharray="3 5" />
               <XAxis
                 dataKey="bucket"
                 scale="band"
-                tickFormatter={label}
+                tickFormatter={
+                  sameUtcDay ? (bucket: string) => bucket.slice(11, 16) : label
+                }
+                interval="preserveStartEnd"
                 minTickGap={hourly ? 24 : 18}
                 tickLine={false}
                 axisLine={false}
               />
               <YAxis
-                width={42}
+                width={38}
+                tickCount={5}
                 allowDecimals={false}
                 tickLine={false}
                 axisLine={false}
@@ -401,6 +434,7 @@ function TrafficPlot({
                     dataKey={id}
                     fill={`var(--color-${id})`}
                     stackId="growth"
+                    maxBarSize={56}
                     isAnimationActive={false}
                     className={onSelect ? 'cursor-pointer' : undefined}
                     onClick={
@@ -414,7 +448,12 @@ function TrafficPlot({
                     key={id}
                     dataKey={id}
                     stroke={`var(--color-${id})`}
-                    strokeWidth={2}
+                    strokeWidth={
+                      comparisonLine && id === 'series1' ? 1.75 : 2.5
+                    }
+                    strokeDasharray={
+                      comparisonLine && id === 'series1' ? '5 4' : undefined
+                    }
                     dot={
                       observed.length <= 31
                         ? (point) => drawDot(point, 3)
@@ -455,19 +494,35 @@ function TrafficPlot({
                   aria-pressed={!focused.length || focused.includes(id)}
                   className="aria-[pressed=false]:text-muted-foreground inline-flex min-h-8 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded px-1 text-left text-xs wrap-anywhere aria-[pressed=false]:line-through"
                   onClick={() =>
-                    setFocused((current) =>
-                      current.includes(id)
-                        ? current.filter((key) => key !== id)
-                        : [...current, id]
-                    )
+                    setFocused((current) => {
+                      const active = current.length
+                        ? current
+                        : entries.map((entry) => entry.id);
+                      const next = active.includes(id)
+                        ? active.filter((key) => key !== id)
+                        : [...active, id];
+                      return next.length === entries.length ? [] : next;
+                    })
                   }
                 >
                   <span
                     aria-hidden="true"
-                    className="size-2.5 shrink-0 rounded-sm"
-                    style={{
-                      backgroundColor: config[id].color,
-                    }}
+                    className={
+                      mode === 'line'
+                        ? 'w-5 border-t-2'
+                        : 'size-2.5 shrink-0 rounded-sm'
+                    }
+                    style={
+                      mode === 'line'
+                        ? {
+                            borderColor: config[id].color,
+                            borderStyle:
+                              comparisonLine && id === 'series1'
+                                ? 'dashed'
+                                : 'solid',
+                          }
+                        : { backgroundColor: config[id].color }
+                    }
                   />
                   {name}
                 </button>
@@ -488,45 +543,10 @@ function TrafficPlot({
         <GrowthMessage>{m['admin.traffic.growth.empty']()}</GrowthMessage>
       )}
       {markers.length > 0 && (
-        <details
-          open={compact || undefined}
-          className="text-muted-foreground basis-full text-xs"
-        >
-          <summary className="cursor-pointer py-1">
-            {m['admin.traffic.growth.events']({ count: markers.length })}
-          </summary>
-          <ul
-            className={
-              compact
-                ? 'mt-1 space-y-1'
-                : 'mt-1 max-h-28 space-y-1 overflow-auto'
-            }
-          >
-            {markers.map((marker, index) => (
-              <li key={index} className="wrap-anywhere">
-                {trafficDate(marker.at)} · {markerName(marker)}
-              </li>
-            ))}
-          </ul>
+        <details className="text-muted-foreground text-xs">
+          <summary className="cursor-pointer">{eventsTitle}</summary>
+          {events}
         </details>
-      )}
-      {onSelect && observed.length > 0 && (
-        <select
-          className={`${selectClass} h-8 max-w-full text-xs`}
-          aria-label={m['admin.traffic.growth.bucket']()}
-          value={selected ?? ''}
-          onChange={(event) => onSelect(event.target.value)}
-        >
-          <option value="">{m['admin.traffic.growth.fullPeriod']()}</option>
-          {selected && !observed.some((point) => point.bucket === selected) && (
-            <option value={selected}>{label(selected)}</option>
-          )}
-          {observed.map(({ bucket }) => (
-            <option key={bucket} value={bucket}>
-              {label(bucket)}
-            </option>
-          ))}
-        </select>
       )}
     </div>
   );
@@ -682,9 +702,17 @@ function signed(value: number, style: 'decimal' | 'percent') {
 function changeLabel(row: GrowthSourceRow) {
   if (row.deltaHuman === null) return emptyValue;
   const change = signed(row.deltaHuman, 'decimal');
-  return row.deltaRate === null
-    ? change
-    : `${change} (${signed(row.deltaRate, 'percent')})`;
+  return (
+    <span className="inline-flex items-center justify-end gap-1.5">
+      <span>{change}</span>
+      {row.deltaRate !== null && (
+        <TrafficChange
+          value={row.deltaRate}
+          text={signed(row.deltaRate, 'percent')}
+        />
+      )}
+    </span>
+  );
 }
 
 type Sort = 'delta' | 'humans' | 'engagement' | 'requests';
@@ -720,7 +748,10 @@ function SourceTable({
   const [sort, setSort] = useState<Sort>();
   const sitewide = !data.group;
   const sources = data.sources.filter(
-    (row) => row.humanTotal > 0 || (sitewide && (row.signups ?? 0) > 0)
+    (row) =>
+      row.humanTotal > 0 ||
+      (row.previousHumanTotal ?? 0) > 0 ||
+      (sitewide && (row.signups ?? 0) > 0)
   );
   const channels = channelKeys.filter((key) =>
     sources.some((row) => row.channel === key)
@@ -753,92 +784,111 @@ function SourceTable({
     });
   const columns = [
     m['admin.traffic.reports.host'](),
-    m['admin.traffic.growth.channel'](),
     m['admin.traffic.growth.currentHumans'](),
     ...(data.hasPreviousData ? [m['admin.traffic.growth.change']()] : []),
-    m['admin.traffic.growth.engagement'](),
-    m['admin.traffic.growth.landings'](),
-    ...(sitewide ? [m['admin.traffic.growth.attributedSignups']()] : []),
+    m['admin.traffic.growth.channel'](),
+    m['admin.traffic.growth.engaged'](),
+    m['admin.traffic.growth.engagementRate'](),
+    ...(sitewide
+      ? [
+          m['admin.traffic.growth.landings'](),
+          m['admin.traffic.growth.attributedSignups'](),
+        ]
+      : [m['admin.traffic.growth.requests']()]),
   ];
   return (
     <>
-      {(sitewide || sources.length > 1 || search) && (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <input
-            type="search"
-            aria-label={m['admin.traffic.growth.search']()}
-            placeholder={m['admin.traffic.growth.search']()}
-            className={`${selectClass} w-full sm:w-auto`}
+      {(sources.length > 1 || search || activeChannel) && (
+        <div
+          data-source-controls
+          className={cn(
+            'flex min-w-0 flex-wrap items-center gap-1.5',
+            channels.length > 1
+              ? 'max-sm:[&>label]:basis-full max-sm:[&>select]:grow'
+              : 'max-sm:[&>label]:flex-1'
+          )}
+        >
+          <DirectorySearch
+            label={m['admin.traffic.growth.search']()}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            change={setSearch}
           />
-          <select
-            aria-label={m['admin.traffic.growth.channel']()}
-            className={selectClass}
-            value={activeChannel ?? ''}
-            onChange={(event) => setChannel(event.target.value)}
-          >
-            <option value="">{m['admin.traffic.reports.allChannels']()}</option>
-            {channels.map((key) => (
-              <option key={key} value={key}>
-                {channelLabels[key]()}
+          {channels.length > 1 && (
+            <select
+              aria-label={m['admin.traffic.growth.channel']()}
+              className={selectClass}
+              value={activeChannel ?? ''}
+              onChange={(event) => setChannel(event.target.value)}
+            >
+              <option value="">
+                {m['admin.traffic.reports.allChannels']()}
               </option>
-            ))}
-          </select>
-          <select
-            aria-label={m['admin.traffic.growth.sort']()}
-            className={selectClass}
-            value={order}
-            onChange={(event) => setSort(event.target.value as Sort)}
-          >
-            {(Object.keys(sortLabels) as Sort[]).map((key) => (
-              <option
-                key={key}
-                value={key}
-                disabled={key === 'delta' && !data.hasPreviousData}
-              >
-                {m['admin.traffic.growth.sortLabel']({
-                  metric: sortLabels[key](),
-                })}
-              </option>
-            ))}
-          </select>
+              {channels.map((key) => (
+                <option key={key} value={key}>
+                  {channelLabels[key]()}
+                </option>
+              ))}
+            </select>
+          )}
+          <DirectorySort
+            label={m['admin.traffic.growth.sort']()}
+            options={(Object.keys(sortLabels) as Sort[])
+              .filter((key) => key !== 'delta' || data.hasPreviousData)
+              .map((key) => [key, sortLabels[key]()])}
+            change={setSort}
+            order={order}
+          />
         </div>
       )}
-      <div className="min-w-0 sm:[&_td]:whitespace-normal sm:[&_th]:whitespace-normal">
+      <div className="min-w-0">
         <TrafficTable
+          embedded
+          numeric={columns
+            .map((_, i) => i)
+            .filter(
+              (i) =>
+                i > 0 &&
+                i !== (data.hasPreviousData ? 3 : 2) &&
+                (!sitewide || i !== columns.length - 2)
+            )}
           title={m['admin.traffic.growth.attribution']()}
           columns={columns}
           rows={matching.map((row) => ({
             key: row.sourceHost,
             cells: [
               <SourceName host={row.sourceHost} />,
-              channelLabels[row.channel](),
               row.humanTotal,
               ...(data.hasPreviousData ? [changeLabel(row)] : []),
-              `${count(row.humanEngaged)} / ${ratio(row.humanEngaged, row.humanTotal)}`,
-              row.topLandings.length ? (
-                <ul className="flex min-w-0 items-center gap-1 font-mono text-xs whitespace-nowrap">
-                  {row.topLandings.slice(0, 2).map((landing, index) => (
-                    <li
-                      key={landing.pathGroup}
-                      className="flex min-w-0 items-center gap-1"
-                      title={landing.pathGroup}
-                    >
-                      {index > 0 && <span aria-hidden="true">·</span>}
-                      <PublicPageLink
-                        path={landing.pathGroup}
-                        onOpen={
-                          onOpenPage && (() => onOpenPage(landing.pathGroup))
-                        }
-                      />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                emptyValue
-              ),
-              ...(sitewide ? [row.signups ?? emptyValue] : []),
+              channelLabels[row.channel](),
+              row.humanEngaged,
+              ratio(row.humanEngaged, row.humanTotal),
+              ...(sitewide
+                ? [
+                    row.topLandings.length ? (
+                      <ul className="flex min-w-0 items-center gap-1 font-mono text-xs whitespace-nowrap">
+                        {row.topLandings.slice(0, 2).map((landing, index) => (
+                          <li
+                            key={landing.pathGroup}
+                            className="flex min-w-0 items-center gap-1"
+                            title={landing.pathGroup}
+                          >
+                            {index > 0 && <span aria-hidden="true">·</span>}
+                            <PublicPageLink
+                              path={landing.pathGroup}
+                              onOpen={
+                                onOpenPage &&
+                                (() => onOpenPage(landing.pathGroup))
+                              }
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      emptyValue
+                    ),
+                    row.signups ?? emptyValue,
+                  ]
+                : [row.requests]),
             ],
           }))}
         />
@@ -853,18 +903,14 @@ function SourceTable({
 }
 
 type GrowthTimelineProps = {
-  initialRange?: GrowthRange;
+  comparison?: TrafficOverviewResponse['todayComparison'];
+  range: GrowthRange;
   /** Locks the timeline to one page in the page report. */
   fixedGroup?: string;
   /** Opens the selected landing page's report. */
   onOpenPage?: (path: string) => void;
   refreshKey?: number;
-  periodTarget?: HTMLElement | null;
-  factsTarget?: HTMLElement | null;
-  renderFacts?: (
-    data: TrafficGrowthResponse | undefined,
-    range: GrowthRange
-  ) => ReactNode;
+  renderFacts?: (data: TrafficGrowthResponse) => ReactNode;
 };
 
 export function TrafficGrowthTimeline(props: GrowthTimelineProps) {
@@ -872,42 +918,32 @@ export function TrafficGrowthTimeline(props: GrowthTimelineProps) {
 }
 
 function GrowthTimeline({
-  initialRange = '7d',
+  comparison,
+  range,
   fixedGroup,
   onOpenPage,
   refreshKey = 0,
-  periodTarget,
-  factsTarget,
   renderFacts,
 }: GrowthTimelineProps) {
   const [page, setPage] = useState('');
-  const [rangeState, setRangeState] = useState({
-    initial: initialRange,
-    extended: false,
-    refresh: refreshKey,
-  });
   const [weeklyGranularity, setWeeklyGranularity] =
     useState<GrowthGranularity>('day');
   const [metric, setMetric] = useState<Metric>('humanTotal');
-  const [breakdown, setBreakdown] = useState<Breakdown>('sources');
-  const [mode, setMode] = useState<Mode>('stack');
-  const [selectedBucket, setSelectedBucket] = useState('');
+  const [breakdown, setBreakdown] = useState<Breakdown>('total');
+  const [mode, setMode] = useState<Mode>('line');
+  const [selection, setSelection] = useState<{
+    bucket: string;
+    range: GrowthRange;
+    refreshKey: number;
+  }>();
   const [tracks, setTracks] = useState<Track[]>([]);
   const group = fixedGroup ?? page;
-  const range =
-    rangeState.extended && rangeState.initial === initialRange
-      ? '90d'
-      : initialRange;
-  if (
-    rangeState.initial !== initialRange ||
-    rangeState.refresh !== refreshKey
-  ) {
-    setRangeState({
-      initial: initialRange,
-      extended: rangeState.initial === initialRange && rangeState.extended,
-      refresh: refreshKey,
-    });
-    setSelectedBucket('');
+  const validSelection =
+    selection?.range === range && selection.refreshKey === refreshKey;
+  if (selection && !validSelection) setSelection(undefined);
+  const selectedBucket = validSelection ? selection.bucket : '';
+  function setSelectedBucket(bucket: string) {
+    setSelection(bucket ? { bucket, range, refreshKey } : undefined);
   }
   const granularity = growthGranularity(range, weeklyGranularity);
   const scope = { group, range, granularity };
@@ -923,6 +959,26 @@ function GrowthTimeline({
   const values = data ? breakdownSeries(data, metric, dimension) : [];
   const buckets = data ? bucketGrid(data) : [];
   const hourly = granularity === 'hour';
+  const coverage = group ? data?.todayComparison : comparison;
+  const prior =
+    range === 'today' &&
+    metric === 'humanTotal' &&
+    dimension === 'total' &&
+    mode === 'line' &&
+    coverage?.hours &&
+    coverage.currentHours === coverage.hours &&
+    coverage.previousHours === coverage.hours &&
+    coverage.hours === buckets.length - 1
+      ? coverage.previousHumans
+      : undefined;
+  const mainPoints = data ? plotValues(buckets, data.series, values) : [];
+  const labels = values.map((entry) => entry.label);
+  if (prior) {
+    labels[0] = m['admin.traffic.today']() + ' · ' + metricLabels.humanTotal();
+    labels.push(m['admin.traffic.yesterdayLine']());
+    for (const point of mainPoints)
+      point.series1 = prior[point.bucket.slice(11, 13)] ?? null;
+  }
   const conversionValues: SeriesValue[] = [
     {
       label: m['admin.traffic.growth.signups'](),
@@ -944,122 +1000,90 @@ function GrowthTimeline({
   return (
     <section
       className="min-w-0 space-y-3"
-      aria-label={m['admin.traffic.growth.title']()}
+      aria-label={m['admin.traffic.trendTitle']()}
     >
+      {data && data.series.length > 0 && renderFacts?.(data)}
       <Card className="min-w-0" size="sm">
-        <CardContent
-          className={
-            fixedGroup
-              ? 'flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 [&>section]:w-full'
-              : 'min-w-0 space-y-3'
-          }
-        >
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h3 className="mr-auto text-sm font-semibold">
-              {m['admin.traffic.growth.title']()}
-            </h3>
-            <TrafficToolControls target={periodTarget}>
-              <TrafficPeriod
-                since={data?.since}
-                compact={Boolean(renderFacts)}
-              />
-            </TrafficToolControls>
-          </div>
-          {renderFacts && (
-            <TrafficToolControls target={factsTarget}>
-              {renderFacts(data, range)}
-            </TrafficToolControls>
-          )}
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {!fixedGroup && (
+        <CardContent className="min-w-0 space-y-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h3 className="text-base font-semibold">
+                {m['admin.traffic.trendTitle']()}
+              </h3>
+              {range === 'today' && fixedGroup ? (
+                <span className="text-muted-foreground text-xs">
+                  {m['admin.traffic.todayBasis']()}
+                </span>
+              ) : (
+                <TrafficPeriod since={data?.since} />
+              )}
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:[&>select]:flex-auto max-sm:[&>select]:text-xs">
+              {!fixedGroup && (
+                <ScopeSelect reportOnly group={group} onGroup={changeScope} />
+              )}
+              {range === '7d' && (
+                <select
+                  aria-label={m['admin.traffic.growth.granularity']()}
+                  className={selectClass}
+                  value={weeklyGranularity}
+                  onChange={(event) => {
+                    setWeeklyGranularity(
+                      event.target.value as GrowthGranularity
+                    );
+                    setSelectedBucket('');
+                  }}
+                >
+                  <option value="day">
+                    {m['admin.traffic.growth.daily']()}
+                  </option>
+                  <option value="hour">
+                    {m['admin.traffic.growth.hourly']()}
+                  </option>
+                </select>
+              )}
               <select
-                aria-label={m['admin.traffic.reports.scope']()}
-                className={`${selectClass} w-full font-mono lg:w-auto lg:max-w-56`}
-                value={group}
-                onChange={(event) => changeScope(event.target.value)}
+                aria-label={m['admin.traffic.growth.metric']()}
+                className={selectClass}
+                value={metric}
+                onChange={(event) => setMetric(event.target.value as Metric)}
               >
-                <option value="">{m['admin.traffic.growth.sitewide']()}</option>
-                {publicPages.map(({ path }) => (
-                  <option key={path} value={path}>
-                    {path}
+                {(Object.keys(metricLabels) as Metric[]).map((key) => (
+                  <option key={key} value={key}>
+                    {metricLabels[key]()}
                   </option>
                 ))}
               </select>
-            )}
-            {initialRange !== '90d' && (
-              <Button
-                type="button"
-                variant={range === '90d' ? 'secondary' : 'outline'}
-                size="sm"
-                aria-label={m['admin.traffic.growth.extendedRange']()}
-                aria-pressed={range === '90d'}
-                onClick={() => {
-                  setRangeState({
-                    initial: initialRange,
-                    extended: range !== '90d',
-                    refresh: refreshKey,
-                  });
-                  setSelectedBucket('');
-                }}
-              >
-                90d
-              </Button>
-            )}
-            {range === '7d' && (
+              {showBreakdown && (
+                <select
+                  aria-label={m['admin.traffic.growth.breakdown']()}
+                  className={selectClass}
+                  value={dimension}
+                  onChange={(event) =>
+                    setBreakdown(event.target.value as Breakdown)
+                  }
+                >
+                  {(Object.keys(breakdownLabels) as Breakdown[])
+                    .filter((key) => !group || key !== 'pages')
+                    .map((key) => (
+                      <option key={key} value={key}>
+                        {breakdownLabels[key]()}
+                      </option>
+                    ))}
+                </select>
+              )}
               <select
-                aria-label={m['admin.traffic.growth.granularity']()}
+                aria-label={m['admin.traffic.growth.mode']()}
                 className={selectClass}
-                value={weeklyGranularity}
-                onChange={(event) => {
-                  setWeeklyGranularity(event.target.value as GrowthGranularity);
-                  setSelectedBucket('');
-                }}
+                value={mode}
+                onChange={(event) => setMode(event.target.value as Mode)}
               >
-                <option value="day">{m['admin.traffic.growth.daily']()}</option>
-                <option value="hour">
-                  {m['admin.traffic.growth.hourly']()}
+                <option value="stack">
+                  {m['admin.traffic.growth.stack']()}
                 </option>
+                <option value="line">{m['admin.traffic.growth.line']()}</option>
               </select>
-            )}
-            <select
-              aria-label={m['admin.traffic.growth.metric']()}
-              className={selectClass}
-              value={metric}
-              onChange={(event) => setMetric(event.target.value as Metric)}
-            >
-              {(Object.keys(metricLabels) as Metric[]).map((key) => (
-                <option key={key} value={key}>
-                  {metricLabels[key]()}
-                </option>
-              ))}
-            </select>
-            {showBreakdown && (
-              <select
-                aria-label={m['admin.traffic.growth.breakdown']()}
-                className={selectClass}
-                value={dimension}
-                onChange={(event) =>
-                  setBreakdown(event.target.value as Breakdown)
-                }
-              >
-                {(Object.keys(breakdownLabels) as Breakdown[])
-                  .filter((key) => !group || key !== 'pages')
-                  .map((key) => (
-                    <option key={key} value={key}>
-                      {breakdownLabels[key]()}
-                    </option>
-                  ))}
-              </select>
-            )}
-            <select
-              aria-label={m['admin.traffic.growth.mode']()}
-              className={selectClass}
-              value={mode}
-              onChange={(event) => setMode(event.target.value as Mode)}
-            >
-              <option value="stack">{m['admin.traffic.growth.stack']()}</option>
-              <option value="line">{m['admin.traffic.growth.line']()}</option>
-            </select>
+            </div>
           </div>
 
           {query.isPending ? (
@@ -1078,13 +1102,14 @@ function GrowthTimeline({
                   granularity,
                   metric,
                   dimension,
-                  values.map((entry) => entry.label),
+                  labels,
                 ])}
                 title={m['admin.traffic.growth.chart']({
                   metric: metricLabels[metric](),
                 })}
-                points={plotValues(buckets, data.series, values)}
-                series={values.map((entry) => entry.label)}
+                points={mainPoints}
+                comparisonLine={Boolean(prior)}
+                series={labels}
                 mode={mode}
                 selected={selectedBucket}
                 onSelect={setSelectedBucket}
@@ -1094,13 +1119,18 @@ function GrowthTimeline({
                 compact={Boolean(fixedGroup)}
               />
               <div
-                className="flex flex-wrap gap-x-4 gap-y-1"
+                className="flex flex-wrap items-center gap-1.5 border-t pt-1.5"
                 role="group"
                 aria-label={m['admin.traffic.growth.tracks']()}
               >
+                <span className="text-muted-foreground mr-1 text-xs">
+                  {m['admin.traffic.tracksLabel']()}
+                </span>
                 {(Object.keys(trackLabels) as Track[])
                   .filter(
-                    (track) => track !== 'gsc' || capabilities.googleTrafficSync
+                    (track) =>
+                      (track !== 'gsc' || capabilities.googleTrafficSync) &&
+                      (track !== 'payments' || capabilities.billing)
                   )
                   .filter(
                     (track) =>
@@ -1109,11 +1139,11 @@ function GrowthTimeline({
                   .map((track) => (
                     <label
                       key={track}
-                      className="inline-flex min-h-8 items-center gap-1.5 text-xs"
+                      className="hover:bg-muted has-checked:bg-muted inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs has-checked:font-medium"
                     >
                       <input
                         type="checkbox"
-                        className="accent-primary size-4"
+                        className="accent-primary size-3.5"
                         checked={tracks.includes(track)}
                         onChange={(event) => {
                           const checked = event.target.checked;
@@ -1151,7 +1181,7 @@ function GrowthTimeline({
               {!group && tracks.includes('gsc') && (
                 <GscTrack data={data} refreshKey={refreshKey} />
               )}
-              {tracks.includes('payments') && (
+              {capabilities.billing && tracks.includes('payments') && (
                 <PaymentTrack
                   scope={scope}
                   buckets={buckets}
@@ -1162,50 +1192,61 @@ function GrowthTimeline({
           )}
         </CardContent>
       </Card>
-      {data && selectedBucket && (
-        <div
-          className="flex flex-wrap items-center gap-x-2 text-sm"
-          aria-live="polite"
-        >
-          <span>
-            {m['admin.traffic.growth.selected']({
-              bucket: trafficDate(selectedBucket, hourly),
-            })}
-          </span>
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            onClick={() => setSelectedBucket('')}
-          >
-            {m['admin.traffic.growth.fullPeriod']()}
-          </Button>
-        </div>
+      {data && (data.series.length > 0 || data.sources.length > 0) && (
+        <Card size="sm" className="min-w-0">
+          <CardContent className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h3 className="text-base font-semibold">
+                  {m['admin.traffic.growth.attribution']()}
+                </h3>
+                {data.series.length > 0 && (
+                  <select
+                    className={`${selectClass} text-xs`}
+                    aria-label={m['admin.traffic.growth.bucket']()}
+                    value={selectedBucket}
+                    onChange={(event) => setSelectedBucket(event.target.value)}
+                  >
+                    <option value="">
+                      {m['admin.traffic.growth.fullPeriod']()}
+                    </option>
+                    {data.series.map(({ bucket }) => (
+                      <option key={bucket} value={bucket}>
+                        {trafficDate(bucket, hourly)} UTC
+                        {bucket === buckets.at(-1) &&
+                          ' · ' + m['admin.traffic.directory.ongoing']()}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              {tableData?.hasPreviousData && !detail.isError && (
+                <p className="text-muted-foreground text-xs wrap-anywhere">
+                  {selectedBucket
+                    ? m['admin.traffic.growth.bucketComparison']()
+                    : tableData.range === 'today'
+                      ? m['admin.traffic.sourceCompare']({
+                          end: tableData.previousUntil.slice(11, 16),
+                        })
+                      : m['admin.traffic.growth.comparison']({
+                          previous: `${trafficDate(tableData.previousSince)} – ${trafficDate(tableData.previousUntil)}`,
+                        })}
+                </p>
+              )}
+            </div>
+            {selectedBucket && detail.isPending ? (
+              <GrowthMessage>{m['admin.traffic.loading']()}</GrowthMessage>
+            ) : selectedBucket && detail.isError ? (
+              <GrowthMessage error>
+                {trafficAccessMessage(detail.error) ??
+                  m['admin.traffic.growth.error']()}
+              </GrowthMessage>
+            ) : tableData ? (
+              <SourceTable data={tableData} onOpenPage={onOpenPage} />
+            ) : null}
+          </CardContent>
+        </Card>
       )}
-      {data && selectedBucket && detail.isPending ? (
-        <GrowthMessage>{m['admin.traffic.loading']()}</GrowthMessage>
-      ) : data && selectedBucket && detail.isError ? (
-        <GrowthMessage error>
-          {trafficAccessMessage(detail.error) ??
-            m['admin.traffic.growth.error']()}
-        </GrowthMessage>
-      ) : tableData ? (
-        <>
-          {(!fixedGroup || tableData.hasPreviousData) && (
-            <p className="text-muted-foreground text-xs wrap-anywhere">
-              {tableData.hasPreviousData
-                ? selectedBucket
-                  ? m['admin.traffic.growth.bucketComparison']()
-                  : m['admin.traffic.growth.comparison']({
-                      previous: `${trafficDate(tableData.previousSince)} – ${trafficDate(tableData.previousUntil)}`,
-                      current: `${trafficDate(tableData.since)} – ${trafficDate(tableData.until)}`,
-                    })
-                : m['admin.traffic.growth.noPrevious']()}
-            </p>
-          )}
-          <SourceTable data={tableData} onOpenPage={onOpenPage} />
-        </>
-      ) : null}
     </section>
   );
 }

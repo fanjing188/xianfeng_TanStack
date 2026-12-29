@@ -1,5 +1,5 @@
 import { respData } from '@/lib/resp';
-import type { TrafficRange } from '@/lib/traffic-types';
+import type { RollingRange } from '@/lib/traffic-types';
 
 import type { AdminHandlerContext } from '../types';
 
@@ -19,7 +19,7 @@ export async function search({ request }: AdminHandlerContext) {
 
 export async function ga4({ request }: AdminHandlerContext) {
   const params = new URL(request.url).searchParams;
-  const range = (params.get('range') ?? '7d') as TrafficRange;
+  const range = (params.get('range') ?? '7d') as RollingRange;
   const { getSyncedGaReport } =
     await import('@/server/traffic/google-sync-reports');
   return respData(

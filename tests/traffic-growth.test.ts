@@ -17,8 +17,13 @@ Object.assign(process.env, {
 });
 
 const { db } = await import('../src/core/db');
-const { trafficHourlyStat, user, promotionReservation } =
-  await import('../src/config/db/schema');
+const {
+  trafficHourlyStat,
+  trafficVisitLog,
+  order,
+  user,
+  promotionReservation,
+} = await import('../src/config/db/schema');
 const { getTrafficGrowth, InvalidGrowthBucket } =
   await import('../src/modules/traffic/growth');
 const client = db().$client;
@@ -26,6 +31,8 @@ const ddl = await generateSQLiteMigration(
   await generateSQLiteDrizzleJson({}),
   await generateSQLiteDrizzleJson({
     trafficHourlyStat,
+    trafficVisitLog,
+    order,
     user,
     promotionReservation,
   })
@@ -470,4 +477,181 @@ test('growth timeline returns only configured markers inside the window and appl
   assert.deepEqual(page.markers, [
     { bucket: hour, at: hour, kind: 'release', path: '/pricing', label: 'r2' },
   ]);
+});
+
+test('today isolates UTC midnight, separates incomplete hours and excludes yesterday from totals', async (t) => {
+  const {
+    getTrafficOverview,
+    getTrafficPages,
+    getTrafficBots,
+    getTrafficFunnel,
+  } = await import('../src/modules/traffic/service');
+  const midnight = Date.parse('2026-12-20T00:00:00Z');
+  let time = midnight;
+  t.mock.method(Date, 'now', () => time);
+  const row = (offset: number, requests: number) =>
+    observation(
+      new Date(midnight + offset * 3600000).toISOString(),
+      '/',
+      'example.test',
+      'human_engaged',
+      requests
+    );
+  await db()
+    .insert(trafficHourlyStat)
+    .values([
+      row(-24, 2),
+      row(-23, 3),
+      row(-22, 77),
+      row(-1, 99),
+      row(0, 4),
+      row(1, 6),
+      row(2, 111),
+      row(3, 222),
+    ]);
+  const today = () => getTrafficOverview({ range: 'today' });
+  const first = await today();
+  assert.equal(first.series.length, 1);
+  assert.equal(first.totals.requests, 4);
+  assert.equal(first.todayComparison?.hours, 0);
+  time += 2.5 * 3600000;
+  const report = await today();
+  assert.equal(report.since, '2026-12-20T00:00:00.000Z');
+  assert.deepEqual(
+    report.series.map((p) => p.humanEngaged),
+    [4, 6, 111]
+  );
+  assert.equal(report.totals.requests, 121);
+  assert.equal(report.topPages[0].requests, 121);
+  assert.equal(report.todayComparison?.hours, 2);
+  assert.equal(report.todayComparison?.currentHours, 2);
+  assert.equal(report.todayComparison?.previousHours, 2);
+  assert.equal(report.todayComparison?.previous.humanEngaged, 5);
+  assert.deepEqual(report.todayComparison?.previousHumans, {
+    '00': 2,
+    '01': 3,
+  });
+  assert.equal((await getTrafficPages({ range: 'today' })).since, report.since);
+  assert.equal((await getTrafficBots({ range: 'today' })).since, report.since);
+  assert.equal(
+    (await getTrafficFunnel({ range: 'today' })).steps.totalRequests,
+    121
+  );
+  const growth = await getTrafficGrowth({ range: 'today' });
+  assert.equal(growth.since, report.since);
+  assert.equal(growth.granularity, 'hour');
+  assert.equal(growth.series.length, 3);
+  assert.equal(growth.previousSince, '2026-12-19T00:00:00.000Z');
+  assert.equal(growth.previousUntil, '2026-12-19T02:00:00.000Z');
+  assert.equal(growth.sources[0].humanTotal, 121);
+  assert.equal(growth.sources[0].deltaHuman, 5);
+  assert.equal(growth.sources[0].deltaRate, 1);
+  await db()
+    .insert(trafficHourlyStat)
+    .values(
+      observation(
+        '2026-12-19T00:00:00.000Z',
+        '/',
+        'gone.example',
+        'human_engaged',
+        9
+      )
+    );
+  const lost = (await getTrafficGrowth({ range: 'today' })).sources.find(
+    (row) => row.sourceHost === 'gone.example'
+  );
+  assert.equal(lost?.deltaRate, -1);
+  assert.equal(
+    (await getTrafficOverview({ range: '24h' })).todayComparison,
+    undefined
+  );
+  time = midnight + 24 * 3600000 - 1;
+  const last = await today();
+  assert.equal(last.series.length, 24);
+  assert.equal(
+    (await getTrafficGrowth({ range: 'today' })).hasPreviousData,
+    false
+  );
+  assert.equal(last.todayComparison?.currentHours, 4);
+  assert.equal(last.todayComparison?.previousHours, 3);
+  time++;
+  const reset = await today();
+  assert.equal(reset.series.length, 1);
+  assert.equal(reset.totals.requests, 0);
+});
+
+test('today payment attribution stops at the request instant and starts at midnight UTC', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const { getPaymentAttribution, getDailyPaymentCounts } =
+    await import('../src/modules/analytics/attribution');
+  const report = await getPaymentAttribution('today');
+  assert.equal(report.from, '2026-12-20T00:00:00.000Z');
+  assert.equal(report.to, new Date(now).toISOString());
+  const hourly = await getDailyPaymentCounts({ range: 'today' });
+  assert.equal(hourly.from, report.from);
+  assert.equal(hourly.granularity, 'hour');
+});
+
+test('today growth compares observed hours on the selected page before ranking sources', async (t) => {
+  const midnight = Date.parse('2026-12-20T00:00:00Z');
+  let time = midnight + 2.5 * 3_600_000;
+  t.mock.method(Date, 'now', () => time);
+  const pageRow = (
+    offset: number,
+    host: string,
+    requests: number,
+    path = '/pricing'
+  ) =>
+    observation(
+      new Date(midnight + offset * 3_600_000).toISOString(),
+      path,
+      host,
+      'human_passive',
+      requests
+    );
+  await db()
+    .insert(trafficHourlyStat)
+    .values([
+      pageRow(-24, 'a.example', 4),
+      pageRow(-24, 'b.example', 2),
+      pageRow(-23, 'b.example', 3),
+      pageRow(-22, 'a.example', 500),
+      pageRow(-24, 'a.example', 200, '/'),
+      pageRow(0, 'a.example', 3),
+      pageRow(1, 'b.example', 6),
+      pageRow(2, 'a.example', 999),
+    ]);
+  const input = { range: 'today', group: '/pricing' } as const;
+  const page = await getTrafficGrowth(input);
+  assert.deepEqual(page.todayComparison, {
+    hours: 2,
+    currentHours: 2,
+    previousHours: 2,
+    previousHumans: { '00': 6, '01': 3 },
+  });
+  assert.equal(page.hasPreviousData, true);
+  assert.equal(
+    page.sources.find((row) => row.sourceHost === 'a.example')?.deltaRate,
+    -0.25
+  );
+  assert.equal(
+    (await getTrafficGrowth({ range: 'today' })).todayComparison,
+    undefined
+  );
+  assert.equal(
+    (await getTrafficGrowth({ ...input, bucket: '2026-12-20T00:00:00.000Z' }))
+      .todayComparison,
+    undefined
+  );
+  assert.equal(
+    (await getTrafficGrowth({ ...input, range: '24h' })).todayComparison,
+    undefined
+  );
+  time = midnight;
+  assert.equal((await getTrafficGrowth(input)).todayComparison?.hours, 0);
+  time = midnight + 4 * 3_600_000;
+  const gap = await getTrafficGrowth(input);
+  assert.equal(gap.hasPreviousData, false);
+  assert.equal(gap.todayComparison?.currentHours, 3);
+  assert.equal(gap.todayComparison?.previousHours, 3);
 });

@@ -1,4 +1,4 @@
-import type { TrafficRange } from './traffic-types';
+import type { RollingRange } from './traffic-types';
 
 export type GaSection<T> =
   | { status: 'empty' | 'unavailable' }
@@ -11,7 +11,7 @@ export type GaSessionSource = {
   sessions: number;
 };
 
-export type GaReport = { range: TrafficRange; group?: string } & (
+export type GaReport = { range: RollingRange; group?: string } & (
   | { status: 'not_configured' | 'invalid_group' | 'unavailable' }
   | { status: 'ready'; sessions: GaSection<GaSessionSource> }
 );

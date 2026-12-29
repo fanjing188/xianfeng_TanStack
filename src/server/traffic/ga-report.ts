@@ -1,5 +1,5 @@
 import type { GaReport, GaSection, GaSessionSource } from '@/lib/traffic-ga';
-import type { TrafficRange } from '@/lib/traffic-types';
+import type { RollingRange } from '@/lib/traffic-types';
 
 import { googleReportPaths, googleSiteOrigin } from './google-site';
 import type { GoogleGrant } from './google-sync-history';
@@ -210,7 +210,7 @@ function sessionsReport(
 }
 
 export async function gaReport(
-  range: TrafficRange,
+  range: RollingRange,
   group: string | undefined,
   grant: GoogleGrant,
   execute: Transport = fetch

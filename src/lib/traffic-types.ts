@@ -1,4 +1,11 @@
-export type TrafficRange = '24h' | '7d' | '30d';
+export const rollingRanges = ['24h', '7d', '30d'] as const;
+export type RollingRange = (typeof rollingRanges)[number];
+export const trafficRanges = ['today', ...rollingRanges] as const;
+export type TrafficRange = (typeof trafficRanges)[number];
+
+export function utcDayStart(now: number) {
+  return Math.floor(now / 86_400_000) * 86_400_000;
+}
 export type CrawlerStatus = '2xx' | '3xx' | '4xx' | '5xx';
 export type TrafficClass =
   | 'human_engaged'
@@ -48,7 +55,16 @@ type TrafficCounts = {
 type RangeResponse = { range: TrafficRange; since: string };
 type PageCount = { pathGroup: string; requests: number };
 
+/** Human requests by observed UTC hour. Both periods exclude the ongoing hour. */
+export type TodayCoverage = {
+  hours: number;
+  currentHours: number;
+  previousHours: number;
+  previousHumans: Record<string, number>;
+};
+
 export type TrafficOverviewResponse = RangeResponse & {
+  todayComparison?: TodayCoverage & { previous: TrafficCounts };
   totals: TrafficCounts & {
     requests: number;
     uniqueVisitors: number;

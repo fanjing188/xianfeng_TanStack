@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -19,11 +20,12 @@ import { RefreshCw } from 'lucide-react';
 import { ApiError, apiGet } from '@/lib/api-client';
 import type { Channel } from '@/lib/traffic-channels';
 import type { TrafficPagesResponse } from '@/lib/traffic-pages';
-import type {
-  TrafficBotsResponse,
-  TrafficFunnelResponse,
-  TrafficOverviewResponse,
-  TrafficRange,
+import {
+  trafficRanges,
+  type TrafficBotsResponse,
+  type TrafficFunnelResponse,
+  type TrafficOverviewResponse,
+  type TrafficRange,
 } from '@/lib/traffic-types';
 import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
@@ -56,7 +58,9 @@ import {
 } from './-traffic-pages';
 import { TrafficSearchOverview } from './-traffic-search';
 import { SourceName } from './-traffic-source';
+import { TodayComparison } from './-traffic-today';
 import {
+  rangeLabels,
   toolbarControls,
   toolbarRow,
   TrafficPeriod,
@@ -68,11 +72,6 @@ export const Route = createFileRoute('/admin/traffic')({
 });
 
 type FunnelFilters = { source?: string; country?: string; pathGroup?: string };
-const ranges = [
-  ['24h', m['admin.analytics.range_24h']],
-  ['7d', m['admin.analytics.range_7d']],
-  ['30d', m['admin.analytics.range_30d']],
-] as const;
 const endpoint = '/api/admin/analytics/traffic';
 const queryPrefix = 'admin-traffic';
 
@@ -153,9 +152,13 @@ function TrafficKpis({ data }: { data: TrafficOverviewResponse }) {
   const t = data.totals;
   const share = (n: number) =>
     m['admin.traffic.center.share']({ rate: ratio(n, t.requests) });
-  const automated = t.botAutomated + t.suspectedBot;
+  const automated = t.botPreview + t.botAutomated + t.suspectedBot;
   const metrics = [
-    [m['admin.traffic.requests'](), t.requests],
+    [
+      m['admin.traffic.requests'](),
+      t.requests,
+      m['admin.traffic.basis.requests'](),
+    ],
     [m['admin.traffic.humans'](), t.humanTotal, share(t.humanTotal)],
     [
       m['admin.traffic.center.engaged'](),
@@ -166,25 +169,28 @@ function TrafficKpis({ data }: { data: TrafficOverviewResponse }) {
     ],
     [m['admin.traffic.class.bot_search'](), t.botSearch, share(t.botSearch)],
     [m['admin.traffic.class.bot_ai'](), t.botAi, share(t.botAi)],
-    [m['admin.traffic.center.auto'](), automated, share(automated)],
+    [m['admin.traffic.basis.other'](), automated, share(automated)],
   ] as const;
   return (
     <section
       data-v11-kpis
-      className="bg-card grid min-w-0 grid-cols-2 rounded-xl border py-3 sm:grid-cols-3 lg:grid-cols-6"
+      className="bg-card min-w-0 overflow-hidden rounded-xl border"
     >
-      {metrics.map(([label, value, hint]) => (
-        <div
-          key={label}
-          className="min-w-0 border-l px-4 py-2 first:border-l-0 max-sm:odd:border-l-0 sm:max-lg:[&:nth-child(4)]:border-l-0"
-        >
-          <p className="text-muted-foreground text-xs">{label}</p>
-          <p className="my-1 text-2xl font-semibold tracking-tight wrap-anywhere tabular-nums">
-            {count(value)}
-          </p>
-          {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
-        </div>
-      ))}
+      <div className="grid grid-cols-2 gap-y-3 py-4 sm:grid-cols-3 xl:grid-cols-6">
+        {metrics.map(([label, value, hint]) => (
+          <div
+            key={label}
+            className="min-w-0 border-l px-4 py-0.5 first:border-l-0 max-sm:odd:border-l-0 sm:max-xl:[&:nth-child(4)]:border-l-0"
+          >
+            <p className="text-muted-foreground text-xs">{label}</p>
+            <p className="my-1 text-[1.65rem] leading-tight font-semibold tracking-tight wrap-anywhere tabular-nums">
+              {count(value)}
+            </p>
+            {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
+          </div>
+        ))}
+      </div>
+      <TodayComparison data={data} />
     </section>
   );
 }
@@ -229,16 +235,11 @@ function FunnelFiltersForm({
           maxLength={500}
         />
       ))}
-      <Button type="submit" size="sm" variant="outline">
+      <Button type="submit" variant="outline">
         {m['admin.traffic.apply']()}
       </Button>
       {Object.keys(filters).length > 0 && (
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => apply({})}
-        >
+        <Button type="button" variant="ghost" onClick={() => apply({})}>
           {m['admin.analytics.clear_filters']()}
         </Button>
       )}
@@ -279,7 +280,8 @@ function FunnelPanel({
     return (
       <button
         type="button"
-        className="text-primary max-w-64 text-left wrap-anywhere whitespace-normal underline-offset-4 hover:underline"
+        title={value}
+        className="text-primary max-w-full truncate text-left underline-offset-4 hover:underline"
         onClick={() => filterBy(key, value)}
       >
         {key === 'source' ? <SourceName host={value} /> : value || emptyValue}
@@ -322,6 +324,7 @@ function FunnelPanel({
         </CardContent>
       </Card>
       <TrafficTable
+        numeric={[1, 2, 3, 4, 5, 6]}
         title={m['admin.traffic.funnel_sources']()}
         columns={[
           m['admin.traffic.source'](),
@@ -346,6 +349,7 @@ function FunnelPanel({
         }))}
       />
       <TrafficTable
+        numeric={[1, 2, 3]}
         title={m['admin.traffic.funnel_landing']()}
         columns={[
           m['admin.traffic.landing'](),
@@ -394,7 +398,7 @@ const conversionViews = {
   ...(capabilities.googleTrafficSync
     ? { ga: m['admin.traffic.shell.ga'] }
     : {}),
-  money: m['admin.traffic.money.title'],
+  ...(capabilities.billing ? { money: m['admin.traffic.money.title'] } : {}),
 };
 
 const connectionLabels = {
@@ -407,6 +411,15 @@ const connectionLabels = {
 } as const;
 
 type TrafficTab = keyof typeof reports;
+const reportNotes = {
+  overview: m['admin.traffic.basis.overview'],
+  pages: m['admin.traffic.basis.pages'],
+  search: capabilities.googleTrafficSync
+    ? m['admin.traffic.basis.searchGoogle']
+    : m['admin.traffic.basis.search'],
+  crawlers: m['admin.traffic.basis.crawlers'],
+  conversion: m['admin.traffic.basis.conversion'],
+} satisfies Record<TrafficTab, () => string>;
 type ConnectionStates = Record<'gsc' | 'ga4', keyof typeof connectionLabels>;
 const connectionKey = ['traffic-google-connections'] as const;
 
@@ -473,7 +486,11 @@ function ReportTabs({
         <TabsTrigger
           key={value}
           value={value}
-          className="h-auto min-h-8 flex-none px-2 whitespace-normal"
+          className={cn(
+            'h-auto min-h-8 flex-none px-2 whitespace-normal transition-none data-active:font-semibold',
+            primary &&
+              'after:bg-sky-600 after:transition-none data-active:text-sky-800 max-sm:px-1 max-sm:text-xs dark:data-active:text-sky-300'
+          )}
         >
           {label()}
         </TabsTrigger>
@@ -522,6 +539,8 @@ function SearchTabPanel({
 
 function TrafficPage() {
   const [range, setRange] = useState<TrafficRange>('7d');
+  // Ninety days is a growth-only view. Keep the last common range for the other reports.
+  const [extended, setExtended] = useState(false);
   const [tab, setTab] = useState<TrafficTab>('overview');
   const [pagesView, setPagesView] = useState<keyof typeof pageViews>('all');
   const [conversionView, setConversionView] = useState('funnel');
@@ -548,6 +567,7 @@ function TrafficPage() {
     path = '',
     channel?: Channel
   ) {
+    if (!publicReportGroup(path)) setExtended(false);
     setPagesView(view);
     if (path) setSelectedPage(path);
     setSourceFilter(channel);
@@ -565,13 +585,16 @@ function TrafficPage() {
     if (publicPagePath(path)) openPages('detail', path);
   }
 
-  const isOverview = tab === 'overview';
+  const isOverview = tab === 'overview' && !extended;
   const isCrawler = tab === 'crawlers';
   const isFunnel = tab === 'conversion' && conversionView === 'funnel';
   const isGa = tab === 'conversion' && conversionView === 'ga';
   const isMoney = tab === 'conversion' && conversionView === 'money';
   const path = tab === 'pages' && pagesView === 'detail' ? selectedPage : '';
   const usePages = tab === 'pages' && !path;
+  const supportsHistory =
+    tab === 'overview' || Boolean(publicReportGroup(path));
+  const growthRange = extended && supportsHistory ? '90d' : range;
 
   const overview = useQuery({
     queryKey: [queryPrefix, 'overview', range],
@@ -649,7 +672,7 @@ function TrafficPage() {
       void bots.refetch();
       setCrawlerRefresh((value) => value + 1);
     }
-    if (isOverview) setOverviewRefresh((value) => value + 1);
+    if (tab === 'overview') setOverviewRefresh((value) => value + 1);
     if (path) setPageRefresh((value) => value + 1);
     if (path || isGa || isMoney) {
       void client.refetchQueries({
@@ -660,6 +683,31 @@ function TrafficPage() {
       });
     }
   }
+
+  // Reset pinned crawler snapshots and selected growth buckets when UTC rolls over.
+  const refreshDay = useEffectEvent(refresh);
+  useEffect(() => {
+    if (growthRange !== 'today') return;
+    const day = 86_400_000;
+    let current = Math.floor(Date.now() / day);
+    let timer: number;
+    function checkDay() {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      const next = Math.floor(now / day);
+      if (next !== current) {
+        current = next;
+        refreshDay();
+      }
+      timer = window.setTimeout(checkDay, (next + 1) * day - now + 100);
+    }
+    checkDay();
+    document.addEventListener('visibilitychange', checkDay);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', checkDay);
+    };
+  }, [growthRange]);
 
   const periodQuery = isCrawler
     ? bots
@@ -688,30 +736,46 @@ function TrafficPage() {
       ? undefined
       : periodQuery?.data?.since;
   const rangeControls = (
-    <div className="flex max-w-full min-w-0 items-center gap-1.5">
+    <div className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-1.5">
       <div
-        className="bg-muted flex rounded-lg p-0.5"
+        className="bg-muted flex max-w-full rounded-lg p-0.5"
         role="group"
         aria-label={m['admin.traffic.range']()}
       >
-        {ranges.map(([value, label]) => (
+        {trafficRanges.map((value) => (
           <Button
             key={value}
-            className="h-8 min-h-0 px-2"
+            className="h-8 min-h-0 px-1.5 text-xs sm:px-2 sm:text-sm"
             type="button"
             size="sm"
-            variant={value === range ? 'outline' : 'ghost'}
-            aria-pressed={value === range}
-            onClick={() => setRange(value)}
+            variant={value === growthRange ? 'outline' : 'ghost'}
+            aria-pressed={value === growthRange}
+            onClick={() => {
+              setExtended(false);
+              setRange(value);
+            }}
           >
-            {label()}
+            {rangeLabels[value]()}
           </Button>
         ))}
+        {supportsHistory && (
+          <Button
+            type="button"
+            size="sm"
+            variant={extended ? 'outline' : 'ghost'}
+            aria-pressed={extended}
+            className="h-8 min-h-0 px-1.5 text-xs sm:px-2 sm:text-sm"
+            onClick={() => setExtended(true)}
+          >
+            {m['admin.traffic.growth.extendedRange']()}
+          </Button>
+        )}
       </div>
       <Button
         type="button"
         size="sm"
-        className="h-8 min-h-0"
+        className="h-8 min-h-0 max-sm:w-8 max-sm:px-0"
+        title={m['admin.analytics.refresh']()}
         variant="outline"
         disabled={refreshing}
         onClick={refresh}
@@ -720,7 +784,7 @@ function TrafficPage() {
           aria-hidden
           className={cn('size-4', refreshing && 'animate-spin')}
         />
-        {m['admin.analytics.refresh']()}
+        <span className="max-sm:sr-only">{m['admin.analytics.refresh']()}</span>
       </Button>
     </div>
   );
@@ -757,6 +821,7 @@ function TrafficPage() {
         value={tab}
         onValueChange={(value) => {
           if (value === tab) return;
+          setExtended(false);
           if (tab === 'conversion') setConversionView('funnel');
           if (value === 'pages') {
             setPagesView('all');
@@ -775,23 +840,36 @@ function TrafficPage() {
             name={m['admin.traffic.nav']()}
             primary
           />
-          <div
-            className={cn('ml-auto', tab === 'search' && 'invisible')}
-            inert={tab === 'search'}
-          >
-            {rangeControls}
-          </div>
+          {tab !== 'search' && (
+            <div className="ml-auto max-w-full">{rangeControls}</div>
+          )}
         </div>
+        {!path && !extended && !isGa && !isMoney && (
+          <p
+            className="text-muted-foreground text-xs leading-relaxed"
+            data-traffic-basis
+          >
+            {range === 'today' &&
+              tab !== 'search' &&
+              m['admin.traffic.todayBasis']() + ' '}
+            {reportNotes[tab]()}
+          </p>
+        )}
         <TabsContent value="overview" className="min-w-0 space-y-4">
-          <QueryContent query={overview}>
-            {(data) => <TrafficKpis data={data} />}
-          </QueryContent>
+          {!extended && (
+            <QueryContent query={overview}>
+              {(data) => <TrafficKpis data={data} />}
+            </QueryContent>
+          )}
           <TrafficGrowthTimeline
-            initialRange={range}
+            comparison={
+              overview.isError ? undefined : overview.data?.todayComparison
+            }
+            range={growthRange}
             onOpenPage={openPage}
             refreshKey={overviewRefresh}
           />
-          {overview.data && !overview.isError && (
+          {!extended && overview.data && !overview.isError && (
             <TrafficOverview
               data={overview.data}
               choose={openPage}
@@ -804,9 +882,10 @@ function TrafficPage() {
           <div ref={pagesPanel} className="min-w-0">
             <Tabs
               value={pagesView}
-              onValueChange={(value) =>
-                setPagesView(value as keyof typeof pageViews)
-              }
+              onValueChange={(value) => {
+                setExtended(false);
+                setPagesView(value as keyof typeof pageViews);
+              }}
               className="min-w-0 flex-col gap-3"
             >
               <TrafficToolRow
@@ -857,7 +936,8 @@ function TrafficPage() {
                         <TrafficPageDetail
                           key={path}
                           path={path}
-                          range={range}
+                          range={growthRange}
+                          toolbarTarget={target}
                           onPage={openPage}
                           onBack={() => openPages('all')}
                           refresh={pageRefresh}
@@ -920,9 +1000,6 @@ function TrafficPage() {
                         setGaGroup(publicReportGroup(value) || undefined)
                       }
                     />
-                    <span className="text-muted-foreground text-xs">
-                      {m['admin.traffic.shell.gaDay']()}
-                    </span>
                   </>
                 )}
                 {isMoney && (

@@ -1,5 +1,9 @@
 import type { CrawlerEvent, CrawlerEventsResponse } from './crawler-types';
-import type { CrawlerStatus, TrafficRange } from './traffic-types';
+import {
+  utcDayStart,
+  type CrawlerStatus,
+  type TrafficRange,
+} from './traffic-types';
 
 export type CrawlerActivityScope = {
   family?: string;
@@ -43,7 +47,8 @@ export async function readCrawlerActivity(
   signal?.throwIfAborted();
   const { asOf, host, total, pageSize, startedAt } = first;
   const until = Date.parse(asOf);
-  const requestedStart = until - rangeMs[range];
+  const requestedStart =
+    range === 'today' ? utcDayStart(until) : until - rangeMs[range];
   const items: CrawlerEvent[] = [];
   const ids = new Set<string>();
   let since = first.since;
@@ -92,7 +97,14 @@ export async function readCrawlerActivity(
       data.total !== total ||
       data.asOf !== asOf ||
       !Number.isFinite(until) ||
-      !(start >= requestedStart && start < until) ||
+      !(
+        start >= requestedStart &&
+        (start < until ||
+          (range === 'today' &&
+            start === until &&
+            start === requestedStart &&
+            total === 0))
+      ) ||
       // The rolling retention floor can advance even with a pinned upper bound.
       (range === '30d' ? start < priorStart : start !== priorStart) ||
       start > before ||

@@ -11,7 +11,7 @@ import {
   type TrafficSearchReport,
   type TrafficSearchSummaryReport,
 } from '@/lib/traffic-search';
-import type { TrafficRange } from '@/lib/traffic-types';
+import type { RollingRange } from '@/lib/traffic-types';
 
 import { gaReport } from './ga-report';
 import { reportCredentials } from './google-connection';
@@ -26,12 +26,12 @@ import { scopes } from './google-transport';
 import { createSearchConsoleReader } from './search-console';
 
 const paths: readonly string[] = googleReportPaths;
-const ranges = ['24h', '7d', '30d'] as const satisfies readonly TrafficRange[];
+const ranges = ['24h', '7d', '30d'] as const satisfies readonly RollingRange[];
 const indexEndpoint =
   'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect';
 const performanceKey = (path: string) => `gsc:performance:${path}`;
 const inspectionKey = (path: string) => `gsc:inspection:${path}`;
-const gaKey = (range: TrafficRange, group?: string) =>
+const gaKey = (range: RollingRange, group?: string) =>
   `ga4:${range}:${group ?? 'all'}`;
 
 const count = z.number().int().nonnegative();
@@ -472,7 +472,7 @@ export async function getSyncedHistoryReport(
 }
 
 export async function getSyncedGaReport(
-  range: TrafficRange,
+  range: RollingRange,
   group?: string
 ): Promise<GaReport> {
   if (group !== undefined && !paths.includes(group))

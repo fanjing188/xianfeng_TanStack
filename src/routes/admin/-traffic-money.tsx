@@ -40,7 +40,7 @@ export function paymentReportError(error: unknown) {
   return m['admin.traffic.money.error']();
 }
 
-export function useTrafficMoney(range: TrafficRange, path?: string) {
+function useTrafficMoney(range: TrafficRange, path?: string) {
   return useQuery({
     queryKey:
       path === undefined
@@ -68,11 +68,10 @@ export function useTrafficMoney(range: TrafficRange, path?: string) {
   });
 }
 
-export function formatPaymentAmount(
+function formatPaymentAmount(
   locale: string,
   currency: string | null,
-  amount: number | null,
-  showCurrency = false
+  amount: number | null
 ) {
   if (currency === null || amount === null) return unavailable;
   const digits =
@@ -83,11 +82,6 @@ export function formatPaymentAmount(
   const format = new Intl.NumberFormat(locale, {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
-    ...(showCurrency && {
-      style: 'currency',
-      currency,
-      currencyDisplay: 'code',
-    }),
   });
   return format.format(amount / 10 ** digits);
 }
@@ -113,7 +107,7 @@ export function TrafficMoney({
     <section
       className={
         path
-          ? 'bg-card min-w-0 space-y-1 rounded-xl border px-3 py-2'
+          ? 'min-w-0 space-y-1'
           : 'bg-card min-w-0 space-y-5 rounded-xl border p-4'
       }
       aria-labelledby={titleId}
@@ -282,7 +276,10 @@ function RevenueTable({
               formatPaymentAmount(locale, row.currency, row.net),
             ];
             return (
-              <tr key={index} className="border-b last:border-0">
+              <tr
+                key={index}
+                className="hover:bg-muted/40 h-11 border-b whitespace-nowrap last:border-0"
+              >
                 <th scope="row" className="px-2 py-2 text-left font-normal">
                   {values[0]}
                 </th>

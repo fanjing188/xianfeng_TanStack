@@ -119,6 +119,7 @@ test('traffic page reports keep all page totals and scope the sparse hourly and 
   assert.deepEqual(all, {
     range: '24h',
     since,
+    until: '2026-12-19T18:00:00.000Z',
     pages: [
       { pathGroup: pricing, ...counts(6, 3, 0, 5, 13) },
       { pathGroup: '/', ...counts(2, 0, 4, 0, 1) },
@@ -181,6 +182,7 @@ test('traffic page reports keep all page totals and scope the sparse hourly and 
   assert.deepEqual(unobserved, {
     range: '24h',
     since,
+    until: '2026-12-19T18:00:00.000Z',
     pages: all.pages,
     hours: [],
     sources: [],
@@ -347,4 +349,57 @@ test('hour visitor estimates and leading source include only human rows', async 
     ]);
   const r = await service.getTrafficPages({ range: '24h' });
   assert.equal(r.hours[0].humanVisitors, 2);
+});
+
+test('source history preserves gaps and compares only complete adjacent UTC hours', async () => {
+  const { sourceTimelines } = await import('../src/lib/traffic-pages');
+  const at = (hour: number) =>
+    new Date(Date.UTC(2026, 11, 19, hour)).toISOString();
+  const series = sourceTimelines({
+    range: 'today',
+    since: at(0),
+    until: at(5),
+    channelHours: [3, 6, 0, 5, 99].flatMap((humanTotal, index) =>
+      humanTotal
+        ? [{ bucket: at(index), sourceHost: 'search.example', humanTotal }]
+        : []
+    ),
+  }).get('search.example')!;
+  assert.deepEqual(
+    series.map((row) => row.value),
+    [3, 6, undefined, 5, 99]
+  );
+  assert.deepEqual(
+    series.map((row) => row.previous),
+    [undefined, 3, undefined, undefined, undefined]
+  );
+  assert.deepEqual(
+    series.map((row) => row.ongoing),
+    [false, false, false, false, true]
+  );
+});
+
+test('source history excludes partial days and days missing a source observation from changes', async () => {
+  const { sourceTimelines } = await import('../src/lib/traffic-pages');
+  const at = (hour: number) =>
+    new Date(Date.UTC(2026, 11, 12, hour)).toISOString();
+  const series = sourceTimelines({
+    range: '7d',
+    since: at(12),
+    until: at(180),
+    channelHours: Array.from({ length: 168 }, (_, i) => ({
+      bucket: at(i + 12),
+      sourceHost: '',
+      humanTotal: 1,
+    })).filter(({ bucket }) => bucket !== at(73)),
+  }).get('')!;
+  assert.deepEqual(
+    series.map((row) => row.value),
+    [12, 24, 24, 23, 24, 24, 24, 12]
+  );
+  assert.deepEqual(
+    series.map((row) => row.previous),
+    [undefined, undefined, 24, undefined, undefined, 24, 24, undefined]
+  );
+  assert.equal(series.at(-1)?.ongoing, true);
 });

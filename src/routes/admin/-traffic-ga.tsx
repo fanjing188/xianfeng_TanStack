@@ -60,7 +60,11 @@ function GaTable<T>({
           <thead className="bg-muted/40 text-muted-foreground">
             <tr>
               {columns.map((column) => (
-                <th key={column} scope="col" className="px-3 py-2 font-medium">
+                <th
+                  key={column}
+                  scope="col"
+                  className="px-3 py-2 font-medium last:text-right"
+                >
                   {column}
                 </th>
               ))}
@@ -70,17 +74,17 @@ function GaTable<T>({
             {data.rows.map((entry) => {
               const { key, label, cells } = row(entry);
               return (
-                <tr key={key} className="border-t">
-                  <th
-                    scope="row"
-                    className="px-3 py-2 font-normal wrap-anywhere"
-                  >
+                <tr
+                  key={key}
+                  className="hover:bg-muted/40 h-11 border-t whitespace-nowrap"
+                >
+                  <th scope="row" className="px-3 py-1 font-normal">
                     {label}
                   </th>
                   {cells.map((cell, i) => (
                     <td
                       key={columns[i + 1]}
-                      className="px-3 py-2 wrap-anywhere tabular-nums"
+                      className="px-3 py-1 tabular-nums last:text-right"
                     >
                       {cell}
                     </td>
@@ -180,9 +184,10 @@ function GaSessionHistory() {
   );
 }
 
-export function useTrafficGa(range: TrafficRange, group?: string) {
+function useTrafficGa(range: TrafficRange, group?: string) {
   return useQuery({
     queryKey: ['admin-traffic-ga', range, group],
+    enabled: range !== 'today',
     queryFn: ({ signal }) => {
       const params = new URLSearchParams({ range });
       if (group !== undefined) params.set('group', group);
@@ -208,6 +213,12 @@ export function TrafficGa({
 }) {
   const heading = useId();
   const query = useTrafficGa(range, group);
+  if (range === 'today')
+    return (
+      <p className="text-muted-foreground text-sm">
+        {m['admin.traffic.todayGa']()}
+      </p>
+    );
   const data = query.data;
   const errorStatus =
     query.error instanceof ApiError ? query.error.httpStatus : undefined;
@@ -228,7 +239,7 @@ export function TrafficGa({
       aria-labelledby={heading}
       className={
         embedded
-          ? 'bg-card min-w-0 space-y-2 rounded-xl border px-3 py-2'
+          ? 'min-w-0 space-y-2'
           : 'bg-card min-w-0 space-y-4 rounded-xl border p-4'
       }
     >

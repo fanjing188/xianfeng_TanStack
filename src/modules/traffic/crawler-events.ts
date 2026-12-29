@@ -111,11 +111,17 @@ export function createCrawlerEventsReader(
       ? Math.min(current, requested)
       : current;
     const windowMs = (range === '24h' ? 1 : range === '30d' ? 30 : 7) * DAY_MS;
-    const lower = timeline
-      ? Date.parse(
-          windowStart(range === '24h' || range === '30d' ? range : '7d', until)
-        )
-      : until - windowMs;
+    const lower =
+      timeline || range === 'today'
+        ? Date.parse(
+            windowStart(
+              range === 'today' || range === '24h' || range === '30d'
+                ? range
+                : '7d',
+              until
+            )
+          )
+        : until - windowMs;
     const start = Math.max(current - RETENTION_MS, lower);
     const snapshot = new Date(until).toISOString();
     const since = new Date(start).toISOString();

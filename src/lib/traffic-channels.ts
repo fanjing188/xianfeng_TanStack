@@ -82,7 +82,10 @@ export function channelSeries(
     { bucket: string } & Record<Channel, number>
   >();
   for (const row of rows) {
-    const bucket = range === '24h' ? row.bucket : row.bucket.slice(0, 10);
+    const bucket =
+      range === 'today' || range === '24h'
+        ? row.bucket
+        : row.bucket.slice(0, 10);
     const point = points.get(bucket) ?? {
       bucket,
       search: 0,

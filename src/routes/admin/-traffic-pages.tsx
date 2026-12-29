@@ -1,11 +1,15 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import { apiGet } from '@/lib/api-client';
 import { crawlerGroups, pageInventory } from '@/lib/crawler-report';
 import type { CrawlerEventsResponse } from '@/lib/crawler-types';
 import { channelKeys, sourceInfo, type Channel } from '@/lib/traffic-channels';
-import type { TrafficPagesResponse } from '@/lib/traffic-pages';
+import {
+  sourceTimelines,
+  type SourcePoint,
+  type TrafficPagesResponse,
+} from '@/lib/traffic-pages';
 import type { TrafficRange } from '@/lib/traffic-types';
 import { m } from '@/paraglide/messages.js';
 import { Button } from '@/components/ui/button';
@@ -15,6 +19,7 @@ import {
   EmptyTraffic,
   emptyValue,
   ratio,
+  TrafficRateChange,
   TrafficTable,
 } from './-traffic-charts';
 import {
@@ -26,6 +31,7 @@ import {
 } from './-traffic-directory';
 import { channelLabels, SourceName } from './-traffic-source';
 import {
+  rangeLabels,
   toolbarControls,
   toolbarSelect,
   TrafficToolControls,
@@ -41,18 +47,16 @@ export function publicPagePath(path: string) {
 export function PublicPageLink({
   path,
   onOpen,
-  roomy = false,
 }: {
   path: string;
   onOpen?: () => void;
-  roomy?: boolean;
 }) {
   return publicPagePath(path) && onOpen ? (
     <button
       type="button"
       title={path}
       data-public-page-link
-      className={`inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 text-left text-blue-600 underline-offset-4 hover:text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-blue-400 dark:hover:text-blue-300 ${roomy ? 'min-h-11' : ''}`}
+      className={`inline-flex min-h-8 max-w-full min-w-0 cursor-pointer items-center gap-1 text-left text-blue-600 underline-offset-4 hover:text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-blue-400 dark:hover:text-blue-300`}
       onClick={onOpen}
     >
       <code className="min-w-0 truncate">{path}</code>
@@ -102,11 +106,17 @@ export function ScopeSelect({
     </select>
   );
 }
+// Missing observations and bot-only rows sort after a measured zero rate.
+function engagement(row?: { humanTotal: number; humanEngaged: number }) {
+  return row?.humanTotal ? row.humanEngaged / row.humanTotal : -1;
+}
+
 function columns() {
   return [
     m['admin.traffic.requests'](),
     m['admin.traffic.humans'](),
     m['admin.traffic.engaged'](),
+    m['admin.traffic.engagement_rate'](),
     m['admin.traffic.class.bot_search'](),
     m['admin.traffic.class.bot_ai'](),
     m['admin.traffic.reports.other'](),
@@ -122,6 +132,7 @@ function counts(
         row.requests,
         row.humanTotal,
         row.humanEngaged,
+        ratio(row.humanEngaged, row.humanTotal),
         row.botSearch,
         row.botAi,
         row.other,
@@ -143,6 +154,7 @@ export function PagesTable({
     | 'share'
     | 'humanTotal'
     | 'humanEngaged'
+    | 'engagement'
     | 'botSearch'
     | 'botAi'
     | 'other'
@@ -152,14 +164,25 @@ export function PagesTable({
   const paths = new Set([...inventory.map((p) => p.path), ...rows.keys()]);
   const metric = order === 'share' ? 'requests' : order;
   const term = search.trim().toLowerCase();
+  const score = (path: string) => {
+    const row = rows.get(path);
+    return metric === 'engagement' ? engagement(row) : (row?.[metric] ?? -1);
+  };
   const items = [...paths]
     .filter((path) => path.toLowerCase().includes(term))
-    .sort(
-      (a, b) => (rows.get(b)?.[metric] ?? -1) - (rows.get(a)?.[metric] ?? -1)
-    );
-  const [requests, humans, engaged, botSearch, botAi, other] = columns();
+    .sort((a, b) => score(b) - score(a));
+  const [requests, humans, engaged, rate, botSearch, botAi, other] = columns();
   const share = m['admin.traffic.directory.requestShare']();
-  const names = [requests, share, humans, engaged, botSearch, botAi, other];
+  const names = [
+    requests,
+    share,
+    humans,
+    engaged,
+    rate,
+    botSearch,
+    botAi,
+    other,
+  ];
   const values = (path: string) => {
     const row = rows.get(path);
     const [requests, ...rest] = counts(row);
@@ -183,6 +206,7 @@ export function PagesTable({
               ['share', share],
               ['humanTotal', humans],
               ['humanEngaged', engaged],
+              ['engagement', rate],
               ['botSearch', botSearch],
               ['botAi', botAi],
               ['other', other],
@@ -198,6 +222,7 @@ export function PagesTable({
       {items.length ? (
         <TrafficTable
           title={m['admin.traffic.directory.allPages']()}
+          numeric={names.map((_, i) => i + 1)}
           columns={[m['admin.traffic.reports.name'](), ...names]}
           rows={items.map((path) => ({
             key: path,
@@ -228,38 +253,75 @@ export function SourceTable(props: SourceDirectoryProps) {
   return <SourceDirectory key={props.initialChannel ?? ''} {...props} />;
 }
 
-function observedSourceHours(data: TrafficPagesResponse) {
-  const sources = new Map<string, Map<string, number>>();
-  for (const { sourceHost, humanTotal, bucket } of data.channelHours) {
-    const time =
-      data.range === '24h'
-        ? bucket.slice(0, 13).replace('T', ' ') + ':00'
-        : bucket.slice(0, 10);
-    const points = sources.get(sourceHost) ?? new Map<string, number>();
-    points.set(time, (points.get(time) ?? 0) + humanTotal);
-    sources.set(sourceHost, points);
-  }
-  return sources;
-}
-
-function SourceTrend({ points }: { points?: ReadonlyMap<string, number> }) {
-  if (!points?.size) return emptyValue;
-  const max = Math.max(...points.values());
+function SourceTrend({ points }: { points?: SourcePoint[] }) {
+  if (!points?.length) return emptyValue;
+  const max = Math.max(1, ...points.map(({ value }) => value ?? 0));
   return (
     <span
       className="inline-flex h-5 w-20 items-end gap-px"
       aria-label={m['admin.traffic.directory.observedTrend']()}
       role="img"
     >
-      {[...points.entries()].map(([time, value]) => (
+      {points.map(({ bucket, value, ongoing }) => (
         <span
-          key={time}
-          title={`${time} UTC · ${count(value)}`}
-          className="bg-primary/70 min-w-0 flex-1 rounded-t-sm"
-          style={{ height: `${(value / max) * 100}%` }}
+          key={bucket}
+          title={`${bucket.slice(0, 16).replace('T', ' ')} UTC · ${value === undefined ? emptyValue : count(value)}`}
+          className={`min-w-0 flex-1 rounded-t-sm ${ongoing ? 'bg-sky-600/40' : 'bg-sky-600/80'}`}
+          style={{ height: value ? `max(2px, ${(value / max) * 100}%)` : 0 }}
         />
       ))}
     </span>
+  );
+}
+
+function SourceHistory({
+  points,
+  hourly,
+}: {
+  points: SourcePoint[];
+  hourly: boolean;
+}) {
+  return (
+    <div
+      data-source-history
+      className="min-w-0 overflow-hidden rounded-lg border"
+    >
+      <TrafficTable
+        embedded
+        title={m['admin.traffic.directory.observedTrend']()}
+        numeric={[1, 2]}
+        columns={[
+          m['admin.traffic.directory.time'](),
+          m['admin.traffic.humans'](),
+          hourly
+            ? m['admin.traffic.directory.hourChange']()
+            : m['admin.traffic.directory.dayChange'](),
+        ]}
+        rows={points
+          .slice()
+          .reverse()
+          .map(({ bucket, value, previous, ongoing }) => ({
+            key: bucket,
+            cells: [
+              <time dateTime={bucket} title={bucket}>
+                {hourly
+                  ? bucket.slice(5, 16).replace('T', ' ')
+                  : bucket.slice(0, 10)}
+              </time>,
+              value ?? emptyValue,
+              ongoing ? (
+                <span className="text-muted-foreground text-xs">
+                  {m['admin.traffic.directory.ongoing']()}
+                </span>
+              ) : value === undefined ? (
+                emptyValue
+              ) : (
+                <TrafficRateChange current={value} previous={previous} />
+              ),
+            ],
+          }))}
+      />
+    </div>
   );
 }
 
@@ -271,7 +333,7 @@ function SourceDirectory({
   const [search, setSearch] = useState('');
   const [channel, setChannel] = useState<Channel | ''>(initialChannel ?? '');
   const [order, setOrder] = useState<
-    'humanTotal' | 'requests' | 'humanEngaged'
+    'humanTotal' | 'requests' | 'humanEngaged' | 'engagement'
   >('humanTotal');
   const [selected, setSelected] = useState<string>();
   const base = data.hours.reduce((sum, r) => sum + r.humanTotal, 0);
@@ -280,6 +342,7 @@ function SourceDirectory({
   const hosts = data.sources.map((r) => ({
     ...r,
     ...sourceInfo(r.sourceHost),
+    engagement: engagement(r),
   }));
   const items = hosts
     .filter(
@@ -293,19 +356,29 @@ function SourceDirectory({
       (a, b) => b[order] - a[order] || a.sourceHost.localeCompare(b.sourceHost)
     );
   const detail = hosts.find((row) => row.sourceHost === selected);
-  const series = observedSourceHours(data);
-  const [requests, humans, engaged, botSearch, botAi, other] = columns();
+  const series = useMemo(() => sourceTimelines(data), [data]);
+  const [requests, humans, engaged, rate, botSearch, botAi, other] = columns();
   const share = m['admin.traffic.reports.part']();
   const metrics = (row: TrafficPagesResponse['sources'][number]) => [
     row.humanTotal,
     ratio(row.humanTotal, base),
     row.requests,
     row.humanEngaged,
+    ratio(row.humanEngaged, row.humanTotal),
     row.botSearch,
     row.botAi,
     row.other,
   ];
-  const names = [humans, share, requests, engaged, botSearch, botAi, other];
+  const names = [
+    humans,
+    share,
+    requests,
+    engaged,
+    rate,
+    botSearch,
+    botAi,
+    other,
+  ];
   const observed = m['admin.traffic.directory.observedTrend']();
   return (
     <div className="min-w-0 space-y-3">
@@ -342,12 +415,12 @@ function SourceDirectory({
               ['humanTotal', humans],
               ['requests', requests],
               ['humanEngaged', engaged],
+              ['engagement', rate],
             ]}
           />
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             onClick={() => {
               setSearch('');
               setChannel('');
@@ -381,6 +454,7 @@ function SourceDirectory({
       {items.length ? (
         <TrafficTable
           title={m['admin.traffic.reports.sources']()}
+          numeric={names.map((_, i) => i + 2)}
           columns={[
             m['admin.traffic.reports.host'](),
             m['admin.traffic.reports.channel'](),
@@ -419,39 +493,46 @@ function SourceDirectory({
       {detail && (
         <DirectoryDetail
           title={<SourceName host={detail.sourceHost} />}
-          description={`${channelLabels[detail.channel]()} · ${data.range}`}
+          description={[
+            channelLabels[detail.channel](),
+            rangeLabels[data.range](),
+            scopedPath,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
           close={() => setSelected(undefined)}
         >
-          <DirectoryMetrics names={names} values={metrics(detail)} />
-          {scopedPath ? (
-            <p>
-              {m['admin.traffic.reports.scope']()}: <code>{scopedPath}</code>
-            </p>
+          {detail.humanTotal > 0 ? (
+            <DirectoryMetrics
+              names={[humans, share, engaged, rate]}
+              values={[
+                detail.humanTotal,
+                ratio(detail.humanTotal, base),
+                detail.humanEngaged,
+                ratio(detail.humanEngaged, detail.humanTotal),
+              ]}
+            />
           ) : (
-            <p className="text-muted-foreground">
-              {m['admin.traffic.directory.noSourcesByPath']()}
+            <DirectoryMetrics
+              names={[requests, botSearch, botAi, other]}
+              values={[
+                detail.requests,
+                detail.botSearch,
+                detail.botAi,
+                detail.other,
+              ]}
+            />
+          )}
+          {series.has(detail.sourceHost) ? (
+            <SourceHistory
+              points={series.get(detail.sourceHost) ?? []}
+              hourly={data.range === 'today' || data.range === '24h'}
+            />
+          ) : (
+            <p className="text-muted-foreground text-sm">
+              {m['admin.traffic.directory.noHistory']()}
             </p>
           )}
-          <div className="space-y-2">
-            <h3 className="font-semibold">{observed} · UTC</h3>
-            {series.has(detail.sourceHost) ? (
-              <dl className="divide-y rounded-lg border px-3">
-                {[...(series.get(detail.sourceHost) ?? [])]
-                  .reverse()
-                  .map(([time, value]) => (
-                    <div
-                      key={time}
-                      className="flex justify-between gap-2 py-2 tabular-nums"
-                    >
-                      <dt>{time}</dt>
-                      <dd>{count(value)}</dd>
-                    </div>
-                  ))}
-              </dl>
-            ) : (
-              <p className="text-muted-foreground">{emptyValue}</p>
-            )}
-          </div>
         </DirectoryDetail>
       )}
     </div>
@@ -521,6 +602,7 @@ export function Observations({
       </p>
       <TrafficTable
         embedded
+        numeric={hasDuration ? [3, 4] : [3]}
         title={m['admin.traffic.reports.events']()}
         columns={[
           m['admin.traffic.reports.when'](),
@@ -533,7 +615,11 @@ export function Observations({
         rows={data.items.map((e) => ({
           key: e.id,
           cells: [
-            e.observedAt.slice(0, 19).replace('T', ' '),
+            <time dateTime={e.observedAt} title={e.observedAt}>
+              {e.observedAt
+                .slice(range === 'today' ? 11 : 5, 19)
+                .replace('T', ' ')}
+            </time>,
             e.family,
             e.safePath,
             e.method + ' ' + e.statusCode,

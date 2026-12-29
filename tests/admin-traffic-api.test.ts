@@ -19,6 +19,7 @@ const operations = [
     valid: 'range=24h',
     invalid: [
       'range=60d',
+      'view=growth&range=today&granularity=day',
       'range=90d',
       'unknown=1',
       'view=growth&range=90d&granularity=hour',
@@ -31,6 +32,7 @@ const operations = [
     valid: 'range=30d',
     invalid: [
       'range=1h',
+      'view=geo&range=today',
       'page=1',
       'view=timeline&range=90d',
       'view=geo&from=2026-01-01T00:10:00Z&to=2026-01-01T01:00:00Z',
@@ -67,6 +69,7 @@ for (const { key } of operations) {
     assert.equal(operation.path, `/api/admin/analytics/traffic/${key}`);
     assert.equal(operation.permission, permission);
     assert.ok(operation.schema.safeParse({}).success);
+    assert.ok(operation.schema.safeParse({ range: 'today' }).success);
   });
 }
 

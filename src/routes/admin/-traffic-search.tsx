@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { X } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
 
 import { apiGet } from '@/lib/api-client';
@@ -25,25 +26,20 @@ import {
   ChartTooltipContent,
 } from '@/components/ui/chart';
 import { Input } from '@/components/ui/input';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
-import { count, EmptyTraffic } from './-traffic-charts';
+import { count, TrafficChange, TrafficTable } from './-traffic-charts';
 import {
   trafficAccessMessage,
-  trafficAccessStatus,
   TrafficHistoryNotice,
   useTrafficHistory,
 } from './-traffic-history';
 import { PublicPageLink, publicPagePath } from './-traffic-pages';
-import { toolbarControls, TrafficToolControls } from './-traffic-toolbar';
+import {
+  toolbarControls,
+  toolbarSelect,
+  TrafficToolControls,
+} from './-traffic-toolbar';
 
 const statusText = {
   not_configured: m['admin.traffic.search.not_configured'],
@@ -89,8 +85,6 @@ const tabs = [
   ['index', m['admin.traffic.search.tab_index']],
 ] as const;
 type SortMetric = keyof SearchMetrics;
-const sortClass =
-  'border-input bg-background h-8 max-w-full rounded-lg border px-2 text-sm';
 
 function MetricSort({
   value,
@@ -103,7 +97,7 @@ function MetricSort({
     <label className="flex flex-wrap items-center gap-2 text-xs">
       {m['admin.traffic.v12.search.sort']()}
       <select
-        className={sortClass}
+        className={toolbarSelect}
         value={value}
         onChange={(event) => onChange(event.target.value as SortMetric)}
       >
@@ -149,6 +143,26 @@ function formatMetric(
         ? `+${text}`
         : text
     : text;
+}
+
+function SearchChange({
+  metric,
+  delta,
+}: {
+  metric: keyof SearchMetrics;
+  delta: number | null;
+}) {
+  const text = formatMetric(metric, delta, true);
+  return (
+    <TrafficChange
+      value={delta === null ? null : Number(text)}
+      text={
+        metric === 'ctr' && delta !== null
+          ? m['admin.traffic.search.points']({ value: text })
+          : text
+      }
+    />
+  );
 }
 
 function periodNote(
@@ -263,7 +277,7 @@ function Performance({
           </thead>
           <tbody>
             {periods.map((period, index) => (
-              <tr key={index}>
+              <tr key={index} className="h-11">
                 <th
                   scope="row"
                   className="border-b px-2 py-1.5 font-medium whitespace-nowrap"
@@ -274,20 +288,19 @@ function Performance({
               </tr>
             ))}
             {compare && current.metrics && previous.metrics && (
-              <tr className="text-muted-foreground">
+              <tr className="text-muted-foreground h-11">
                 <th scope="row" className="border-b px-2 py-1.5 font-medium">
                   {m['admin.traffic.search.change']()}
                 </th>
                 {metrics.map(([key]) => (
                   <td key={key} className={numericCell}>
-                    {formatMetric(
-                      key,
-                      searchMetricDelta(
+                    <SearchChange
+                      metric={key}
+                      delta={searchMetricDelta(
                         current.metrics?.[key] ?? null,
                         previous.metrics?.[key] ?? null
-                      ),
-                      true
-                    )}
+                      )}
+                    />
                   </td>
                 ))}
               </tr>
@@ -349,37 +362,38 @@ function Queries({
     );
   }
   return (
-    <div className="min-w-0 space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="@container/keywords min-w-0 space-y-2">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @min-[26rem]/keywords:flex @min-[26rem]/keywords:flex-wrap">
         <h3 className="text-sm font-medium">
           {m['admin.traffic.search.queries']()}
         </h3>
-        {(!flat ||
-          periods.some((period) => period.queriesStatus === 'limited')) && (
-          <span className={description}>
-            {m['admin.traffic.search.query_note']()}
-          </span>
-        )}
-        <Input
-          type="search"
-          aria-label={filterLabel}
-          placeholder={filterLabel}
-          className="min-w-0 flex-1 sm:max-w-64"
-          value={keyword}
-          onChange={(event) => onKeyword(event.target.value)}
-        />
-        {keyword && (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => onKeyword('')}
-          >
-            {m['admin.traffic.search.keyword_clear']()}
-          </Button>
-        )}
+        <div className="col-span-full row-start-2 flex min-w-0 items-center gap-1 @min-[26rem]/keywords:ml-auto @min-[26rem]/keywords:max-w-64 @min-[26rem]/keywords:flex-1">
+          <Input
+            type="search"
+            aria-label={filterLabel}
+            placeholder={filterLabel}
+            className="min-w-0 flex-1 [&::-webkit-search-cancel-button]:hidden"
+            value={keyword}
+            onChange={(event) => onKeyword(event.target.value)}
+          />
+          {keyword && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              aria-label={m['admin.traffic.search.keyword_clear']()}
+              onClick={() => onKeyword('')}
+            >
+              <X aria-hidden />
+            </Button>
+          )}
+        </div>
         <MetricSort value={sort} onChange={setSort} />
       </div>
+      {(!flat ||
+        periods.some((period) => period.queriesStatus === 'limited')) && (
+        <p className={description}>{m['admin.traffic.search.query_note']()}</p>
+      )}
       {periods.map((period, index) => {
         const note = periodNote(period.queriesStatus, true);
         if (flat && !note) return null;
@@ -404,7 +418,11 @@ function Queries({
             <thead>
               {compare && (
                 <tr>
-                  <th scope="col" rowSpan={2} className={cell}>
+                  <th
+                    scope="col"
+                    rowSpan={2}
+                    className={`${cell} bg-card sticky left-0`}
+                  >
                     {m['admin.traffic.search.query']()}
                   </th>
                   {periodLabels.map((label) => (
@@ -421,7 +439,7 @@ function Queries({
               )}
               <tr>
                 {!compare && (
-                  <th scope="col" className={cell}>
+                  <th scope="col" className={`${cell} bg-card sticky left-0`}>
                     {m['admin.traffic.search.query']()}
                   </th>
                 )}
@@ -431,9 +449,20 @@ function Queries({
             </thead>
             <tbody>
               {queries.map(({ query, current, previous }) => (
-                <tr key={query} className="hover:bg-muted/50">
-                  <th scope="row" className="border-b px-2 py-1.5 font-medium">
-                    <bdi>{query}</bdi>
+                <tr
+                  key={query}
+                  className="hover:bg-muted/50 h-11 whitespace-nowrap"
+                >
+                  <th
+                    scope="row"
+                    className="bg-card sticky left-0 border-b px-2 py-1.5 font-medium"
+                  >
+                    <bdi
+                      title={query}
+                      className="block max-w-[40vw] overflow-x-auto sm:max-w-96"
+                    >
+                      {query}
+                    </bdi>
                   </th>
                   <MetricCells values={current} />
                   {compare && <MetricCells values={previous} />}
@@ -452,11 +481,7 @@ function Queries({
   );
 }
 
-export function IndexStatusBadge({
-  inspection,
-}: {
-  inspection: SearchInspection;
-}) {
+function IndexStatusBadge({ inspection }: { inspection: SearchInspection }) {
   const verdict =
     inspection.status === 'ok' ? inspection.verdict : 'VERDICT_UNSPECIFIED';
   return (
@@ -669,7 +694,9 @@ export function TrafficSearch({
 
   return (
     <section
-      className="min-w-0 space-y-3 rounded-xl border p-3"
+      className={
+        flat ? 'min-w-0 space-y-3' : 'min-w-0 space-y-3 rounded-xl border p-3'
+      }
       aria-busy={query.isFetching}
     >
       {flat ? (
@@ -734,7 +761,7 @@ export function TrafficSearch({
   );
 }
 
-export function useTrafficSearch(path: string) {
+function useTrafficSearch(path: string) {
   return useQuery({
     queryKey: ['traffic-search-console', path],
     queryFn: ({ signal }) =>
@@ -904,9 +931,6 @@ export function TrafficSearchOverview({
             <MetricSort value={sort} onChange={setSort} />
           </>
         )}
-        <span className="text-muted-foreground text-xs">
-          {m['admin.traffic.shell.gscWindow']()}
-        </span>
       </div>
     </TrafficToolControls>
   );
@@ -918,18 +942,8 @@ export function TrafficSearchOverview({
       </>
     );
   if (!report || report.status !== 'ok') {
-    const status = trafficAccessStatus(query.error);
     return (
       <>
-        <TrafficHistoryNotice
-          title={m['admin.traffic.v12.search.trend']()}
-          status={
-            status ??
-            (report?.status === 'not_configured'
-              ? 'not_configured'
-              : 'unavailable')
-          }
-        />
         {controls}
         <div
           role="status"
@@ -1002,7 +1016,7 @@ export function TrafficSearchOverview({
                         className="text-muted-foreground ml-1 text-xs"
                         aria-label={m['admin.traffic.search.change']()}
                       >
-                        ({formatMetric(key, delta, true)})
+                        <SearchChange metric={key} delta={delta} />
                       </span>
                     )}
                 </span>
@@ -1033,62 +1047,15 @@ function SearchPagesTable({
   rows: { path: string; cells: ReactNode[] }[];
   onOpen: (path: string) => void;
 }) {
-  const title = m['admin.traffic.v12.search.pages']();
   return (
-    <section className="min-w-0 rounded-xl border p-3 sm:p-4">
-      <h2 className="font-semibold">{title}</h2>
-      {rows.length ? (
-        <Table role="table" aria-label={title} className="block sm:table">
-          <TableHeader
-            role="rowgroup"
-            className="sr-only sm:not-sr-only sm:table-header-group"
-          >
-            <TableRow role="row">
-              {columns.map((column) => (
-                <TableHead key={column} scope="col" role="columnheader">
-                  {column}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody role="rowgroup" className="block sm:table-row-group">
-            {rows.map(({ path, cells }) => (
-              <TableRow
-                key={path}
-                role="row"
-                className="grid gap-2 py-3 sm:table-row sm:py-0"
-                onClick={(event) => {
-                  if (
-                    publicPagePath(path) &&
-                    event.target instanceof Element &&
-                    !event.target.closest('button')
-                  ) {
-                    onOpen(path);
-                  }
-                }}
-              >
-                {cells.map((value, index) => (
-                  <TableCell
-                    key={columns[index]}
-                    role="cell"
-                    className="grid grid-cols-[2fr_3fr] gap-2 px-0 py-0 whitespace-normal sm:table-cell sm:px-3 sm:py-3 sm:whitespace-nowrap"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="text-muted-foreground min-w-0 text-xs wrap-anywhere sm:hidden"
-                    >
-                      {columns[index]}
-                    </span>
-                    <div className="min-w-0 wrap-anywhere">{value}</div>
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      ) : (
-        <EmptyTraffic />
-      )}
-    </section>
+    <TrafficTable
+      title={m['admin.traffic.v12.search.pages']()}
+      columns={columns}
+      numeric={columns.map((_, index) => index).slice(3)}
+      rows={rows.map(({ path, cells }) => ({ key: path, cells }))}
+      onRowOpen={(path) => {
+        if (publicPagePath(path)) onOpen(path);
+      }}
+    />
   );
 }

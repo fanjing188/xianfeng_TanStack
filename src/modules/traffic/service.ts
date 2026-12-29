@@ -47,7 +47,7 @@ import type {
   TrafficTier,
 } from '@/lib/traffic-types';
 
-import { hourWindow, rangeHours, windowStart } from './hour-window';
+import { hourWindow, windowStart } from './hour-window';
 import { boundedInteger } from './pagination';
 
 const HOUR = 3_600_000;
@@ -623,12 +623,25 @@ export async function getTrafficOverview({
   await flushTrafficBuffer();
   const { since, until } = hourWindow(range);
   const dateBucket =
-    range === '24h'
+    range === 'today' || range === '24h'
       ? stat.hourBucket
       : sql<string>`substr(${stat.hourBucket}, 1, 10)`;
   const scope = and(gte(stat.hourBucket, since), lt(stat.hourBucket, until));
   const database = db();
-  const [timeline, pages, countries, sources, devices]: [
+  const closedUntil = Date.parse(until) - HOUR;
+  const start = Date.parse(since);
+  // Only the timeline needs yesterday. Keep the other four reports scoped to today.
+  const timelineScope =
+    range === 'today' && closedUntil > start
+      ? or(
+          scope,
+          and(
+            gte(stat.hourBucket, iso(start - DAY)),
+            lt(stat.hourBucket, iso(closedUntil - DAY))
+          )
+        )
+      : scope;
+  const [observations, pages, countries, sources, devices]: [
     (CountRow & { bucket: string })[],
     (CountRow & { pathGroup: string })[],
     (CountRow & { country: string })[],
@@ -638,7 +651,7 @@ export async function getTrafficOverview({
     database
       .select({ ...metrics, bucket: dateBucket })
       .from(stat)
-      .where(scope)
+      .where(timelineScope)
       .groupBy(dateBucket, stat.trafficClass),
     database
       .select({ ...metrics, pathGroup: stat.pathGroup })
@@ -661,18 +674,44 @@ export async function getTrafficOverview({
       .where(scope)
       .groupBy(stat.deviceType, stat.trafficClass),
   ]);
+  const timeline =
+    range === 'today'
+      ? observations.filter((row) => row.bucket >= since)
+      : observations;
+  const previous =
+    range === 'today' ? observations.filter((row) => row.bucket < since) : [];
+  const priorHours = grouped(previous, (row) => row.bucket);
   const totals = countClasses(timeline);
   const requests = sumRows(timeline, (row) => row.requests);
   const uniqueVisitors = sumRows(timeline, (row) => row.uniqueVisitors);
   const series = grouped(timeline, (row) => row.bucket);
   const buckets = new Set<string>();
-  for (let i = 0; i < rangeHours[range]; i++) {
-    const time = iso(Date.parse(since) + i * HOUR);
-    buckets.add(range === '24h' ? time : time.slice(0, 10));
+  const end = Date.parse(until);
+  for (let at = Date.parse(since); at < end; at += HOUR) {
+    const time = iso(at);
+    buckets.add(
+      range === 'today' || range === '24h' ? time : time.slice(0, 10)
+    );
   }
   return {
     range,
     since,
+    ...(range === 'today' && {
+      todayComparison: {
+        hours: (closedUntil - start) / HOUR,
+        currentHours: [...series.keys()].filter(
+          (bucket) => Date.parse(bucket) < closedUntil
+        ).length,
+        previousHours: priorHours.size,
+        previousHumans: Object.fromEntries(
+          [...priorHours].map(([time, rows]) => [
+            time.slice(11, 13),
+            humanTotal(countClasses(rows)),
+          ])
+        ),
+        previous: countClasses(previous),
+      },
+    }),
     totals: {
       ...totals,
       requests,
@@ -854,6 +893,7 @@ export async function getTrafficPages({
   return {
     range,
     since,
+    until,
     pages: pageRows.map((row) => ({
       pathGroup: row.pathGroup,
       ...pageReportCounts(row),
@@ -878,7 +918,7 @@ export async function getTrafficBots({
   range: TrafficRange;
 }): Promise<TrafficBotsResponse> {
   await flushTrafficBuffer();
-  const since = windowStart(range);
+  const { since, until } = hourWindow(range);
   const samplesSince = sampleWindowStart(since);
   const [bots, networks]: [
     {
@@ -918,6 +958,7 @@ export async function getTrafficBots({
       .where(
         and(
           gte(stat.hourBucket, since),
+          lt(stat.hourBucket, until),
           inArray(stat.trafficClass, [
             'bot_search',
             'bot_ai',
@@ -939,6 +980,7 @@ export async function getTrafficBots({
       .where(
         and(
           gte(log.createdAt, samplesSince),
+          lt(log.createdAt, until),
           inArray(log.trafficClass, ['suspected_bot', 'bot_automated'])
         )
       )
@@ -1003,6 +1045,7 @@ export async function getTrafficBots({
           and(
             eq(log.networkHash, network.networkHash),
             gte(log.createdAt, samplesSince),
+            lt(log.createdAt, until),
             inArray(log.trafficClass, ['suspected_bot', 'bot_automated'])
           )
         )
@@ -1087,7 +1130,7 @@ export async function getTrafficFunnel({
   pathGroup?: string;
 }): Promise<TrafficFunnelResponse> {
   await flushTrafficBuffer();
-  const since = windowStart(range);
+  const { since, until } = hourWindow(range);
   const date = new Date(since);
   const matchSource =
     source === '(direct)' || source === 'direct' ? '' : source;
@@ -1121,6 +1164,7 @@ export async function getTrafficFunnel({
       .where(
         and(
           gte(when, date),
+          lt(when, new Date(until)),
           isNull(order.deletedAt),
           ne(order.status, 'deleted'),
           nonRenewal,
@@ -1147,6 +1191,7 @@ export async function getTrafficFunnel({
       .where(
         and(
           gte(stat.hourBucket, since),
+          lt(stat.hourBucket, until),
           matchSource === undefined
             ? undefined
             : eq(stat.sourceHost, matchSource),
@@ -1167,6 +1212,7 @@ export async function getTrafficFunnel({
           .where(
             and(
               gte(promotionReservation.created, since),
+              lt(promotionReservation.created, until),
               ne(promotionReservation.campaign, 'paid'),
               inArray(promotionReservation.state, ['held', 'success'])
             )
@@ -1177,7 +1223,12 @@ export async function getTrafficFunnel({
           .select(account)
           .from(user)
           .where(
-            and(gte(user.createdAt, date), eq(user.type, 'user'), countryFilter)
+            and(
+              gte(user.createdAt, date),
+              lt(user.createdAt, new Date(until)),
+              eq(user.type, 'user'),
+              countryFilter
+            )
           )
           .groupBy(user.utmSource, user.referrer, user.country),
     pathGroup ? [] : ordersBy(order.createdAt),

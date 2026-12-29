@@ -47,35 +47,22 @@ export function TrafficToolControls({
   return target ? createPortal(children, target) : children;
 }
 
-export function TrafficPeriod({
-  since,
-  compact = false,
-}: {
-  since?: string;
-  compact?: boolean;
-}) {
+export const rangeLabels = {
+  today: m['admin.traffic.today'],
+  '24h': m['admin.analytics.range_24h'],
+  '7d': m['admin.analytics.range_7d'],
+  '30d': m['admin.analytics.range_30d'],
+};
+
+export function TrafficPeriod({ since }: { since?: string }) {
   if (!since) return null;
   return (
     <span
       data-period
-      title={
-        compact
-          ? `${m['admin.traffic.shell.since']()} ${trafficDate(since)} UTC`
-          : undefined
-      }
-      className={`text-muted-foreground bg-muted/60 inline-flex max-w-full gap-x-1 rounded px-2 py-1 text-xs tabular-nums ${compact ? 'shrink-0 whitespace-nowrap' : 'flex-wrap'}`}
+      className="text-muted-foreground inline-flex max-w-full flex-wrap gap-x-1 text-xs tabular-nums"
     >
-      {compact ? (
-        <span className="sr-only sm:not-sr-only">
-          {m['admin.traffic.shell.since']()}
-        </span>
-      ) : (
-        m['admin.traffic.shell.since']()
-      )}
-      <time dateTime={since}>
-        {compact ? since.slice(0, 10) : trafficDate(since)}
-      </time>{' '}
-      UTC
+      {m['admin.traffic.shell.since']()}
+      <time dateTime={since}>{trafficDate(since)}</time> UTC
     </span>
   );
 }

@@ -1,6 +1,11 @@
 import type { Channel } from './traffic-channels';
+import {
+  trafficRanges,
+  utcDayStart,
+  type TodayCoverage,
+} from './traffic-types';
 
-export const growthRanges = ['24h', '7d', '30d', '90d'] as const;
+export const growthRanges = [...trafficRanges, '90d'] as const;
 export const growthGranularities = ['hour', 'day'] as const;
 export type GrowthRange = (typeof growthRanges)[number];
 export type GrowthGranularity = (typeof growthGranularities)[number];
@@ -44,6 +49,7 @@ export type GrowthSourceRow = {
   humanEngaged: number;
   /** Null when the comparison scope lacks traffic observations. */
   previousHumanTotal: number | null;
+  /** Today uses only elapsed, fully observed hours on both days. */
   deltaHuman: number | null;
   /** Null when the baseline is absent or zero. */
   deltaRate: number | null;
@@ -71,6 +77,8 @@ export type TrafficGrowthResponse = {
   previousUntil: string;
   /** Coverage of the comparison used for the attribution rows. */
   hasPreviousData: boolean;
+  /** Only for a single page's full UTC day, independent of source ranking limits. */
+  todayComparison?: TodayCoverage;
   sourcesTruncated: boolean;
   topSources: string[];
   topPages: string[];
@@ -95,7 +103,7 @@ export type DailyPaymentsReport = {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const rangeDays: Record<GrowthRange, number> = {
+const rangeDays: Record<Exclude<GrowthRange, 'today'>, number> = {
   '24h': 1,
   '7d': 7,
   '30d': 30,
@@ -106,7 +114,7 @@ export function growthGranularity(
   range: GrowthRange,
   requested?: GrowthGranularity
 ): GrowthGranularity {
-  if (range === '24h') return 'hour';
+  if (range === 'today' || range === '24h') return 'hour';
   return range === '7d' && requested === 'hour' ? 'hour' : 'day';
 }
 
@@ -119,7 +127,8 @@ export function growthWindow(
   const granularity = growthGranularity(range, requested);
   const bucketMs = granularity === 'hour' ? HOUR : DAY;
   const until = (Math.floor(now / bucketMs) + 1) * bucketMs;
-  const windowMs = rangeDays[range] * DAY;
+  const windowMs =
+    range === 'today' ? until - utcDayStart(now) : rangeDays[range] * DAY;
   const since = until - windowMs;
   return {
     granularity,

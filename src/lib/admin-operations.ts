@@ -15,6 +15,7 @@ import {
   growthGranularity,
   growthRanges,
 } from './traffic-growth';
+import { rollingRanges, trafficRanges } from './traffic-types';
 
 // The shared contract for REST, MCP, documentation, and permission discovery.
 const id = z.string().min(1).max(191);
@@ -64,7 +65,7 @@ const funnelDimensions = [
   'country',
 ] as const;
 const funnelDimension = z.enum(funnelDimensions);
-const trafficRange = z.enum(['24h', '7d', '30d']).optional();
+const trafficRange = z.enum(trafficRanges).optional();
 const growthRange = z.enum(growthRanges).optional();
 const growthGranularityInput = z.enum(growthGranularities).optional();
 const growthBucketInput = z
@@ -176,7 +177,7 @@ export const adminOperations: AdminOperation[] = [
     'GET',
     'analytics/traffic/google/ga4',
     z.strictObject({
-      range: trafficRange,
+      range: z.enum(rollingRanges).optional(),
       group: z.string().min(1).max(500).optional(),
     })
   ),
@@ -583,7 +584,7 @@ export const adminOperations: AdminOperation[] = [
         ...page,
         ...crawlerFilters,
         group: eventGroup,
-        range: z.enum(['24h', '7d', '30d', '90d']).optional(),
+        range: growthRange,
         view: z.enum(['events', 'timeline', 'geo', 'edge']).optional(),
         platform: z.enum(geoPlatforms).optional(),
         purpose: z.enum(geoPurposes).optional(),
@@ -622,6 +623,7 @@ export const adminOperations: AdminOperation[] = [
                 input.pageSize === undefined))
           );
         if (
+          input.range === 'today' ||
           (input.page ?? 1) > 10000 ||
           (input.family && !geoBot(input.family))
         )

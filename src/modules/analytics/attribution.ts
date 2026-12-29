@@ -29,9 +29,13 @@ import {
   type GrowthGranularity,
   type GrowthRange,
 } from '@/lib/traffic-growth';
-import type { TrafficRange } from '@/lib/traffic-types';
+import {
+  utcDayStart,
+  type RollingRange,
+  type TrafficRange,
+} from '@/lib/traffic-types';
 
-const rangeDays: Record<TrafficRange, number> = {
+const rangeDays: Record<RollingRange, number> = {
   '24h': 1,
   '7d': 7,
   '30d': 30,
@@ -101,7 +105,11 @@ export async function getPaymentAttribution(
   range: TrafficRange
 ): Promise<PaymentAttributionReport> {
   const to = new Date();
-  const from = new Date(to.getTime() - rangeDays[range] * dayMs);
+  const from = new Date(
+    range === 'today'
+      ? utcDayStart(to.getTime())
+      : to.getTime() - rangeDays[range] * dayMs
+  );
   let ownHosts: string[] = [];
   try {
     ownHosts = [new URL(envConfigs.app_url).hostname];

@@ -135,9 +135,15 @@ export async function getTrafficGrowth(
   await flushTrafficBuffer();
 
   // The selected bucket changes the attribution table and its comparison only.
-  const comparisonStart =
-    selected === undefined ? previousSince : selected - bucketMs;
-  const comparisonEnd = selected ?? since;
+  const today = range === 'today' && selected === undefined;
+  const closedUntil = until - bucketMs;
+  const day = 86_400_000;
+  const comparisonStart = today
+    ? since - day
+    : selected === undefined
+      ? previousSince
+      : selected - bucketMs;
+  const comparisonEnd = today ? closedUntil - day : (selected ?? since);
   const database = db();
   // Stored hours are ISO UTC strings. Group daily observations in the
   // database while summing the original hourly visitor estimates.
@@ -154,7 +160,7 @@ export async function getTrafficGrowth(
 
   const [observations, previous, signups, trials]: [
     Observation[],
-    { sourceHost: string; humanTotal: number }[],
+    { sourceHost: string; humanTotal: number; hour?: string }[],
     { at: Date; referrer: string; source: string }[],
     { at: string }[],
   ] = await Promise.all([
@@ -177,10 +183,14 @@ export async function getTrafficGrowth(
       .where(within(since, until))
       .groupBy(bucketColumn, stat.pathGroup, stat.sourceHost),
     database
-      .select({ sourceHost: stat.sourceHost, humanTotal: humanRequests })
+      .select({
+        sourceHost: stat.sourceHost,
+        humanTotal: humanRequests,
+        ...(today ? { hour: stat.hourBucket } : {}),
+      })
       .from(stat)
       .where(within(comparisonStart, comparisonEnd))
-      .groupBy(stat.sourceHost),
+      .groupBy(stat.sourceHost, ...(today ? [stat.hourBucket] : [])),
     group !== undefined
       ? []
       : database
@@ -226,11 +236,14 @@ export async function getTrafficGrowth(
   for (const { at } of trials)
     increment(trialBuckets, growthBucket(at, granularity));
 
+  const closedCounts: Counts = new Map();
   const sourceCounts: Counts = new Map();
   const pageCounts: Counts = new Map();
   const table = new Map<string, SourceTotals>();
   for (const row of observations) {
     const human = row.humanEngaged + row.humanPassive;
+    if (today && Date.parse(row.bucket) < closedUntil)
+      increment(closedCounts, row.sourceHost, human);
     increment(sourceCounts, row.sourceHost, human);
     if (group === undefined) increment(pageCounts, row.pathGroup, human);
     if (bucket !== undefined && row.bucket !== bucket) continue;
@@ -293,10 +306,31 @@ export async function getTrafficGrowth(
         human;
     points.set(key, point);
   }
-  const previousCounts = new Map(
-    previous.map((row) => [row.sourceHost, row.humanTotal])
-  );
-  const hasPreviousData = previousCounts.size > 0;
+  const previousCounts: Counts = new Map();
+  const previousHours: Counts = new Map();
+  for (const row of previous) {
+    increment(previousCounts, row.sourceHost, row.humanTotal);
+    if (row.hour)
+      increment(previousHours, row.hour.slice(11, 13), row.humanTotal);
+  }
+  const elapsed = (closedUntil - since) / bucketMs;
+  const currentHours = today
+    ? [...points.keys()].filter((key) => Date.parse(key) < closedUntil).length
+    : 0;
+  const hasPreviousData = today
+    ? elapsed > 0 && previousHours.size === elapsed && currentHours === elapsed
+    : previousCounts.size > 0;
+  // Retain sources that disappeared today so a complete drop remains visible.
+  if (today && hasPreviousData)
+    for (const [host, total] of previousCounts) {
+      if (total > 0 && !table.has(host))
+        table.set(host, {
+          requests: 0,
+          humanTotal: 0,
+          humanEngaged: 0,
+          landings: new Map(),
+        });
+    }
   const sources: GrowthSourceRow[] = [...table]
     .sort(
       ([a, x], [b, y]) =>
@@ -309,7 +343,10 @@ export async function getTrafficGrowth(
       const before = hasPreviousData
         ? (previousCounts.get(sourceHost) ?? 0)
         : null;
-      const delta = before === null ? null : humanTotal - before;
+      const comparable = today
+        ? (closedCounts.get(sourceHost) ?? 0)
+        : humanTotal;
+      const delta = before === null ? null : comparable - before;
       return {
         sourceHost,
         channel: sourceInfo(sourceHost).channel,
@@ -318,7 +355,7 @@ export async function getTrafficGrowth(
         humanEngaged,
         previousHumanTotal: before,
         deltaHuman: delta,
-        deltaRate: before ? (humanTotal - before) / before : null,
+        deltaRate: before ? (comparable - before) / before : null,
         topLandings: rank(landings, 2).map(([pathGroup, total]) => ({
           pathGroup,
           humanTotal: total,
@@ -336,9 +373,18 @@ export async function getTrafficGrowth(
     selectedBucket: bucket ?? null,
     since: iso(since),
     until: iso(until),
-    previousSince: iso(previousSince),
-    previousUntil: iso(since),
+    previousSince: iso(today ? comparisonStart : previousSince),
+    previousUntil: iso(today ? comparisonEnd : since),
     hasPreviousData,
+    ...(today &&
+      group !== undefined && {
+        todayComparison: {
+          hours: elapsed,
+          currentHours,
+          previousHours: previousHours.size,
+          previousHumans: Object.fromEntries(previousHours),
+        },
+      }),
     sourcesTruncated: table.size > SOURCE_LIMIT,
     topSources,
     topPages,

@@ -41,6 +41,7 @@ function PopularPages({
     m['admin.traffic.requests'](),
     m['admin.traffic.v11.share'](),
     m['admin.traffic.humans'](),
+    m['admin.traffic.engagement_rate'](),
   ];
   return (
     <section aria-labelledby={title} className="min-w-0">
@@ -71,8 +72,8 @@ function PopularPages({
                         scope="col"
                         className={
                           i === 0
-                            ? 'w-[44%] px-1.5 py-2 font-medium'
-                            : 'w-[18.666%] px-1 py-2 text-right font-medium'
+                            ? 'w-[36%] px-1.5 py-2 font-medium'
+                            : 'w-[16%] px-1 py-2 text-right font-medium'
                         }
                       >
                         {heading}
@@ -81,31 +82,33 @@ function PopularPages({
                   </tr>
                 </thead>
                 <tbody className="divide-border divide-y">
-                  {rows.map(({ pathGroup, requests, humanTotal }) => {
-                    return (
-                      <tr key={pathGroup} className="hover:bg-muted/40">
-                        <td className="px-1.5 py-1">
-                          <PublicPageLink
-                            path={pathGroup}
-                            onOpen={() => choose(pathGroup)}
-                            roomy
-                          />
-                        </td>
-                        {[
-                          count(requests),
-                          ratio(requests, data.totals.requests),
-                          count(humanTotal),
-                        ].map((value, i) => (
-                          <td
-                            key={headings[i + 1]}
-                            className="px-1 py-1 text-right wrap-anywhere"
-                          >
-                            {value}
+                  {rows.map(
+                    ({ pathGroup, requests, humanTotal, humanEngaged }) => {
+                      return (
+                        <tr key={pathGroup} className="hover:bg-muted/40 h-11">
+                          <td className="px-1.5 py-0 [&_button]:h-10">
+                            <PublicPageLink
+                              path={pathGroup}
+                              onOpen={() => choose(pathGroup)}
+                            />
                           </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
+                          {[
+                            count(requests),
+                            ratio(requests, data.totals.requests),
+                            count(humanTotal),
+                            ratio(humanEngaged, humanTotal),
+                          ].map((value, i) => (
+                            <td
+                              key={headings[i + 1]}
+                              className="px-1 py-1 text-right wrap-anywhere"
+                            >
+                              {value}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    }
+                  )}
                 </tbody>
               </table>
             </>
@@ -135,7 +138,7 @@ function HumanBreakdown({
   openSources: (channel?: Channel) => void;
 }) {
   const titleId = useId();
-  const [mode, setMode] = useState<BreakdownMode>('source');
+  const [mode, setMode] = useState<BreakdownMode>('device');
   const titles = {
     source: m['admin.traffic.v11.humanSources'](),
     region: m['admin.traffic.countries'](),
@@ -264,7 +267,7 @@ function HumanBreakdown({
         </CardHeader>
         <CardContent>
           {rows.length ? (
-            <ul className="space-y-2.5">
+            <ul className="divide-y">
               {rows
                 .sort((a, b) => b.value - a.value)
                 .map(({ key, label, value, channel }) => {
@@ -286,7 +289,7 @@ function HumanBreakdown({
                     </>
                   );
                   const classes =
-                    'flex min-h-8 w-full items-center justify-between gap-2 text-left text-xs sm:text-sm';
+                    'flex h-11 w-full items-center justify-between gap-2 text-left text-xs sm:text-sm';
                   return (
                     <li key={key}>
                       {channel ? (
@@ -302,10 +305,10 @@ function HumanBreakdown({
                       )}
                       <div
                         aria-hidden
-                        className="bg-muted h-1.5 overflow-hidden rounded-full"
+                        className="bg-muted h-1 overflow-hidden rounded-full"
                       >
                         <div
-                          className="bg-primary/70 h-full rounded-full"
+                          className="h-full rounded-full bg-sky-600/70 dark:bg-sky-400/70"
                           style={{
                             width: `${humanTotal ? Math.min(100, (100 * value) / humanTotal) : 0}%`,
                           }}

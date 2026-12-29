@@ -1,21 +1,12 @@
-import type { CSSProperties, ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import type { ReactNode } from 'react';
+import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 
-import { crawlerGroups } from '@/lib/crawler-report';
-import type {
-  TrafficClass,
-  TrafficOverviewResponse,
-} from '@/lib/traffic-types';
+import type { TrafficClass } from '@/lib/traffic-types';
+import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { getLocale } from '@/paraglide/runtime.js';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from '@/components/ui/chart';
 import {
   Table,
   TableBody,
@@ -24,8 +15,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-
-import { SourceName } from './-traffic-source';
 
 export const classLabels: Record<TrafficClass, () => string> = {
   human_engaged: m['admin.traffic.class.human_engaged'],
@@ -36,16 +25,6 @@ export const classLabels: Record<TrafficClass, () => string> = {
   bot_automated: m['admin.traffic.class.bot_automated'],
   suspected_bot: m['admin.traffic.class.suspected_bot'],
 };
-
-const chartSeries = [
-  ['humanEngaged', 'human_engaged', 'oklch(61% .16 156)', 'oklch(75% .16 156)'],
-  ['humanPassive', 'human_passive', 'oklch(67% .13 190)', 'oklch(78% .13 190)'],
-  ['botSearch', 'bot_search', 'oklch(54% .18 253)', 'oklch(72% .17 253)'],
-  ['botAi', 'bot_ai', 'oklch(55% .20 298)', 'oklch(73% .17 298)'],
-  ['botPreview', 'bot_preview', 'oklch(62% .20 342)', 'oklch(76% .17 342)'],
-  ['botAutomated', 'bot_automated', 'oklch(56% .21 28)', 'oklch(72% .18 28)'],
-  ['suspectedBot', 'suspected_bot', 'oklch(72% .17 77)', 'oklch(82% .15 77)'],
-] as const;
 
 export const emptyValue = '—';
 
@@ -60,6 +39,51 @@ export function percent(value: number | null) {
         style: 'percent',
         maximumFractionDigits: 1,
       });
+}
+
+/** Direction is numeric, not a judgement about whether the change is desirable. */
+export function TrafficChange({
+  value,
+  text,
+}: {
+  value: number | null;
+  text: string;
+}) {
+  if (value === null || !Number.isFinite(value)) return emptyValue;
+  const direction = value === 0 ? 'flat' : value > 0 ? 'up' : 'down';
+  const Icon = value > 0 ? ArrowUpRight : ArrowDownRight;
+  return (
+    <span
+      data-traffic-change={direction}
+      className={cn(
+        'inline-flex h-5 shrink-0 items-center gap-0.5 rounded-md px-1.5 align-middle text-xs leading-none font-medium whitespace-nowrap tabular-nums',
+        direction === 'up'
+          ? 'bg-teal-500/10 text-teal-800 dark:text-teal-300'
+          : direction === 'down'
+            ? 'bg-orange-500/10 text-orange-800 dark:text-orange-300'
+            : 'bg-muted text-muted-foreground'
+      )}
+    >
+      {value !== 0 && (
+        <Icon aria-hidden className="size-3.5" strokeWidth={2.25} />
+      )}
+      {text}
+    </span>
+  );
+}
+
+export function TrafficRateChange({
+  current,
+  previous,
+}: {
+  current: number;
+  previous?: number;
+}) {
+  if (!previous) return emptyValue;
+  const rate = (current - previous) / previous;
+  return (
+    <TrafficChange value={rate} text={(rate > 0 ? '+' : '') + percent(rate)} />
+  );
 }
 
 export function ratio(numerator: number, denominator: number) {
@@ -87,6 +111,8 @@ export function EmptyTraffic() {
 
 export function TrafficTable({
   embedded = false,
+  numeric = [],
+  onRowOpen,
   title,
   columns,
   rows,
@@ -94,8 +120,12 @@ export function TrafficTable({
   title: string;
   columns: string[];
   embedded?: boolean;
+  numeric?: number[];
+  onRowOpen?: (key: string) => void;
   rows: Array<{ key: string; cells: ReactNode[] }>;
 }) {
+  // Comparable metrics stay in one row. The table container scrolls on narrow screens.
+  const dense = numeric.length > 0;
   return (
     <Card className={embedded ? 'contents' : 'min-w-0'} size="sm">
       {!embedded && (
@@ -105,39 +135,90 @@ export function TrafficTable({
       )}
       <CardContent className={embedded ? 'contents' : 'min-w-0'}>
         {rows.length ? (
-          <Table aria-label={title} role="table" className="block sm:table">
+          <Table
+            aria-label={title}
+            role="table"
+            className={dense ? 'text-xs sm:text-sm' : 'block sm:table'}
+          >
             <TableHeader
               role="rowgroup"
-              className="sr-only sm:not-sr-only sm:table-header-group"
+              className={
+                dense
+                  ? undefined
+                  : 'sr-only sm:not-sr-only sm:table-header-group'
+              }
             >
               <TableRow role="row">
-                {columns.map((column) => (
-                  <TableHead key={column} role="columnheader" scope="col">
+                {columns.map((column, index) => (
+                  <TableHead
+                    key={column}
+                    role="columnheader"
+                    scope="col"
+                    className={cn(
+                      'bg-muted/50 text-muted-foreground h-9 px-3 text-xs font-medium',
+                      dense && 'max-sm:px-2',
+                      dense && index === 0 && 'bg-muted sticky left-0 z-10',
+                      numeric.includes(index) && 'text-right'
+                    )}
+                  >
                     {column}
                   </TableHead>
                 ))}
               </TableRow>
             </TableHeader>
-            <TableBody role="rowgroup" className="block sm:table-row-group">
+            <TableBody
+              role="rowgroup"
+              className={dense ? undefined : 'block sm:table-row-group'}
+            >
               {rows.map(({ key, cells }) => (
                 <TableRow
                   key={key}
                   role="row"
-                  className="grid gap-2 py-3 sm:table-row sm:py-0"
+                  onClick={
+                    onRowOpen
+                      ? (event) => {
+                          if (
+                            event.target instanceof Element &&
+                            !event.target.closest('button,a,input,select')
+                          )
+                            onRowOpen(key);
+                        }
+                      : undefined
+                  }
+                  className={
+                    dense ? 'h-11' : 'grid gap-2 py-3 sm:table-row sm:py-0'
+                  }
                 >
                   {cells.map((cell, index) => (
                     <TableCell
                       key={columns[index]}
                       role="cell"
-                      className="grid grid-cols-[2fr_3fr] items-start gap-2 px-0 py-0 whitespace-normal tabular-nums sm:table-cell sm:px-3 sm:py-3 sm:whitespace-nowrap"
+                      className={cn(
+                        dense
+                          ? 'h-11 px-2 py-0 whitespace-nowrap tabular-nums sm:px-3'
+                          : 'grid min-h-6 grid-cols-[2fr_3fr] items-center gap-2 px-0 py-0 whitespace-normal tabular-nums sm:table-cell sm:h-11 sm:px-3 sm:py-1 sm:whitespace-nowrap',
+                        dense && index === 0 && 'bg-card sticky left-0 z-10',
+                        numeric.includes(index) && 'text-right'
+                      )}
                     >
-                      <span
-                        aria-hidden="true"
-                        className="text-muted-foreground min-w-0 text-xs wrap-anywhere sm:hidden"
+                      {!dense && (
+                        <span
+                          aria-hidden="true"
+                          className="text-muted-foreground min-w-0 text-xs wrap-anywhere sm:hidden"
+                        >
+                          {columns[index]}
+                        </span>
+                      )}
+                      <div
+                        className={cn(
+                          'min-w-0 wrap-anywhere',
+                          dense &&
+                            index === 0 &&
+                            'max-w-[34vw] truncate sm:max-w-60 [&_code]:truncate',
+                          numeric.includes(index) &&
+                            'text-right whitespace-nowrap'
+                        )}
                       >
-                        {columns[index]}
-                      </span>
-                      <div className="min-w-0 wrap-anywhere">
                         {typeof cell === 'number' ? count(cell) : cell}
                       </div>
                     </TableCell>
@@ -191,198 +272,5 @@ export function ReasonBadges({ reasons }: { reasons: string[] }) {
     </div>
   ) : (
     emptyValue
-  );
-}
-
-function Trend({ data }: { data: TrafficOverviewResponse }) {
-  const hasRequests = data.series.some((point) =>
-    chartSeries.some(([key]) => point[key] > 0)
-  );
-  const config: ChartConfig = Object.fromEntries(
-    chartSeries.map(([key, trafficClass, light, dark]) => [
-      key,
-      { label: classLabels[trafficClass](), theme: { light, dark } },
-    ])
-  );
-  const label = (bucket: string) => trafficDate(bucket, data.range === '24h');
-  return (
-    <Card className="min-w-0" size="sm">
-      <CardHeader>
-        <CardTitle>{m['admin.traffic.trend']()}</CardTitle>
-      </CardHeader>
-      <CardContent className="min-w-0 space-y-3">
-        {hasRequests ? (
-          <>
-            <ChartContainer
-              config={config}
-              className="aspect-auto h-52 w-full sm:h-64"
-              aria-label={m['admin.traffic.trend']()}
-            >
-              <BarChart
-                data={data.series}
-                accessibilityLayer
-                margin={{ left: 0, right: 8 }}
-              >
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="bucket"
-                  tickFormatter={label}
-                  minTickGap={22}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <YAxis
-                  width={38}
-                  allowDecimals={false}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      labelFormatter={(value) =>
-                        typeof value === 'string' ? label(value) : value
-                      }
-                    />
-                  }
-                />
-                {chartSeries.map(([key]) => (
-                  <Bar
-                    key={key}
-                    dataKey={key}
-                    stackId="requests"
-                    fill={`var(--color-${key})`}
-                    isAnimationActive={false}
-                  />
-                ))}
-              </BarChart>
-            </ChartContainer>
-            <ul className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-2 text-xs">
-              {chartSeries.map(([key, trafficClass, light, dark]) => (
-                <li key={key} className="flex items-center gap-1.5">
-                  <span
-                    aria-hidden="true"
-                    className="size-2.5 rounded-sm bg-(--traffic-dot) dark:bg-(--traffic-dark-dot)"
-                    style={
-                      {
-                        '--traffic-dot': light,
-                        '--traffic-dark-dot': dark,
-                      } as CSSProperties
-                    }
-                  />
-                  {classLabels[trafficClass]()}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <EmptyTraffic />
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-export const deviceLabels: Record<string, () => string> = {
-  desktop: m['admin.traffic.device.desktop'],
-  mobile: m['admin.traffic.device.mobile'],
-  tablet: m['admin.traffic.device.tablet'],
-  bot: m['admin.traffic.device.bot'],
-  unknown: m['admin.traffic.device.unknown'],
-};
-
-export function OverviewPanel({
-  data,
-  hideTrend,
-  choose,
-}: {
-  data: TrafficOverviewResponse;
-  hideTrend: boolean;
-  choose: (path: string) => void;
-}) {
-  const requests = m['admin.traffic.requests']();
-  const humans = m['admin.traffic.humans']();
-  const engaged = m['admin.traffic.engaged']();
-  const bots = m['admin.traffic.bots']();
-  return (
-    <div className="space-y-4">
-      {!hideTrend && <Trend data={data} />}
-      <div
-        data-traffic-breakdowns
-        className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2 xl:[&_td]:px-2 xl:[&_td]:whitespace-normal xl:[&_th]:px-2 xl:[&_th]:whitespace-normal [&>*]:min-w-0"
-      >
-        <TrafficTable
-          title={m['admin.traffic.top_pages']()}
-          columns={[
-            m['admin.traffic.landing'](),
-            requests,
-            humans,
-            engaged,
-            bots,
-          ]}
-          rows={data.topPages.map((row) => ({
-            key: row.pathGroup,
-            cells: [
-              crawlerGroups.includes(row.pathGroup) ? (
-                <button
-                  type="button"
-                  className="text-primary cursor-pointer text-left wrap-anywhere whitespace-normal hover:underline"
-                  onClick={() => choose(row.pathGroup)}
-                >
-                  {row.pathGroup}
-                </button>
-              ) : (
-                row.pathGroup || emptyValue
-              ),
-              row.requests,
-              row.humanTotal,
-              row.humanEngaged,
-              Math.max(0, row.requests - row.humanTotal),
-            ],
-          }))}
-        />
-
-        <TrafficTable
-          title={m['admin.traffic.sources']()}
-          columns={[m['admin.traffic.source'](), humans, engaged, bots]}
-          rows={data.topSources.map((row) => ({
-            key: row.sourceHost,
-            cells: [
-              <SourceName host={row.sourceHost} />,
-              row.humanTotal,
-              row.humanEngaged,
-              row.botTotal,
-            ],
-          }))}
-        />
-        <TrafficTable
-          title={m['admin.traffic.countries']()}
-          columns={[m['admin.traffic.country'](), humans, bots, requests]}
-          rows={data.topCountries.map((row) => ({
-            key: row.country,
-            cells: [
-              row.country || emptyValue,
-              row.humanTotal,
-              row.botTotal,
-              row.requests,
-            ],
-          }))}
-        />
-        <TrafficTable
-          title={m['admin.traffic.devices']()}
-          columns={[m['admin.traffic.device'](), humans, bots]}
-          rows={data.devices.map((row) => ({
-            key: row.deviceType,
-            cells: [
-              Object.hasOwn(deviceLabels, row.deviceType)
-                ? deviceLabels[row.deviceType]()
-                : row.deviceType || emptyValue,
-              row.humanTotal,
-              row.botTotal,
-            ],
-          }))}
-        />
-      </div>
-    </div>
   );
 }

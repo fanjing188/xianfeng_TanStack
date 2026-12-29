@@ -77,6 +77,7 @@ const activityLabels = {
   revisits: m['admin.traffic.shell.crawlRevisits'],
 };
 const rangeLabels = {
+  today: m['admin.traffic.today'],
   '24h': m['admin.analytics.range_24h'],
   '7d': m['admin.analytics.range_7d'],
   '30d': m['admin.analytics.range_30d'],
