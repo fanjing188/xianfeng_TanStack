@@ -42,7 +42,11 @@ export function storageProvider(configs: ConfigMap, privateOnly = false) {
 }
 
 export async function isStorageConfigured(): Promise<boolean> {
-  return !!storageProvider(await getAllConfigs());
+  try {
+    return !!storageProvider(await getAllConfigs());
+  } catch {
+    return false;
+  }
 }
 
 export async function getStorage(): Promise<StorageManager | null> {

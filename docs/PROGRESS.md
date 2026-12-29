@@ -1,5 +1,18 @@
 # 项目进度
 
+## 2026-12-29 合并本地 main、本任务清理与全量 Bug 排查修复
+
+- 将 `feat/server-sync-cf`（`61dca89`）fast-forward 合并至本地 `main`，清理本任务集成 worktree `.verify/server-sync-cf` 及临时分支 `feat/server-sync-cf`、`cindy/clever-darwin`（保留历史其他任务遗留的 `.verify/*` 与 `.worktrees/moderation` 待按授权清理），同步主工作区冻结依赖与无定制本地 `schema.ts`。
+- 排查并修复 7 项集成与边界缺陷：
+  1. `src/server/ops/run.ts`：`health()` 存储巡检改用 `storageProvider(c)` 统一判定，修复标准 R2 `accountId`、单桶项目目录与通用 S3 被误报缺失的问题。
+  2. `src/modules/storage/service.ts`：`isStorageConfigured()` 捕获单桶半配置时的 `private_bucket_required` 异常并返回 `false`，避免调用方 500，保留实际上传/读取的 fail-closed 校验。
+  3. `src/server/admin/handlers/ops.ts`：`opsHandler` 补齐 Zod 入参校验，非法 JSON 或非整数 `revision` 返回 400 而非 503。
+  4. `src/routes/admin/route.tsx` 与 `src/server/admin/page-access.ts`：统一后台主菜单及无概况权限落地页顺序为「概况 → 站点运营 (`/ops`) → 活动运营 (`/activities`) …」，并在 `beforeLoad` 补充 `loadAdminMessages()` 客户端兜底。
+  5. `src/routes/admin/settings.tsx`：补充响应 `launch` 查询参数切换的 `useEffect`，修复在设置页内切换不同 `launch` 目标时分组不更新的问题。
+  6. `scripts/verify-browser.mjs`：同步用户任务 5 状态筛选按钮 `'Succeeded'` 与活动 V2 `'风控策略'` 定位，修复 `pnpm verify:ui` 混合预设回归。
+- 补齐 `tests/site-private-storage.test.ts` 与 `tests/ops-onboarding.test.ts` 回归用例。
+- 验证 PASS：主工作区通过 SQLite / PostgreSQL / MySQL 三方言 `tsc --noEmit`、`pnpm build`、`pnpm verify:performance`（`/` 与 `/zh` 均 41 脚本、raw 1,226,242 B / gzip 394,509 B）、`pnpm check:all`（全部 18 项门禁与 13 套单测）、31 路由双视口（1440/390px）超管全站巡检（0 报错 / 0 溢出 / 0 异常接口）以及 `pnpm verify:ui` 全四套预设（`current`、`light`、`server`、`mixed` × 1440/768/375px）。真实外部服务、生产容器与远端推送未执行（UNKNOWN）。
+
 ## 2026-12-29 服务器自部署完整功能同步（与 CF 版业务能力对齐）
 
 - 基于 `main@b4ca238` 在集成工作树 `.verify/server-sync-cf/work`（分支 `feat/server-sync-cf`）分三波协同开发完成服务器自部署模板与 CF 版的全量业务功能同步，保留 Node.js / Docker 容器部署、SQLite / PostgreSQL / MySQL 三方言、Cloudflare R2 对象存储（标准 S3/R2 API）与本地磁盘兜底、Cloudflare Email API、Turnstile、边缘请求头及前台英中双语，不再维护 Cloudflare Workers / Wrangler 部署流程。

@@ -27,8 +27,8 @@ export const adminPageHeaders = {
 
 const adminSections = [
   ['', ['payments.read']],
-  ['/activities', []],
   ['/ops', ['ops.read', 'ops.onboarding.read']],
+  ['/activities', []],
   ['/traffic', ['analytics.traffic.read']],
   ['/tasks', ['tasks.read']],
   ['/users', ['users.read']],

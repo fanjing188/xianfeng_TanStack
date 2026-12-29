@@ -69,3 +69,51 @@ test('one writer wins when two sessions submit the same revision', async (t) => 
     assert.equal((await readState('onboarding'))?.revision, revision + 1);
   }
 });
+
+test('opsHandler rejects malformed payloads with 400 and health recognizes R2 accountId storage', async () => {
+  const { opsHandler } = await import('../src/server/admin/handlers/ops');
+  const { health } = await import('../src/server/ops/run');
+  const { envConfigs } = await import('../src/config');
+  const badJson = await opsHandler('verify')({
+    request: new Request('https://example.test/api/admin/ops/verify', {
+      method: 'POST',
+      body: '{invalid',
+    }),
+    params: {},
+    actor: { userId: 'u1', permissions: ['admin.ops.verify'] },
+  } as any);
+  assert.equal(badJson.status, 400);
+
+  const badRev = await opsHandler('verify')({
+    request: new Request('https://example.test/api/admin/ops/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ revision: '0' }),
+    }),
+    params: {},
+    actor: { userId: 'u1', permissions: ['admin.ops.verify'] },
+  } as any);
+  assert.equal(badRev.status, 400);
+
+  const prev = { ...envConfigs };
+  try {
+    Object.assign(envConfigs, {
+      database_url: '',
+      r2_access_key: 'ak-test',
+      r2_secret_key: 'sk-test',
+      r2_bucket_name: 'media-bucket',
+      r2_account_id: 'acct1234',
+      r2_endpoint: '',
+      r2_domain: '',
+      storage_access_key: '',
+      storage_secret_key: '',
+      storage_endpoint: '',
+      storage_bucket: '',
+      storage_public_domain: '',
+    });
+    const report = await health();
+    assert.equal(report.storage, true);
+  } finally {
+    Object.assign(envConfigs, prev);
+  }
+});

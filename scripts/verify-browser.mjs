@@ -716,7 +716,7 @@ async function verifyAi(page, context, origin, dbPath) {
     await history.goto(origin + '/settings/tasks');
     await history.getByTestId('task-inbox').waitFor({ timeout: 6000 });
     await history
-      .getByRole('button', { name: 'Completed', exact: true })
+      .getByRole('button', { name: 'Succeeded', exact: true })
       .click();
     const rows = history.getByTestId('owner-task-row');
     await expect(rows).toHaveCount(2);
@@ -874,9 +874,11 @@ async function verifyVisitors(browser, origin, dbPath, output, operator) {
         })
       ).toBeVisible();
       await dashboard
-        .getByRole('button', { name: /^Risk settings$|^风控设置$/ })
+        .getByRole('button', { name: /^Risk policies$|^风控策略$/ })
         .click();
-      await expect(dashboard.locator('form').first()).toBeVisible();
+      await expect(
+        dashboard.getByRole('heading', { name: /^Risk policies$|^风控策略$/ })
+      ).toBeVisible();
       await dashboard
         .getByRole('button', { name: /^Campaigns$|^活动管理$/ })
         .click();

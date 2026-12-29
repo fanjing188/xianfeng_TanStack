@@ -8,7 +8,10 @@ import test from 'node:test';
 import { envConfigs } from '../src/config';
 import { S3Provider } from '../src/core/storage';
 import { publicImageType, siteStorage } from '../src/core/storage/site';
-import { storageProvider } from '../src/modules/storage/service';
+import {
+  isStorageConfigured,
+  storageProvider,
+} from '../src/modules/storage/service';
 import { putInput, readInput } from '../src/server/guest/inputs';
 
 const owner = randomUUID();
@@ -182,4 +185,19 @@ test('no configured bucket preserves local private disk fallback and expiry', as
     new Date(0)
   );
   await assert.rejects(readInput(owner, input.key), /expired_input/);
+});
+
+test('isStorageConfigured returns false instead of throwing on incomplete private project storage', async () => {
+  process.env.SITE_STORAGE_BUCKET = 'images';
+  process.env.SITE_STORAGE_ROOT = 'project-a';
+  Object.assign(envConfigs, {
+    storage_endpoint: '',
+    storage_access_key: '',
+    storage_secret_key: '',
+    r2_access_key: '',
+    r2_secret_key: '',
+    r2_account_id: '',
+    r2_endpoint: '',
+  });
+  assert.equal(await isStorageConfigured(), false);
 });

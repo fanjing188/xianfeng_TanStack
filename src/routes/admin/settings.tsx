@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useRouter } from '@tanstack/react-router';
 import { ExternalLink, FlaskConical, Minus, Plus, Save } from 'lucide-react';
@@ -83,6 +83,11 @@ function AdminSettingsPage() {
   const [selection, setSelection] = useState<Record<string, string>>(
     launch ? { [launch.tab]: launch.group } : {}
   );
+  useEffect(() => {
+    if (!launch) return;
+    setActiveTab(launch.tab);
+    setSelection((prev) => ({ ...prev, [launch.tab]: launch.group }));
+  }, [launch?.step]);
   const [testingGroup, setTestingGroup] = useState<string | null>(null);
   const [customDraft, setCustomRows] =
     useState<{ key: string; value: string }[]>();

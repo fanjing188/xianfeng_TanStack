@@ -5,6 +5,7 @@ import { AtomicGuardError } from '@/core/db/atomic';
 import { envConfigs } from '@/config';
 import { getAllConfigs } from '@/modules/config/service';
 import { readState, saveState } from '@/modules/site-ops/service';
+import { storageProvider } from '@/modules/storage/service';
 import type {
   Health,
   Overview,
@@ -61,12 +62,13 @@ export async function health(): Promise<Health> {
     mail: authChannels({ ...c, email_auth_enabled: 'true' })
       .passwordResetEnabled,
     storage: capabilities.storage
-      ? configured(
-          'r2_access_key',
-          'r2_secret_key',
-          'r2_bucket_name',
-          'r2_endpoint'
-        )
+      ? (() => {
+          try {
+            return !!storageProvider(c);
+          } catch {
+            return false;
+          }
+        })()
       : null,
     domain:
       url.protocol === 'https:' &&

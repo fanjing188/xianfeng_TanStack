@@ -19,6 +19,7 @@ import {
   Shield,
 } from 'lucide-react';
 
+import { loadAdminMessages } from '@/core/i18n/admin-messages';
 import { envConfigs } from '@/config';
 import { m } from '@/paraglide/messages.js';
 import { AppLayout } from '@/components/app-layout';
@@ -47,6 +48,7 @@ const checkAdminPage = createServerFn()
 
 export const Route = createFileRoute('/admin')({
   beforeLoad: async ({ location }) => {
+    if (typeof document !== 'undefined') await loadAdminMessages();
     const result = await checkAdminPage({
       data: location.publicHref,
     });
@@ -69,15 +71,15 @@ function AdminLayout() {
       group,
     },
     {
-      href: '/admin/activities',
-      label: m['ops.title'](),
-      icon: Gift,
-      group,
-    },
-    {
       href: '/admin/ops',
       label: m['admin.ops.title'](),
       icon: ListChecks,
+      group,
+    },
+    {
+      href: '/admin/activities',
+      label: m['ops.title'](),
+      icon: Gift,
       group,
     },
     {
