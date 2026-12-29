@@ -1,15 +1,17 @@
 import { enrichCredits } from '@/server/credits/enrich';
-import { and, count, desc, eq, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, ne, type SQL } from 'drizzle-orm';
 
 import { db } from '@/core/db';
 import { credit, guestIdentity, user } from '@/config/db/schema';
 import { respErr, respPage } from '@/lib/resp';
 import { keywordMatch } from '@/lib/sql-search';
 
+import { userRecordAccess } from '../operation-access';
 import type { AdminHandlerContext } from '../types';
 
-export async function GET({ request }: AdminHandlerContext) {
+export async function GET({ request, actor }: AdminHandlerContext) {
   try {
+    const access = userRecordAccess(actor);
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
     const pageSize = Math.min(
@@ -26,7 +28,7 @@ export async function GET({ request }: AdminHandlerContext) {
     const search = searchParams.get('search');
     const userId = searchParams.get('userId');
 
-    const conditions: SQL[] = [];
+    const conditions: SQL[] = [ne(credit.transactionType, 'receipt_part')];
     if (userId) conditions.push(eq(credit.userId, userId));
     if (transactionType)
       conditions.push(eq(credit.transactionType, transactionType));
@@ -38,8 +40,7 @@ export async function GET({ request }: AdminHandlerContext) {
     else if (status !== 'all') conditions.push(eq(credit.status, status));
     const keyword = keywordMatch(search, {
       contains: [
-        credit.transactionNo,
-        credit.orderNo,
+        ...(access.orders ? [credit.transactionNo, credit.orderNo] : []),
         credit.userEmail,
         user.email,
         user.name,
@@ -90,13 +91,30 @@ export async function GET({ request }: AdminHandlerContext) {
       .limit(pageSize)
       .offset(offset);
 
-    const features = await enrichCredits(rows);
+    const features = await enrichCredits(rows, access);
     const credits = rows.map((r: (typeof rows)[number]) => {
-      const { userTableEmail, metadata, guestEmail, ...rest } = r;
+      const {
+        userTableEmail,
+        metadata,
+        guestEmail,
+        orderNo,
+        subscriptionNo,
+        description,
+        transactionNo,
+        ...rest
+      } = r;
+      const hideOrder =
+        !access.orders &&
+        (orderNo ||
+          transactionNo.startsWith('grant_') ||
+          r.transactionScene === 'refund');
       const emails = [rest.userEmail, userTableEmail];
       const verifiedGuestEmail = rest.userType === 'guest' ? guestEmail : null;
       return {
         ...rest,
+        ...(access.orders && { orderNo }),
+        ...(access.subscriptions && { subscriptionNo }),
+        ...(!hideOrder && { description, transactionNo }),
         guestEmail: verifiedGuestEmail,
         userEmail:
           rest.userType === 'guest'
@@ -107,7 +125,7 @@ export async function GET({ request }: AdminHandlerContext) {
               ) ||
               null
             : rest.userEmail || userTableEmail || null,
-        feature: features.get(rest.id) ?? null,
+        feature: hideOrder ? null : (features.get(rest.id) ?? null),
       };
     });
 

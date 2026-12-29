@@ -1,59 +1,27 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { businessSession } from '@/server/guest/identity';
-import { and, count, desc, eq, like, or, type SQL } from 'drizzle-orm';
+import { userFeatureEnabled } from '@/server/user-features';
+import { readUserListParams } from '@/server/user/pagination';
 
-import { db } from '@/core/db';
-import { subscription } from '@/config/db/schema';
+import { listUserSubscriptions } from '@/modules/subscriptions/user-history';
 import { respErr, respPage } from '@/lib/resp';
 
 async function GET({ request }: { request: Request }) {
   try {
+    if (!(await userFeatureEnabled('billing_enabled')))
+      return respErr('Not found', { status: 404 });
     const session = await businessSession(request, 'read');
     if (!session?.user) return respErr('Unauthorized');
 
     const { searchParams } = new URL(request.url);
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
-    const pageSize = Math.min(
-      100,
-      Math.max(1, parseInt(searchParams.get('pageSize') || '20'))
-    );
-    const offset = (page - 1) * pageSize;
-
-    const status = searchParams.get('status');
-    const search = searchParams.get('search');
-
-    const conditions: SQL[] = [eq(subscription.userId, session.user.id)];
-    if (status && status !== 'all') {
-      conditions.push(eq(subscription.status, status));
-    }
-    if (search) {
-      conditions.push(
-        or(
-          like(subscription.subscriptionNo, `%${search}%`),
-          like(subscription.planName, `%${search}%`),
-          like(subscription.productName, `%${search}%`)
-        )!
-      );
-    }
-
-    const where = and(...conditions);
-
-    const [totalResult] = await db()
-      .select({ count: count() })
-      .from(subscription)
-      .where(where);
-
-    const rows = await db()
-      .select()
-      .from(subscription)
-      .where(where)
-      .orderBy(desc(subscription.createdAt))
-      .limit(pageSize)
-      .offset(offset);
-
-    return respPage(rows, totalResult.count);
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+    const { items, total } = await listUserSubscriptions({
+      ...readUserListParams(searchParams),
+      userId: session.user.id,
+      status: searchParams.get('status'),
+    });
+    return respPage(items, total);
+  } catch {
+    return respErr('Internal error');
   }
 }
 

@@ -54,7 +54,8 @@ src/
 │   ├── tasks/service.ts         # Shared task runs, lifecycle events, and rejected requests
 │   ├── taxonomy/service.ts      # Categories & tags
 │   ├── tickets/service.ts       # Support tickets & messages
-│   └── traffic/service.ts       # First-party visits, bot signals and traffic reporting
+│   ├── traffic/service.ts       # First-party visits, bot signals and traffic reporting
+│   └── user/profile.ts          # Owner-scoped profile updates and email verification status
 │
 ├── server/                      # Cross-module server orchestration (never imported by client)
 │   ├── admin/                   # runAdminRoute (execute.ts), handlers.ts + handlers/*.ts, auth.ts,
@@ -68,6 +69,7 @@ src/
 │   ├── payment/                 # charge.ts and pack-offers.ts
 │   ├── rewards/                 # Reward claim and identity orchestration
 │   ├── traffic/                 # Collection, crawler/edge verification and Google read-only reports
+│   ├── user/                    # Owner-scoped order and credit history, shared pagination
 │   └── user-features.ts         # userFeatureEnabled() server-side feature gate
 │
 ├── product/                     # Site-specific product layer (preserved across template upgrades)

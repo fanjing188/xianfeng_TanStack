@@ -10,6 +10,7 @@ import {
 } from 'drizzle-orm';
 
 import { db } from '@/core/db';
+import { atomic } from '@/core/db/atomic';
 import {
   guestIdentity,
   ticket,
@@ -100,21 +101,19 @@ export async function createTicket(params: {
   content: string;
   attachments?: string[];
 }): Promise<Ticket> {
-  return db().transaction(async (tx: any) => {
-    const now = new Date();
-    const [row] = await tx
-      .insert(ticket)
-      .values({
-        id: getUuid(),
-        userId: params.userId,
-        title: params.title,
-        status: 'open',
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning();
+  const now = new Date();
+  const row: Ticket = {
+    id: getUuid(),
+    userId: params.userId,
+    title: params.title,
+    status: 'open',
+    createdAt: now,
+    updatedAt: now,
+  };
 
-    await tx.insert(ticketMessage).values({
+  await atomic((q) => [
+    q.insert(ticket).values(row),
+    q.insert(ticketMessage).values({
       id: getUuid(),
       ticketId: row.id,
       userId: params.userId,
@@ -122,10 +121,10 @@ export async function createTicket(params: {
       content: params.content,
       attachments: JSON.stringify(params.attachments ?? []),
       createdAt: now,
-    });
+    }),
+  ]);
 
-    return row;
-  });
+  return row;
 }
 
 /**
@@ -327,31 +326,29 @@ export async function addMessage(params: {
   content: string;
   attachments?: string[];
 }): Promise<TicketMessage> {
-  return db().transaction(async (tx: any) => {
-    const now = new Date();
-    const [row] = await tx
-      .insert(ticketMessage)
-      .values({
-        id: getUuid(),
-        ticketId: params.ticketId,
-        userId: params.userId,
-        role: params.role,
-        content: params.content,
-        attachments: JSON.stringify(params.attachments ?? []),
-        createdAt: now,
-      })
-      .returning();
+  const now = new Date();
+  const row: TicketMessage = {
+    id: getUuid(),
+    ticketId: params.ticketId,
+    userId: params.userId,
+    role: params.role,
+    content: params.content,
+    attachments: JSON.stringify(params.attachments ?? []),
+    createdAt: now,
+  };
 
-    await tx
+  await atomic((q) => [
+    q.insert(ticketMessage).values(row),
+    q
       .update(ticket)
       .set({
         status: params.role === 'admin' ? 'replied' : 'open',
         updatedAt: now,
       })
-      .where(eq(ticket.id, params.ticketId));
+      .where(eq(ticket.id, params.ticketId)),
+  ]);
 
-    return row;
-  });
+  return row;
 }
 
 /**

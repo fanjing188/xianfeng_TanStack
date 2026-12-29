@@ -437,3 +437,167 @@ test('catalog bonus is time-limited and frozen for verified concurrent settlemen
   assert.equal(grants[0].transactionNo, `grant_${snapshot.orderNo}`);
   assert.ok(grants[0].expiresAt);
 });
+
+test('An explicit checkout channel cannot switch providers or reuse a disabled one', async () => {
+  const { PaymentManager } = await import('../src/core/payment');
+
+  const manager = new PaymentManager();
+  const selected = { name: 'stripe' } as Parameters<
+    typeof manager.addProvider
+  >[0];
+  manager.addProvider(selected, true);
+  assert.equal(manager.getProvider('stripe'), selected);
+  assert.equal(manager.getDefaultProvider(), selected);
+  assert.equal(manager.getProvider('paypal'), undefined);
+
+  assert.equal(manager.getProvider(''), undefined);
+  for (const provider of ['', 'paypal'])
+    await assert.rejects(
+      manager.getPaymentSession({ provider, sessionId: 'test' }),
+      /not found/
+    );
+});
+test('Account switches disable matching APIs and can be restored without changing entitlement', async (t) => {
+  const { saveConfigs } = await import('../src/modules/config/service');
+  const { getAuth } = await import('../src/core/auth');
+  const { capabilities } = await import('../src/product/capabilities');
+  const session = t.mock.method(
+    getAuth().api,
+    'getSession',
+    async () => ({ user: { id: 'u1' } }) as unknown
+  );
+  const cases = [
+    [
+      'credits_enabled',
+      (await import('../src/routes/api/user/credits')).Route,
+      'GET',
+    ],
+    [
+      'payments_enabled',
+      (await import('../src/routes/api/user/orders')).Route,
+      'GET',
+    ],
+    [
+      'billing_enabled',
+      (await import('../src/routes/api/user/subscriptions/index')).Route,
+      'GET',
+    ],
+    [
+      'billing_enabled',
+      (await import('../src/routes/api/user/subscriptions/current')).Route,
+      'GET',
+    ],
+    [
+      'billing_enabled',
+      (await import('../src/routes/api/user/subscriptions/cancel')).Route,
+      'POST',
+    ],
+  ] as const;
+  for (const [key, route, method] of cases) {
+    const invoke = () =>
+      (route.options as any).server.handlers[method]({
+        request: new Request('http://localhost:3000/api/user', {
+          method,
+          headers: { origin: 'http://localhost:3000' },
+        }),
+      });
+    await saveConfigs({ [key]: 'false' });
+    const before = session.mock.callCount();
+    const hidden = await invoke();
+    assert.equal(hidden.status, 404, key);
+    assert.equal(session.mock.callCount(), before);
+    await saveConfigs({ [key]: 'true' });
+    const enabled = await invoke();
+    const available =
+      key === 'credits_enabled' ? capabilities.credits : capabilities.billing;
+    assert.equal(enabled.status, available ? 200 : 404);
+    if (available) {
+      const json = await enabled.json();
+      if (method === 'POST')
+        assert.equal(json.message, 'subscriptionNo is required');
+      else assert.equal(json.code, 0, key);
+    }
+  }
+});
+
+test('cancellation requires same origin, throttles IP and owner, and returns only status', async (t) => {
+  const { Route } = await import('../src/routes/api/user/subscriptions/cancel');
+  const { getAuth } = await import('../src/core/auth');
+  const origin = 'http://localhost:3000';
+  const owner = 'cancel-owner';
+  const subscriptionNo = 'fixture-cancel';
+  await db()
+    .insert(schema.user)
+    .values({ id: owner, name: 'Test', email: 'cancel@example.test' });
+  await db().insert(schema.subscription).values({
+    id: subscriptionNo,
+    userId: owner,
+    subscriptionNo,
+    status: 'canceled',
+    paymentProvider: 'fixture',
+    subscriptionId: 'private-provider-id',
+    subscriptionResult: 'private-provider-response',
+  });
+  let signedIn: string | undefined;
+  const session = t.mock.method(getAuth().api, 'getSession', async () =>
+    signedIn ? { user: { id: signedIn } } : null
+  );
+  const post = (
+    ip: string,
+    from: string | null = origin,
+    number = subscriptionNo
+  ) =>
+    (Route.options as any).server.handlers.POST({
+      request: new Request(origin + '/api/user/subscriptions/cancel', {
+        method: 'POST',
+        headers: {
+          ...(from && { origin: from }),
+          'x-real-ip': ip,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ subscriptionNo: number, userId: owner }),
+      }),
+    });
+  assert.equal((await post('192.0.2.40', 'https://other.test')).status, 403);
+  assert.equal((await post('192.0.2.40', null)).status, 403);
+  assert.equal(session.mock.callCount(), 0);
+  assert.equal((await post('192.0.2.40')).status, 401);
+  assert.equal((await post('192.0.2.40')).status, 429);
+  assert.equal(session.mock.callCount(), 1);
+  for (const [index, value] of [' ', 'x'.repeat(257)].entries()) {
+    signedIn = 'invalid-' + index;
+    const rejected = await (
+      await post('192.0.2.' + (50 + index), origin, value)
+    ).json();
+    assert.equal(rejected.message, 'subscriptionNo is required');
+  }
+  signedIn = 'other-account';
+  const other = await (await post('192.0.2.41')).json();
+  assert.equal(other.code, -1);
+  assert.doesNotMatch(
+    JSON.stringify(other),
+    /private-provider|Forbidden|Subscription not found/
+  );
+  signedIn = owner;
+  const result = await (await post('192.0.2.42')).json();
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.data, { status: 'canceled' });
+  assert.equal((await post('192.0.2.43')).status, 429);
+});
+
+test('email verification throttles a signed-in user across IP changes', async (t) => {
+  const { Route } = await import('../src/routes/api/user/is-email-verified');
+  const { getAuth } = await import('../src/core/auth');
+  t.mock.method(getAuth().api, 'getSession', async () => ({
+    user: { id: 'u1' },
+  }));
+  const read = (ip: string) =>
+    (Route.options as any).server.handlers.POST({
+      request: new Request('http://localhost:3000/api/user/is-email-verified', {
+        method: 'POST',
+        headers: { 'x-real-ip': ip },
+      }),
+    });
+  assert.equal((await read('192.0.2.200')).status, 200);
+  assert.equal((await read('192.0.2.201')).status, 429);
+});

@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
+import { imageToolCreditError } from '@/server/ai-tasks/image-tool';
 import {
   submitModeratedTask,
   toTaskView,
@@ -150,9 +151,8 @@ async function POST({ request }: { request: Request }) {
     return respData({ taskId: result.taskId }, { ...noStore, status: 202 });
   } catch (error) {
     if (error instanceof Denied) return toolError(error.message, 403);
-    if (error instanceof Error && error.message === 'Insufficient credits') {
-      return toolError('insufficient_credits', 402);
-    }
+    const chargeFailure = imageToolCreditError(error);
+    if (chargeFailure) return chargeFailure;
     return toolError('task_unavailable', 500);
   }
 }

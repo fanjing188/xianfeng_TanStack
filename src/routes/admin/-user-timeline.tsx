@@ -127,11 +127,17 @@ function describe(kind: string, d: Detail): string {
     .join(' · ');
 }
 
-export function UserTimeline({ userId }: { userId: string }) {
+export function UserTimeline({
+  userId,
+  scope,
+}: {
+  userId: string;
+  scope: string;
+}) {
   // Oldest first by default: reads top to bottom as the user's journey.
   const [order, setOrder] = useState<'asc' | 'desc'>('asc');
   const query = useInfiniteQuery({
-    queryKey: ['admin-user-timeline', userId, order],
+    queryKey: ['admin-user-timeline', userId, order, scope],
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({ userId, order });
       if (pageParam) params.set('cursor', pageParam);
@@ -186,6 +192,13 @@ export function UserTimeline({ userId }: { userId: string }) {
         ) : query.isError ? (
           <p className="text-muted-foreground text-sm">
             {adminErrorMessage(query.error)}
+            <Button
+              variant="outline"
+              disabled={query.isFetching}
+              onClick={() => query.refetch()}
+            >
+              {m['common.error.retry']()}
+            </Button>
           </p>
         ) : events.length === 0 ? (
           <p className="text-muted-foreground text-sm">

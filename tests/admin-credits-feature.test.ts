@@ -186,11 +186,19 @@ await db().insert(order).values({
   checkoutInfo: '{}',
 });
 
-async function adminList(search: string) {
+async function adminList(
+  search: string,
+  permissions = [
+    'admin.credits.read',
+    'admin.tasks.read',
+    'admin.payments.read',
+    'admin.subscriptions.read',
+  ]
+) {
   const response = await adminCredits({
     request: new Request(`${origin}/api/admin/credits?${search}`),
     params: {},
-    actor: { userId: 'admin', permissions: ['admin.credits.read'] },
+    actor: { userId: 'admin', permissions },
   });
   const body = await response.json();
   assert.equal(body.code, 0, body.message);
@@ -369,4 +377,12 @@ test('enrichment handles a page with 100 unique task and order references', asyn
   assert.equal(feature?.kind, 'ai_tool');
   assert.equal(feature.toolId, 'batch-tool');
   assert.equal(feature.mode, 'smart');
+});
+
+test('credit-only access hides linked task identifiers and payment references', async () => {
+  const { items } = await adminList('status=all', ['admin.credits.read']);
+  assert.doesNotMatch(
+    JSON.stringify(items),
+    /order-1|linked-task|historical-task|internal-model|subscriptionNo/
+  );
 });

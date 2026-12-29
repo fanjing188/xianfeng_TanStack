@@ -357,6 +357,7 @@
   "admin.tasks.storage_started": "开始存储",
   "admin.tasks.storage_saved": "存储完成",
   "admin.tasks.submission_unknown": "提交结果待确认",
+  "admin.tasks.credit_spend_budget_exceeded": "单次扣减涉及超过 12,000 笔积分发放记录",
   "admin.tasks.insufficient_credits": "积分不足",
   "admin.tasks.input_blocked": "输入被拦截",
   "admin.tasks.invalid_input": "请求参数无效",

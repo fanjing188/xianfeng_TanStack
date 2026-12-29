@@ -7,6 +7,19 @@ import { activityEngineAccess } from './activity-type-access';
 import { canOperate } from './auth';
 import { AdminError, type AdminActor } from './types';
 
+// Reading a user profile does not grant access to records owned by other
+// modules. Use the same decision for lists, summaries and timeline events.
+export function userRecordAccess(actor: AdminActor, flags = capabilities) {
+  return {
+    orders: flags.billing && canOperate(actor, 'admin.payments.read'),
+    subscriptions:
+      flags.billing && canOperate(actor, 'admin.subscriptions.read'),
+    credits: flags.credits && canOperate(actor, 'admin.credits.read'),
+    tasks: flags.tasks && canOperate(actor, 'admin.tasks.read'),
+    tickets: flags.tickets && canOperate(actor, 'admin.tickets.read'),
+  };
+}
+
 export function operationEnabled(
   operation: AdminOperation,
   flags = capabilities

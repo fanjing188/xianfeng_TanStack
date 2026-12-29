@@ -2,7 +2,9 @@ import { useEffect, useId, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 
+import { useSession } from '@/core/auth/client';
 import { tDynamic } from '@/core/i18n/dynamic';
+import { adminErrorMessage } from '@/lib/admin-error-message';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import {
   creditDescriptionLabel,
@@ -28,13 +30,13 @@ interface Credit {
   userImage: string | null;
   userType: string | null;
   guestEmail: string | null;
-  transactionNo: string;
+  transactionNo?: string;
   transactionType: string;
   transactionScene: string | null;
   feature: CreditFeature | null;
   credits: number;
   remainingCredits: number;
-  description: string | null;
+  description?: string | null;
   expiresAt: string | null;
   status: string;
   createdAt: string;
@@ -79,6 +81,10 @@ function CreditFilter({
 }
 
 function CreditsPage() {
+  const scope = JSON.stringify([
+    useSession().data?.user.id,
+    Route.useRouteContext().sections,
+  ]);
   const initialSearch = Route.useSearch().search ?? '';
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState<Tab>('all');
@@ -100,6 +106,7 @@ function CreditsPage() {
   const query = useQuery({
     queryKey: [
       'admin-credits',
+      scope,
       page,
       tab,
       debouncedSearch,
@@ -119,16 +126,19 @@ function CreditsPage() {
       if (userType) params.set('userType', userType);
       return apiGet<PageResult<Credit>>(`/api/admin/credits?${params}`);
     },
-    placeholderData: keepPreviousData,
+    placeholderData: (data, previous) =>
+      previous?.queryKey[1] === scope ? keepPreviousData(data) : undefined,
   });
 
-  const credits = query.data?.items ?? [];
-  const total = query.data?.total ?? 0;
+  const credits = query.isError ? [] : (query.data?.items ?? []);
+  const total = query.isError ? 0 : (query.data?.total ?? 0);
 
   const columns: Column<Credit>[] = [
     {
       header: m['admin.credits.transaction_no'](),
-      cell: (c) => <span className="font-mono text-xs">{c.transactionNo}</span>,
+      cell: (c) => (
+        <span className="font-mono text-xs">{c.transactionNo ?? '—'}</span>
+      ),
     },
     {
       header: m['admin.credits.user'](),
@@ -278,7 +288,11 @@ function CreditsPage() {
             pageSize={PAGE_SIZE}
             onPageChange={setPage}
             rowKey={(c) => c.id}
-            emptyText={m['admin.credits.no_credits']()}
+            emptyText={
+              query.isError
+                ? adminErrorMessage(query.error)
+                : m['admin.credits.no_credits']()
+            }
             search={search}
             onSearchChange={setSearch}
             searchPlaceholder={m['admin.credits.search_placeholder']()}
