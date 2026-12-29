@@ -12,7 +12,6 @@ import {
   isNull,
   lt,
   ne,
-  notInArray,
   or,
   sql,
   sum,
@@ -20,6 +19,7 @@ import {
 import { z } from 'zod';
 
 import { db } from '@/core/db';
+import { visibleUserRequest, visibleUserRun } from '@/core/tasks/visibility';
 import { envConfigs } from '@/config';
 import {
   credit,
@@ -30,29 +30,22 @@ import {
   taskRun,
   user,
 } from '@/config/db/schema';
-import { getTaskType, taskTypes, validProviderTaskId } from '@/config/tasks';
+import {
+  getTaskType,
+  taskReferencePattern,
+  validProviderTaskId,
+} from '@/config/tasks';
 import {
   moderatedTaskFailures,
   reviewFailures,
 } from '@/modules/ai-tasks/service';
 import { respData, respErr } from '@/lib/resp';
 import { keywordMatch } from '@/lib/sql-search';
+import { readTaskEntry } from '@/lib/task-entry';
 import { safeTaskFields, taskDetailFields } from '@/lib/task-fields';
 
 import { canOperate } from '../auth';
 import type { AdminActor, AdminHandlerContext } from '../types';
-
-const columns = {
-  id: t.id,
-  userId: t.userId,
-  providerTaskId: t.taskId,
-  provider: t.provider,
-  model: t.model,
-  mediaType: t.mediaType,
-  status: t.status,
-  createdAt: t.createdAt,
-  updatedAt: t.updatedAt,
-};
 
 const activeStatuses = ['accepted', 'pending', 'processing', 'waiting'];
 const creditRead = (actor: AdminActor) =>
@@ -79,134 +72,6 @@ const runAndAiLink = and(
   eq(taskRun.category, 'ai'),
   eq(taskRun.userId, t.userId)
 );
-function productTaskFilter(
-  column: typeof taskRun.typeKey | typeof taskRequest.typeKey
-) {
-  const systemTypes = taskTypes
-    .filter((type) => type.logCategory)
-    .map((type) => type.key);
-  return systemTypes.length ? notInArray(column, systemTypes) : undefined;
-}
-
-function visibleAi() {
-  return and(
-    isNull(t.deletedAt),
-    isNull(taskRun.deletedAt),
-    or(
-      isNull(taskRun.id),
-      and(
-        eq(taskRun.category, 'ai'),
-        eq(taskRun.userId, t.userId),
-        productTaskFilter(taskRun.typeKey)
-      )
-    )
-  );
-}
-
-export async function list({ request, actor }: AdminHandlerContext) {
-  const p = new URL(request.url).searchParams;
-  const page = Number(p.get('page') ?? 1),
-    size = Number(p.get('pageSize') ?? 20);
-  const status = p.get('status');
-  const search = p.get('search');
-  const cutoff = new Date(Date.now() - 30 * 60_000);
-  const stale = and(
-    inArray(t.status, ['pending', 'processing']),
-    lt(t.createdAt, cutoff)
-  );
-  const email = canOperate(actor, 'admin.users.read');
-  const credits = creditRead(actor);
-  const where = and(
-    visibleAi(),
-    userTypeFilter(p),
-    status === 'stale' ? stale : status ? eq(t.status, status) : undefined,
-    p.has('from')
-      ? gte(t.createdAt, new Date(Number(p.get('from'))))
-      : undefined,
-    p.has('until')
-      ? lt(t.createdAt, new Date(Number(p.get('until'))))
-      : undefined,
-    ...(['provider', 'model', 'mediaType'] as const).map((k) =>
-      p.has(k) ? eq(t[k], p.get(k)!) : undefined
-    ),
-    keywordMatch(search, {
-      contains: email ? [user.email, user.name, guestIdentity.email] : [],
-      exact: [
-        t.id,
-        t.userId,
-        ...(validProviderTaskId(search?.trim()) ? [t.taskId] : []),
-      ],
-    })
-  );
-  const items = await db()
-    .select({
-      ...columns,
-      stale: sql`case when ${stale} then 1 else 0 end`.mapWith(Number),
-      ...userIdentity(actor),
-      ...(credits ? { costCredits: t.costCredits } : {}),
-    })
-    .from(t)
-    .leftJoin(taskRun, eq(taskRun.id, t.id))
-    .leftJoin(user, eq(t.userId, user.id))
-    .leftJoin(guestIdentity, guestLink)
-    .where(where)
-    .orderBy(desc(t.createdAt), desc(t.id))
-    .limit(size)
-    .offset((page - 1) * size);
-  const groups = await db()
-    .select({
-      provider: t.provider,
-      model: t.model,
-      mediaType: t.mediaType,
-      total: count(),
-      success: count(sql`case when ${t.status}='success' then 1 end`),
-      failed: count(sql`case when ${t.status}='failed' then 1 end`),
-      running: count(
-        sql`case when ${t.status} in ('pending','processing') then 1 end`
-      ),
-      stale: count(sql`case when ${stale} then 1 end`),
-      ...(credits
-        ? { credits: sql`sum(${t.costCredits})`.mapWith(Number) }
-        : {}),
-    })
-    .from(t)
-    .leftJoin(taskRun, eq(taskRun.id, t.id))
-    .leftJoin(user, eq(t.userId, user.id))
-    .leftJoin(guestIdentity, guestLink)
-    .where(where)
-    .groupBy(t.provider, t.model, t.mediaType)
-    .orderBy(desc(count()));
-  const totals = {
-    total: 0,
-    success: 0,
-    failed: 0,
-    running: 0,
-    stale: 0,
-  };
-  for (const group of groups)
-    for (const key of Object.keys(totals) as (keyof typeof totals)[])
-      totals[key] += group[key];
-  return respData({
-    items: items.map((item: (typeof items)[number]) => ({
-      ...item,
-      providerTaskId: validProviderTaskId(item.providerTaskId)
-        ? item.providerTaskId
-        : null,
-      stale: !!item.stale,
-    })),
-    groups,
-    ...totals,
-    ...(credits
-      ? {
-          credits: groups.reduce(
-            (total: number, group: { credits: number }) =>
-              total + group.credits,
-            0
-          ),
-        }
-      : {}),
-  });
-}
 
 function parse(raw: string | null) {
   try {
@@ -216,7 +81,6 @@ function parse(raw: string | null) {
   }
 }
 const infoSchema = z.object({
-  creditId: z.string().optional(),
   moderation: z
     .object({
       input: z.enum(['allow', 'disabled']).optional(),
@@ -229,9 +93,7 @@ type AiTask = typeof t.$inferSelect;
 
 async function aiDetail(actor: AdminActor, task: AiTask, typeKey: string) {
   const info = infoSchema.safeParse(parse(task.taskInfo)).data;
-  const settlement = creditRead(actor)
-    ? await creditSettlement(task, task.creditId || info?.creditId)
-    : {};
+  const settlement = creditRead(actor) ? await creditSettlement(task) : {};
   const privateView =
     !actor.tokenId && canOperate(actor, 'admin.tasks.content');
   const result =
@@ -250,7 +112,8 @@ async function aiDetail(actor: AdminActor, task: AiTask, typeKey: string) {
   };
 }
 
-async function creditSettlement(task: AiTask, creditId?: string | null) {
+async function creditSettlement(task: AiTask) {
+  const { creditId } = task;
   const unknown = { creditAudit: 'review', netCredits: null } as const;
   const [row] = creditId
     ? await db()
@@ -300,51 +163,8 @@ async function creditSettlement(task: AiTask, creditId?: string | null) {
       } as const);
 }
 
-export async function detail({ actor, params }: AdminHandlerContext) {
-  const [row] = await db()
-    .select({
-      task: t,
-      typeKey: taskRun.typeKey,
-      ...userIdentity(actor),
-    })
-    .from(t)
-    .leftJoin(taskRun, eq(taskRun.id, t.id))
-    .leftJoin(user, eq(t.userId, user.id))
-    .leftJoin(guestIdentity, guestLink)
-    .where(and(eq(t.id, params.id), visibleAi()))
-    .limit(1);
-  if (!row) return respErr('Task not found', { status: 404 });
-  const { task, typeKey, ...identity } = row;
-  return respData({
-    id: task.id,
-    status: task.status,
-    updatedAt: task.updatedAt,
-    ...identity,
-    ...(await aiDetail(actor, task, typeKey ?? 'ai')),
-  });
-}
-
 const r = taskRun;
-const {
-  deletedAt: _deletedAt,
-  parameters: _parameters,
-  ...runColumns
-} = getTableColumns(r);
-const legacyFields = {
-  requestId: null,
-  typeKey: 'ai',
-  category: 'ai',
-  stage: 'legacy',
-  progress: null,
-  businessId: null,
-  source: null,
-  errorCode: null,
-  anomaly: null,
-  startedAt: null,
-  deadlineAt: null,
-  version: null,
-} as const;
-
+const { deletedAt: _deletedAt, ...runColumns } = getTableColumns(r);
 function listParameters(request: Request) {
   const params = new URL(request.url).searchParams;
   const size = Number(params.get('pageSize') ?? 20);
@@ -365,9 +185,7 @@ function timeRange(
   );
 }
 
-// All current AI writes use this compact one-field JSON format. The list totals
-// verify those rows in SQL. Detail separately parses older JSON and checks the
-// historical taskInfo creditId fallback.
+// Match the compact task ID metadata written by the credit ledger.
 function matchesCanonicalCreditMetadata() {
   const provider = envConfigs.database_provider;
   if (provider === 'mysql')
@@ -410,74 +228,40 @@ function commonRunSelection(credits: boolean, now: Date) {
       sql`case when ${inArray(r.status, activeStatuses)} and ${lt(r.deadlineAt, now)} then 1 else 0 end`
         .mapWith(Number)
         .as('is_stale'),
-    legacy: sql`0`.mapWith(Number).as('is_legacy'),
     ...billing,
   };
-  const legacyColumns = {
-    ...columns,
-    ...Object.fromEntries(
-      Object.entries(legacyFields).map(([key, value]) => [
-        key,
-        (value === null ? sql`null` : sql`${value}`).as(key),
-      ])
-    ),
-    finishedAt: sql`null`.as('finished_at'),
-    stale: sql`case when ${inArray(t.status, ['pending', 'processing'])}
-      and ${lt(t.createdAt, new Date(now.getTime() - 30 * 60_000))} then 1 else 0 end`
-      .mapWith(Number)
-      .as('is_stale'),
-    legacy: sql`1`.mapWith(Number).as('is_legacy'),
-    ...billing,
-  } as Record<string, unknown>;
-  // Drizzle's set operators require the same fields in the same order.
-  const current = db().select(currentColumns).from(r).leftJoin(t, runAndAiLink);
-  const orderedLegacy = db()
-    .select(
-      Object.fromEntries(
-        Object.keys(currentColumns).map((key) => [key, legacyColumns[key]])
-      )
-    )
-    .from(t)
-    .leftJoin(r, eq(r.id, t.id));
+  const current = db()
+    .select(currentColumns)
+    .from(r)
+    .innerJoin(user, eq(user.id, r.userId))
+    .leftJoin(t, runAndAiLink);
   const currentQuery = (
     credits ? current.leftJoin(credit, creditJoin) : current
   ).where(
     and(
-      isNull(r.deletedAt),
-      productTaskFilter(r.typeKey),
+      visibleUserRun(),
       isNull(t.deletedAt),
       or(ne(r.category, 'ai'), isNotNull(t.id))
     )
   );
-  const legacyQuery = (
-    credits ? orderedLegacy.leftJoin(credit, creditJoin) : orderedLegacy
-  ).where(and(isNull(t.deletedAt), isNull(r.id)));
-  return db().$with('admin_task_runs').as(currentQuery.unionAll(legacyQuery));
+  return db().$with('admin_task_runs').as(currentQuery);
 }
 
-type RunListItem = Omit<
-  typeof r.$inferSelect,
-  'deletedAt' | 'parameters' | keyof typeof legacyFields
-> & {
-  [K in keyof typeof legacyFields]:
-    | (typeof r.$inferSelect)[K]
-    | (typeof legacyFields)[K];
-} & {
+type RunListItem = Omit<typeof r.$inferSelect, 'deletedAt'> & {
   mediaType: string | null;
   costCredits?: number;
   netCredits?: number | null;
   stale: number | boolean;
-  legacy: number | boolean;
 };
 
-function presentRun(row: RunListItem) {
+function presentRun({ parameters, ...row }: RunListItem, actor: AdminActor) {
   return {
     ...row,
+    entry: readTaskEntry(parameters, canOperate(actor, 'admin.guest.read')),
     providerTaskId: validProviderTaskId(row.providerTaskId)
       ? row.providerTaskId
       : null,
     stale: Boolean(row.stale),
-    legacy: Boolean(row.legacy),
   };
 }
 
@@ -488,6 +272,7 @@ export async function listRuns({ request, actor }: AdminHandlerContext) {
   const status = params.get('status');
   const anomaly = params.get('anomaly');
   const search = params.get('search');
+  const reference = taskReferencePattern.exec(search?.trim() ?? '')?.[1];
   const identity = userIdentity(actor);
   const anomalous = or(
     eq(runs.status, 'failed'),
@@ -508,18 +293,18 @@ export async function listRuns({ request, actor }: AdminHandlerContext) {
   const where = and(
     timeRange(params, runs.createdAt),
     userTypeFilter(params),
-    status === 'stale'
-      ? eq(runs.stale, 1)
-      : status
-        ? eq(runs.status, status)
-        : undefined,
+    status === 'running'
+      ? inArray(runs.status, activeStatuses)
+      : status === 'stale'
+        ? eq(runs.stale, 1)
+        : status
+          ? eq(runs.status, status)
+          : undefined,
     anomaly === 'any'
       ? anomalous
-      : anomaly === 'none'
-        ? sql`not (${anomalous})`
-        : anomaly
-          ? eq(runs.anomaly, anomaly)
-          : undefined,
+      : anomaly
+        ? eq(runs.anomaly, anomaly)
+        : undefined,
     ...(
       [
         'typeKey',
@@ -532,18 +317,24 @@ export async function listRuns({ request, actor }: AdminHandlerContext) {
     ).map((field) =>
       params.has(field) ? eq(runs[field], params.get(field)!) : undefined
     ),
-    keywordMatch(search, {
-      contains: identity.email
-        ? [user.email, user.name, guestIdentity.email]
-        : [],
-      exact: [
-        runs.id,
-        runs.requestId,
-        ...(validProviderTaskId(search?.trim()) ? [runs.providerTaskId] : []),
-        runs.businessId,
-        runs.userId,
-      ],
-    })
+    reference
+      ? reference.length < 8
+        ? eq(runs.id, reference)
+        : sql`lower(${runs.id}) like ${'%' + reference.toLowerCase().replaceAll('_', '!_')} escape '!'`
+      : keywordMatch(search, {
+          contains: identity.email
+            ? [user.email, user.name, guestIdentity.email]
+            : [],
+          exact: [
+            runs.id,
+            runs.requestId,
+            ...(validProviderTaskId(search?.trim())
+              ? [runs.providerTaskId]
+              : []),
+            runs.businessId,
+            runs.userId,
+          ],
+        })
   );
   const source = db().with(runs);
   const counters = {
@@ -579,7 +370,6 @@ export async function listRuns({ request, actor }: AdminHandlerContext) {
       ),
       mediaType: runs.mediaType,
       stale: runs.stale,
-      legacy: runs.legacy,
       anomalous: sql`case when ${anomalous} then 1 else 0 end`.mapWith(
         (value) => Number(value) === 1
       ),
@@ -613,23 +403,27 @@ export async function listRuns({ request, actor }: AdminHandlerContext) {
       .orderBy(desc(count()), ...Object.values(groupBy))
       .limit(100),
   ]);
-  return respData({ items: items.map(presentRun), groups, ...totals });
+  return respData({
+    items: items.map((item: RunListItem) => presentRun(item, actor)),
+    groups,
+    ...totals,
+  });
 }
 
 async function locateRun(id: string) {
   const [[run], [ai]] = await Promise.all([
-    db().select().from(r).where(eq(r.id, id)).limit(1) as PromiseLike<
-      (typeof r.$inferSelect)[]
-    >,
+    db()
+      .select(getTableColumns(r))
+      .from(r)
+      .innerJoin(user, eq(user.id, r.userId))
+      .where(and(eq(r.id, id), visibleUserRun()))
+      .limit(1) as PromiseLike<(typeof r.$inferSelect)[]>,
     db().select().from(t).where(eq(t.id, id)).limit(1) as PromiseLike<AiTask[]>,
   ]);
-  if (run) {
-    if (run.deletedAt || getTaskType(run.typeKey)?.logCategory) return;
-    if (run.category !== 'ai') return { run, ai: undefined };
-    if (!ai || ai.deletedAt || ai.userId !== run.userId) return;
-    return { run, ai };
-  }
-  if (ai && !ai.deletedAt) return { run: undefined, ai };
+  if (!run) return;
+  if (run.category !== 'ai') return { run, ai: undefined };
+  if (!ai || ai.deletedAt || ai.userId !== run.userId) return;
+  return { run, ai };
 }
 
 export async function runDetail({ actor, params }: AdminHandlerContext) {
@@ -637,7 +431,7 @@ export async function runDetail({ actor, params }: AdminHandlerContext) {
   if (!found) return respErr('Task not found', { status: 404 });
   const { run, ai } = found;
   const credits = creditRead(actor);
-  const userId = run?.userId || ai?.userId;
+  const { userId } = run;
   const [identity] = userId
     ? await db()
         .select(userIdentity(actor))
@@ -646,56 +440,33 @@ export async function runDetail({ actor, params }: AdminHandlerContext) {
         .where(eq(user.id, userId))
         .limit(1)
     : [];
-  const aiFields = ai ? await aiDetail(actor, ai, run?.typeKey ?? 'ai') : {};
-  if (run) {
-    const { deletedAt: _deletedAt, parameters, ...record } = run;
-    return respData({
-      ...presentRun({
+  const aiFields = ai ? await aiDetail(actor, ai, run.typeKey) : {};
+  const { deletedAt: _deletedAt, parameters, ...record } = run;
+  return respData({
+    ...presentRun(
+      {
         ...record,
+        parameters,
         mediaType: ai?.mediaType ?? null,
-        legacy: false,
         stale:
           !!run.deadlineAt &&
           +run.deadlineAt < Date.now() &&
           activeStatuses.includes(run.status),
-      }),
-      ...identity,
-      ...aiFields,
-      ...(credits
-        ? {
-            costCredits: ai?.costCredits ?? 0,
-            ...(!ai ? { creditAudit: 'free', netCredits: 0 } : {}),
-          }
-        : {}),
-      parameters: safeTaskFields(
-        parse(parameters),
-        getTaskType(run.typeKey)?.parameterFields ?? []
-      ),
-    });
-  }
-  if (!ai) return respErr('Task not found', { status: 404 });
-  return respData({
-    ...presentRun({
-      ...legacyFields,
-      id: ai.id,
-      userId: ai.userId,
-      provider: ai.provider,
-      model: ai.model,
-      providerTaskId: ai.taskId,
-      mediaType: ai.mediaType,
-      status: ai.status,
-      createdAt: ai.createdAt,
-      updatedAt: ai.updatedAt,
-      finishedAt: null,
-      legacy: true,
-      stale:
-        ['pending', 'processing'].includes(ai.status) &&
-        +ai.createdAt < Date.now() - 30 * 60_000,
-    }),
+      },
+      actor
+    ),
     ...identity,
     ...aiFields,
-    ...(credits ? { costCredits: ai.costCredits } : {}),
-    parameters: {},
+    ...(credits
+      ? {
+          costCredits: ai?.costCredits ?? 0,
+          ...(!ai ? { creditAudit: 'free', netCredits: 0 } : {}),
+        }
+      : {}),
+    parameters: safeTaskFields(
+      parse(parameters),
+      getTaskType(run.typeKey)?.parameterFields ?? []
+    ),
   });
 }
 
@@ -703,7 +474,7 @@ export async function rejections({ request, actor }: AdminHandlerContext) {
   const { params, size, offset } = listParameters(request);
   const identity = userIdentity(actor);
   const where = and(
-    productTaskFilter(taskRequest.typeKey),
+    visibleUserRequest(),
     timeRange(params, taskRequest.createdAt),
     userTypeFilter(params),
     ...(['typeKey', 'stage', 'reason'] as const).map((field) =>
@@ -749,7 +520,6 @@ export async function logs({
   const { size, offset } = listParameters(request);
   const found = await locateRun(id);
   if (!found) return respErr('Task not found', { status: 404 });
-  if (!found.run) return respData({ items: [], total: 0, legacy: true });
   const where = eq(taskEvent.runId, id);
   const [events, [{ total }]] = await Promise.all([
     db()
@@ -770,6 +540,5 @@ export async function logs({
       detail: safeTaskFields(parse(detail), fields),
     })),
     total,
-    legacy: false,
   });
 }

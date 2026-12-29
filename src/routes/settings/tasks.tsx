@@ -4,6 +4,7 @@ import { createFileRoute, useLocation } from '@tanstack/react-router';
 
 import { useRouter } from '@/core/i18n/navigation';
 import { apiGet } from '@/lib/api-client';
+import { taskEntryLabel } from '@/lib/task-labels';
 import { m } from '@/paraglide/messages.js';
 import {
   historyPath,
@@ -48,7 +49,9 @@ function Tasks() {
         {[
           ['all', m['jobs.all']()],
           ['active', m['jobs.active']()],
-          ['completed', m['jobs.completed']()],
+          ['success', m['jobs.success_filter']()],
+          ['failed', m['jobs.failed_filter']()],
+          ['canceled', m['jobs.canceled_filter']()],
         ].map(([key, label]) => (
           <Button
             key={key}
@@ -80,8 +83,11 @@ function Tasks() {
             router.push(historyPath + '?taskId=' + encodeURIComponent(t.taskId))
           }
         >
-          <span className="grid gap-1">
+          <span className="grid min-w-0 gap-1 wrap-anywhere">
             <strong>{taskLabel(t)}</strong>
+            {t.entry && (
+              <span className="text-sm">{taskEntryLabel(t.entry)}</span>
+            )}
             <span className="text-muted-foreground text-xs">
               {t.createdAt && new Date(t.createdAt).toLocaleString()}
             </span>

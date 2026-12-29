@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 
 import { Link } from '@/core/i18n/navigation';
 import { apiGet, apiPut } from '@/lib/api-client';
+import { taskEntryLabel } from '@/lib/task-labels';
 import { m } from '@/paraglide/messages.js';
 import {
   announceTasks,
@@ -27,6 +28,7 @@ import {
   useTaskIdentity,
   type OwnerTask,
 } from '@/hooks/use-owner-task';
+import { TaskStep } from '@/components/task-step';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
@@ -79,11 +81,68 @@ function useReadNotice() {
   });
 }
 
+function taskFailure(task: OwnerTask) {
+  if (task.failureMessage) return task.failureMessage;
+  const failedAt = task.steps?.find((s) => s.outcome === 'failed')?.step;
+  switch (task.failure) {
+    case 'provider_submission_blocked':
+      return m['jobs.issue.submission_blocked']();
+    case 'provider_generation_blocked':
+      return m['jobs.issue.generation_blocked']();
+    case 'provider_rejected':
+      return m['jobs.issue.rejected']();
+    case 'output_blocked':
+      return m['jobs.issue.output_blocked']();
+    case 'moderation_unavailable':
+      return m['jobs.issue.review_unavailable']();
+    case 'result_unavailable':
+      if (failedAt === 'storage') return m['jobs.issue.storage_failed']();
+      if (failedAt === 'generation') return m['jobs.issue.invalid_result']();
+      return m['jobs.issue.result_unavailable']();
+    case 'generation_failed':
+      if (failedAt === 'submission') return m['jobs.issue.submission_failed']();
+      return m['jobs.issue.generation_failed']();
+  }
+}
+
+function OwnerTimeline({ task }: { task: OwnerTask }) {
+  if (!task.steps?.length) return null;
+  const titles = {
+    acceptance: m['jobs.milestone.acceptance'](),
+    submission: m['jobs.milestone.submission'](),
+    generation: m['jobs.milestone.generation'](),
+    output_review: m['jobs.milestone.review'](),
+    storage: m['jobs.milestone.storage'](),
+    delivery: m['jobs.milestone.delivery'](),
+    task: m['jobs.milestone.task'](),
+  };
+  return (
+    <section className="min-w-0 border-t pt-4">
+      <h3 className="mb-3 text-sm font-semibold">{m['jobs.timeline']()}</h3>
+      <ol aria-label={m['jobs.timeline']()}>
+        {task.steps.map(({ step, outcome, createdAt }) => (
+          <TaskStep
+            key={step}
+            title={titles[step]}
+            outcome={outcome}
+            time={
+              <time dateTime={createdAt}>
+                {new Date(createdAt).toLocaleString()}
+              </time>
+            }
+          />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 export function TaskDetail({ id, close }: { id: string; close: () => void }) {
   const userId = useTaskIdentity();
   const query = useOwnerTask(userId, { taskId: id, status: 'processing' });
   const task = query.data;
   const image = task?.result?.images[0];
+  const issue = task && taskFailure(task);
   const { mutate } = useReadNotice();
   const read = useRef('');
   const { data: activity } = useQuery<{ items: OwnerTask[] }>({
@@ -118,6 +177,12 @@ export function TaskDetail({ id, close }: { id: string; close: () => void }) {
             {task ? taskLabel(task) : m['jobs.details']()}
           </DialogTitle>
           <DialogDescription>
+            {task?.entry && (
+              <span className="mb-1 block wrap-anywhere">
+                {taskEntryLabel(task.entry)}
+                {task.entry.page && ' · ' + task.entry.page}
+              </span>
+            )}
             {task?.createdAt
               ? new Date(task.createdAt).toLocaleString()
               : m['jobs.details']()}
@@ -144,8 +209,8 @@ export function TaskDetail({ id, close }: { id: string; close: () => void }) {
             <TaskProgress task={task} />
             {task.receiptPending ? (
               <p>{m['receiptPending']()}</p>
-            ) : task.failureMessage ? (
-              <p>{task.failureMessage}</p>
+            ) : issue ? (
+              <p className="text-sm leading-relaxed">{issue}</p>
             ) : task.status === 'success' &&
               !image &&
               !task.result?.texts?.length ? (
@@ -159,13 +224,13 @@ export function TaskDetail({ id, close }: { id: string; close: () => void }) {
                 {text}
               </p>
             ))}
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2 empty:hidden">
               {task.receiptPending && (
                 <Button
                   disabled={query.isFetching}
                   onClick={() => void query.refetch()}
                 >
-                  {m['jobs.retry']()}
+                  {m['jobs.check_status']()}
                 </Button>
               )}
               {image && (
@@ -180,6 +245,7 @@ export function TaskDetail({ id, close }: { id: string; close: () => void }) {
                 </a>
               )}
             </div>
+            <OwnerTimeline task={task} />
           </>
         )}
       </DialogContent>
@@ -360,6 +426,11 @@ function TaskInbox({ userId }: { userId: string }) {
                         <span className="truncate font-medium">
                           {taskLabel(t)}
                         </span>
+                        {t.entry && (
+                          <span className="text-muted-foreground truncate text-xs">
+                            {taskEntryLabel(t.entry)}
+                          </span>
+                        )}
                         <span className="text-muted-foreground text-xs">
                           {taskPhase(t)}{' '}
                           {t.createdAt &&

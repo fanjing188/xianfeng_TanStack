@@ -3,8 +3,14 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
 import { taskEvent, taskRequest, taskRun } from '@/config/db/schema';
-import { getTaskType, taskCode, validProviderTaskId } from '@/config/tasks';
+import {
+  getTaskType,
+  taskCode,
+  validProviderTaskId,
+  validTaskRunId,
+} from '@/config/tasks';
 import { getUuid, md5 } from '@/lib/hash';
+import { taskEntrySchema, type TaskEntry } from '@/lib/task-entry';
 import { safeTaskFields } from '@/lib/task-fields';
 
 export type TaskRun = typeof taskRun.$inferSelect;
@@ -20,6 +26,7 @@ type RequestInput = { typeKey: string; userId?: string; requestId?: string };
 type CreateInput = RequestInput & {
   id?: string;
   source?: string;
+  entry?: TaskEntry;
   businessId?: string;
   parameters?: unknown;
   provider?: string;
@@ -131,8 +138,7 @@ export function planTaskRun(
       throw new Error('Invalid provider or model');
   const now = new Date();
   const id = identifier(input.id ?? getUuid());
-  if (['.', '..', 'rejections'].includes(id))
-    throw new Error('Reserved task ID');
+  if (!validTaskRunId(id)) throw new Error('Reserved task ID');
   const run: TaskRun = {
     id,
     requestId: identifier(input.requestId ?? getUuid()),
@@ -143,9 +149,10 @@ export function planTaskRun(
     stage: code(stage),
     source: input.source ? code(input.source) : null,
     businessId: input.businessId ? identifier(input.businessId) : null,
-    parameters: JSON.stringify(
-      safeTaskFields(input.parameters, type.parameterFields)
-    ),
+    parameters: JSON.stringify({
+      ...safeTaskFields(input.parameters, type.parameterFields),
+      entry: input.entry && taskEntrySchema.parse(input.entry),
+    }),
     provider: input.provider ?? null,
     model: input.model ?? null,
     providerTaskId: null,

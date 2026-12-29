@@ -111,7 +111,7 @@ test('full presets preserve the built-in SaaS surfaces and custom admin entry', 
       '/zh/sign-in',
       '/zh/pricing',
       '/blog/example',
-      '/operator/ai-tasks',
+      '/operator/tasks',
       '/guest-post',
       '/redeem-invite',
       '/api/admin/users',
@@ -171,7 +171,7 @@ test('explicit SaaS capability overrides protect their pages and API aliases', (
   assert.equal(sitePathAccess('/settings/profile', flags), 'allowed');
 });
 
-test('tasks-only admin can open the task center but cannot call the AI API', () => {
+test('the task center needs tasks, independently of AI, on standard and custom admin paths', () => {
   const tasksOnly = resolveCapabilities({
     preset: 'saas',
     overrides: { ai: false },
@@ -185,21 +185,29 @@ test('tasks-only admin can open the task center but cannot call the AI API', () 
     ['/operator', tasksOnly],
   ] as const) {
     assert.equal(
-      sitePathAccess(adminPath + '/ai-tasks', flags, adminPath),
+      sitePathAccess(adminPath + '/tasks', flags, adminPath),
       'allowed'
     );
     assert.equal(
       sitePathAccess('/api/admin/tasks', flags, adminPath),
       'allowed'
     );
+    assert.equal(sitePathAccess('/api/ai/tasks', flags, adminPath), 'api');
     assert.equal(
-      sitePathAccess('/api/admin/ai-tasks', flags, adminPath),
-      'api'
-    );
-    assert.equal(
-      sitePathAccess(adminPath + '/ai-tasks', noTasks, adminPath),
+      sitePathAccess(adminPath + '/tasks', noTasks, adminPath),
       'page'
     );
+    assert.equal(sitePathAccess('/api/admin/tasks', noTasks, adminPath), 'api');
+    for (const profile of [legacy, saas, flags, noTasks]) {
+      assert.equal(
+        sitePathAccess(adminPath + '/ai-tasks', profile, adminPath),
+        'page'
+      );
+      assert.equal(
+        sitePathAccess('/api/admin/ai-tasks', profile, adminPath),
+        'api'
+      );
+    }
   }
 });
 
@@ -260,7 +268,6 @@ test('Agent, MCP and HTTP share the same feature gates before privileged work', 
     'credits_adjust',
     'posts_create',
     'guest_posts_review',
-    'ai_tasks_list',
     'tickets_reply',
     'subscriptions_list',
   ]) {

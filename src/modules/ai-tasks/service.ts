@@ -3,6 +3,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gt,
   inArray,
   isNotNull,
@@ -24,12 +25,15 @@ import {
   planTaskTransition,
   rejectTaskRequest,
 } from '@/core/tasks';
+import { visibleUserRun } from '@/core/tasks/visibility';
 import { envConfigs } from '@/config';
 import {
   aiTask,
   credit,
   promotionReservation,
+  taskEvent,
   taskRun,
+  user,
 } from '@/config/db/schema';
 import type { ModerationPlan } from '@/config/moderation';
 import { getTaskType, validProviderTaskId } from '@/config/tasks';
@@ -39,6 +43,8 @@ import {
   planRevoke,
 } from '@/modules/credits/service';
 import { getUuid } from '@/lib/hash';
+import type { TaskEntry } from '@/lib/task-entry';
+import type { OwnerTaskStep } from '@/lib/task-timeline';
 
 export enum AITaskStatus {
   PENDING = 'pending',
@@ -108,6 +114,7 @@ export async function createTask(params: {
   typeKey?: string;
   request?: ReturnType<typeof beginTaskRequest>;
   source?: string;
+  entry?: TaskEntry;
   businessId?: string;
   moderated?: boolean;
   moderationPolicy?: TaskModerationPolicy;
@@ -186,19 +193,16 @@ export async function createTask(params: {
         : undefined;
     if (plan === null) return insufficient();
     taskData.creditId = params.reservedCreditId ?? plan?.consumedCredit.id;
-    if (plan || moderated) {
+    if (moderated) {
       taskData.taskInfo = JSON.stringify({
-        creditId: taskData.creditId,
         guestReservation: params.reservationId ? true : undefined,
-        taskNotice: moderated ? 1 : undefined,
-        pollingKey: moderated ? params.pollingKey : undefined,
-        moderation: moderated
-          ? {
-              input: moderationPolicy === 'off' ? 'disabled' : 'allow',
-              policy: moderationPolicy,
-              inputRequestIds: moderationInputRequestIds,
-            }
-          : undefined,
+        taskNotice: 1,
+        pollingKey: params.pollingKey,
+        moderation: {
+          input: moderationPolicy === 'off' ? 'disabled' : 'allow',
+          policy: moderationPolicy,
+          inputRequestIds: moderationInputRequestIds,
+        },
       });
     }
 
@@ -213,6 +217,7 @@ export async function createTask(params: {
         model,
         parameters: params.options,
         source: params.source,
+        entry: params.entry,
         businessId: params.businessId,
       },
       moderated ? 'processing' : 'pending',
@@ -273,6 +278,14 @@ export async function createTask(params: {
   return insufficient();
 }
 
+// A generation has one run. Never update, bind or settle a detached row.
+async function requireAiRun(task: Pick<AITask, 'id' | 'userId'>) {
+  const run = await findTaskRun(task.id);
+  if (!run || run.category !== 'ai' || run.userId !== task.userId)
+    throw new Error('Missing task run');
+  return run;
+}
+
 /**
  * Update task status. Revokes credits on failure.
  */
@@ -305,23 +318,19 @@ export async function updateTask(params: {
     return;
   if (['success', 'failed', 'canceled'].includes(task.status))
     throw new Error('Task already finished');
-  const run = await findTaskRun(taskId);
-  const creditId =
-    task.creditId ??
-    (task.taskInfo ? JSON.parse(task.taskInfo).creditId : undefined);
+  const run = await requireAiRun(task);
+  const { creditId } = task;
   const refund =
     status === AITaskStatus.FAILED && creditId
       ? await planRevoke(creditId, task)
       : undefined;
-  const transition = run
-    ? planTaskTransition(run, {
-        status,
-        providerTaskId: params.providerTaskId,
-        detail: params.detail,
-        reversedCredits: refund ? task.costCredits : undefined,
-        errorCode: status === 'failed' ? 'generation_failed' : undefined,
-      })
-    : undefined;
+  const transition = planTaskTransition(run, {
+    status,
+    providerTaskId: params.providerTaskId,
+    detail: params.detail,
+    reversedCredits: refund ? task.costCredits : undefined,
+    errorCode: status === 'failed' ? 'generation_failed' : undefined,
+  });
   const where = eq(aiTask.id, taskId);
   try {
     await atomic((q) => [
@@ -347,7 +356,7 @@ export async function updateTask(params: {
         })
         .where(where),
       ...(refund?.steps(q) ?? []),
-      ...(transition?.(q) ?? []),
+      ...transition(q),
     ]);
   } catch (error) {
     if (
@@ -360,34 +369,35 @@ export async function updateTask(params: {
 }
 
 export async function bindModeratedProviderTask(
-  taskId: string,
+  task: Pick<AITask, 'id' | 'userId'>,
   providerTaskId: string,
   durationMs?: number
 ) {
   if (!validProviderTaskId(providerTaskId)) {
     throw new Error('Invalid provider task ID');
   }
-  const run = await findTaskRun(taskId);
-  const transition = run
-    ? planTaskTransition(run, {
-        status: 'waiting',
-        stage: 'callback',
-        kind: 'provider_accepted',
-        detail: { durationMs },
-        providerTaskId,
-      })
-    : undefined;
-  const where = eq(aiTask.id, taskId);
+  const run = await requireAiRun(task);
+  const transition = planTaskTransition(run, {
+    status: 'waiting',
+    stage: 'callback',
+    kind: 'provider_accepted',
+    detail: { durationMs },
+    providerTaskId,
+  });
+  const where = eq(aiTask.id, task.id);
   await atomic((q) => [
     guard({
       table: aiTask,
       column: 'userId',
       where,
-      require: moderatedTaskInProgress(null),
+      require: and(
+        eq(aiTask.userId, task.userId),
+        moderatedTaskInProgress(null)
+      )!,
       message: 'Task can no longer be bound to a provider',
     }),
     q.update(aiTask).set({ taskId: providerTaskId }).where(where),
-    ...(transition?.(q) ?? []),
+    ...transition(q),
   ]);
 }
 
@@ -411,8 +421,7 @@ export async function needsCostReview(task: AITask, actual?: number) {
   const r = await row(promotionReservation, task.id);
   if (!r || r.state !== 'held') return true;
   if (campaignCost(r, actual) !== null) return false;
-  const run = await findTaskRun(task.id);
-  if (!run) throw Error('Missing task run');
+  const run = await requireAiRun(task);
   const transition = planTaskTransition(run, {
     status: 'waiting',
     stage: 'credits',
@@ -455,42 +464,39 @@ export async function finishModeratedTask(
       }
   ) & { outputRequestIds?: string[]; actualCost?: number }
 ) {
+  const run = await requireAiRun(task);
+  if (['success', 'failed', 'canceled'].includes(run.status)) return;
   const success = 'result' in completion;
   const info = JSON.parse(task.taskInfo ?? '{}');
   const settle = info.guestReservation
     ? await settlement(task.id, success, completion.actualCost)
     : undefined;
-  const creditId = task.creditId ?? info.creditId;
+  const { creditId } = task;
   const refund =
     !success && creditId ? await planRevoke(creditId, task) : undefined;
-  const run = await findTaskRun(task.id);
-  if (run && ['success', 'failed', 'canceled'].includes(run.status)) return;
-  const transition = run
-    ? planTaskTransition(run, {
-        status: success ? 'success' : 'failed',
-        stage: success ? 'delivery' : (completion.stage ?? run.stage),
-        kind: success ? 'delivered' : 'failed',
-        reversedCredits: refund ? task.costCredits : undefined,
-        errorCode: success ? undefined : completion.failure,
-        detail: success
-          ? {
-              resultCount:
-                completion.result.texts.length +
-                completion.result.images.length,
-            }
-          : {
-              ...completion.diagnostics,
-              review: completion.review,
-              source: completion.diagnostics
-                ? 'provider'
-                : completion.review
-                  ? 'site'
-                  : undefined,
-              errorCode: completion.failure,
-              credits: refund ? task.costCredits : 0,
-            },
-      })
-    : undefined;
+  const transition = planTaskTransition(run, {
+    status: success ? 'success' : 'failed',
+    stage: success ? 'delivery' : (completion.stage ?? run.stage),
+    kind: success ? 'delivered' : 'failed',
+    reversedCredits: refund ? task.costCredits : undefined,
+    errorCode: success ? undefined : completion.failure,
+    detail: success
+      ? {
+          resultCount:
+            completion.result.texts.length + completion.result.images.length,
+        }
+      : {
+          ...completion.diagnostics,
+          review: completion.review,
+          source: completion.diagnostics
+            ? 'provider'
+            : completion.review
+              ? 'site'
+              : undefined,
+          errorCode: completion.failure,
+          credits: refund ? task.costCredits : 0,
+        },
+  });
   const where = eq(aiTask.id, task.id);
 
   try {
@@ -504,7 +510,7 @@ export async function finishModeratedTask(
       }),
       ...(refund?.steps(q) ?? []),
       ...(settle?.(q) ?? []),
-      ...(transition?.(q) ?? []),
+      ...transition(q),
       q
         .update(aiTask)
         .set({
@@ -561,6 +567,7 @@ export async function processingModeratedReceipts(
       and(
         eq(taskRun.id, aiTask.id),
         eq(taskRun.userId, aiTask.userId),
+        eq(taskRun.category, 'ai'),
         eq(taskRun.provider, aiTask.provider),
         eq(taskRun.providerTaskId, aiTask.taskId),
         eq(taskRun.model, aiTask.model)
@@ -644,9 +651,23 @@ async function needsNoticeScan(q: ReturnType<typeof db>) {
 /**
  * Get tasks for a user.
  */
+function ownedTask(userId: string) {
+  return and(
+    eq(aiTask.userId, userId),
+    eq(taskRun.userId, userId),
+    eq(taskRun.category, 'ai'),
+    isNull(aiTask.deletedAt),
+    visibleUserRun()
+  );
+}
+
+function ownedModeratedTask(userId: string) {
+  return and(ownedTask(userId), eq(aiTask.scene, MODERATED_AI_TASK_SCENE));
+}
+
 export async function ownerTaskRows(
   userId: string,
-  filter: 'inbox' | 'active' | 'completed' | 'all',
+  filter: 'inbox' | 'active' | 'success' | 'failed' | 'canceled' | 'all',
   page = 1,
   id?: string
 ): Promise<
@@ -654,7 +675,12 @@ export async function ownerTaskRows(
     Pick<AITask, 'id' | 'status' | 'mediaType' | 'createdAt'> &
       Pick<
         typeof taskRun.$inferSelect,
-        'stage' | 'anomaly' | 'progress' | 'finishedAt' | 'typeKey'
+        | 'stage'
+        | 'anomaly'
+        | 'progress'
+        | 'finishedAt'
+        | 'typeKey'
+        | 'parameters'
       >
   >
 > {
@@ -673,18 +699,14 @@ export async function ownerTaskRows(
       progress: taskRun.progress,
       finishedAt: taskRun.finishedAt,
       typeKey: taskRun.typeKey,
+      parameters: taskRun.parameters,
     })
     .from(aiTask)
-    .innerJoin(
-      taskRun,
-      and(eq(taskRun.id, aiTask.id), eq(taskRun.userId, aiTask.userId))
-    )
+    .innerJoin(taskRun, eq(taskRun.id, aiTask.id))
+    .innerJoin(user, eq(user.id, taskRun.userId))
     .where(
       and(
-        eq(aiTask.userId, userId),
-        eq(aiTask.scene, MODERATED_AI_TASK_SCENE),
-        isNull(aiTask.deletedAt),
-        isNull(taskRun.deletedAt),
+        ownedModeratedTask(userId),
         id ? eq(aiTask.id, id) : undefined,
         filter === 'inbox'
           ? scan
@@ -692,8 +714,8 @@ export async function ownerTaskRows(
             : or(active, unreadNotice())
           : filter === 'active'
             ? active
-            : filter === 'completed'
-              ? eq(aiTask.status, 'success')
+            : filter !== 'all'
+              ? eq(aiTask.status, filter)
               : undefined
       )
     )
@@ -710,6 +732,75 @@ export async function ownerTaskRows(
       .map(({ taskInfo, ...row }) => row);
   }
   return filter === 'inbox' ? query : query.limit(21).offset((page - 1) * 20);
+}
+
+const ownerMilestones: Record<
+  string,
+  Pick<OwnerTaskStep, 'step' | 'outcome'>
+> = {
+  created: { step: 'acceptance', outcome: 'passed' },
+  provider_accepted: { step: 'submission', outcome: 'passed' },
+  submission_unknown: { step: 'submission', outcome: 'unconfirmed' },
+  result_received: { step: 'generation', outcome: 'passed' },
+  review_started: { step: 'output_review', outcome: 'started' },
+  review_passed: { step: 'output_review', outcome: 'passed' },
+  storage_started: { step: 'storage', outcome: 'started' },
+  storage_saved: { step: 'storage', outcome: 'passed' },
+  delivered: { step: 'delivery', outcome: 'passed' },
+  cost_review: { step: 'task', outcome: 'unconfirmed' },
+  canceled: { step: 'task', outcome: 'canceled' },
+};
+
+function publicFailureStep(stage: string): OwnerTaskStep['step'] {
+  switch (stage) {
+    case 'submission':
+    case 'generation':
+    case 'output_review':
+    case 'storage':
+    case 'delivery':
+      return stage;
+    default:
+      return 'task';
+  }
+}
+
+// A task owner gets public checkpoints only. Do not select diagnostic payloads,
+// credit events, internal identifiers, or any private result fields here.
+export async function ownerTaskSteps(
+  userId: string,
+  id: string
+): Promise<OwnerTaskStep[]> {
+  const events = await db()
+    .select({
+      kind: taskEvent.kind,
+      stage: taskEvent.stage,
+      createdAt: taskEvent.createdAt,
+    })
+    .from(taskEvent)
+    .innerJoin(taskRun, eq(taskRun.id, taskEvent.runId))
+    .innerJoin(aiTask, eq(aiTask.id, taskRun.id))
+    .innerJoin(user, eq(user.id, taskRun.userId))
+    .where(
+      and(
+        eq(taskEvent.runId, id),
+        ownedModeratedTask(userId),
+        inArray(taskEvent.kind, [...Object.keys(ownerMilestones), 'failed'])
+      )
+    )
+    .orderBy(desc(taskEvent.version))
+    .limit(32);
+
+  // A review or save may have both a start and an outcome. Keep the newest.
+  const steps: OwnerTaskStep[] = [];
+  for (const { kind, stage, createdAt } of events) {
+    const milestone =
+      kind === 'failed'
+        ? { step: publicFailureStep(stage), outcome: 'failed' as const }
+        : ownerMilestones[kind];
+    if (!steps.some((item) => item.step === milestone.step))
+      steps.push({ ...milestone, createdAt: createdAt.toISOString() });
+  }
+  return steps;
 }
 
 export async function readTaskNotice(userId: string, id: string) {
@@ -750,14 +841,15 @@ export async function getTasks(params: {
   const { userId, mediaType, status, page = 1, limit = 20 } = params;
 
   return db()
-    .select()
+    .select(getTableColumns(aiTask))
     .from(aiTask)
+    .innerJoin(taskRun, eq(taskRun.id, aiTask.id))
+    .innerJoin(user, eq(user.id, taskRun.userId))
     .where(
       and(
-        eq(aiTask.userId, userId),
+        ownedTask(userId),
         mediaType ? eq(aiTask.mediaType, mediaType) : undefined,
-        status ? eq(aiTask.status, status) : undefined,
-        isNull(aiTask.deletedAt)
+        status ? eq(aiTask.status, status) : undefined
       )
     )
     .orderBy(desc(aiTask.createdAt))
@@ -772,18 +864,14 @@ export async function findTask(
   taskId: string,
   userId?: string
 ): Promise<AITask | undefined> {
-  const [result] = await db()
-    .select()
-    .from(aiTask)
-    .where(
-      userId === undefined
-        ? eq(aiTask.id, taskId)
-        : and(
-            eq(aiTask.id, taskId),
-            eq(aiTask.userId, userId),
-            isNull(aiTask.deletedAt)
-          )
-    )
-    .limit(1);
+  const query = db().select(getTableColumns(aiTask)).from(aiTask);
+  const [result] = await (
+    userId === undefined
+      ? query.where(eq(aiTask.id, taskId))
+      : query
+          .innerJoin(taskRun, eq(taskRun.id, aiTask.id))
+          .innerJoin(user, eq(user.id, taskRun.userId))
+          .where(and(eq(aiTask.id, taskId), ownedTask(userId)))
+  ).limit(1);
   return result;
 }

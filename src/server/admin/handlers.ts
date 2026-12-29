@@ -1,6 +1,5 @@
 import * as activityRisk from './handlers/activity-risk';
 import * as activityTypes from './handlers/activity-types';
-import * as tasks from './handlers/ai-tasks';
 import * as analytics_funnel from './handlers/analytics-funnel';
 import * as google_traffic from './handlers/analytics-google-traffic';
 import * as analytics_overview from './handlers/analytics-overview';
@@ -26,6 +25,7 @@ import * as roles_index from './handlers/roles-index';
 import * as roles_permissions from './handlers/roles-permissions';
 import * as settings_test from './handlers/settings-test';
 import * as subscriptions from './handlers/subscriptions';
+import * as tasks from './handlers/tasks';
 import * as tickets from './handlers/tickets';
 import * as tickets_id from './handlers/tickets-id';
 import * as users_credits from './handlers/users-credits';
@@ -80,8 +80,6 @@ export const handlers: Record<
   analytics_traffic_bots: analytics_traffic.bots,
   analytics_traffic_funnel: analytics_traffic.funnel,
   analytics_traffic_samples: analytics_traffic.samples,
-  ai_tasks_list: tasks.list,
-  ai_tasks_get: tasks.detail,
   logs_list: listLogs,
   tasks_list: tasks.listRuns,
   tasks_get: tasks.runDetail,

@@ -44,9 +44,11 @@ Send `Authorization: Bearer <agent admin key>` to:
 
 ## Task diagnostics
 
-Discover the site's allowed operations first. Use `tasks_list` and `tasks_get` with `admin.tasks.read`. Filter by `typeKey` or `anomaly: "any"`. Supply UTC milliseconds for inclusive `from` and exclusive `until`. Use the returned run ID for detail and paginated `tasks_logs` (`admin.tasks.logs`). Legacy AI rows can have no event history.
+Discover the site's allowed operations first. Use `tasks_list` and `tasks_get` with `admin.tasks.read`. The list contains accepted user and guest tasks, including anomalous runs. Use `anomaly: "any"` to select only anomalies, `status: "running"` for open tasks or `status: "stale"` for those past their deadline. Filter by `typeKey` or search by the full ID or the displayed `#` reference. The short reference may match more than one run. Supply UTC milliseconds for inclusive `from` and exclusive `until`. Use the returned full ID for details and paginated `tasks_logs` with `admin.tasks.logs`.
 
-Query `tasks_rejections` separately with `admin.tasks.rejections`. These attempts have no accepted run and stay outside success rates. The older `ai_tasks_list` and `ai_tasks_get` cover AI only. Agent keys cannot read private prompts or results. See [upgrade steps](../UPGRADING.md) for the separate browser content permission.
+The optional `entry` identifies the submitting tool and a known public page. A visitor trial's campaign name and ID require `admin.guest.read`. The reported page does not select the campaign. Use `logs_list` for system jobs, including manually triggered syncs.
+
+Query `tasks_rejections` separately with `admin.tasks.rejections`. These attempts have no accepted run and stay outside success rates. Agent keys cannot read private prompts or results. See [upgrade steps](../UPGRADING.md) for the separate browser content permission.
 
 ## Examples
 

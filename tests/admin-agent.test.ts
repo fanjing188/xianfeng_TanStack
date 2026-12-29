@@ -1150,6 +1150,26 @@ test('scoped browser roles get only authorized pages under the configured admin 
   await assertPage('/private-test-panel', 'allowed');
   await assertPage('/private-test-panel/users/target', 'allowed');
   await assertPage('/private-test-panel/guest-posts', 'allowed');
+  await assertPage('/private-test-panel/tasks', 'denied');
+  await assertPage('/private-test-panel/ai-tasks', 'denied');
+  await db().insert(schema.permission).values({
+    id: 'task-view',
+    code: 'admin.tasks.read',
+    resource: 'tasks',
+    action: 'read',
+    title: 'View tasks',
+  });
+  await db().insert(schema.rolePermission).values({
+    id: 'viewer-tasks',
+    roleId: 'viewer-role',
+    permissionId: 'task-view',
+  });
+  await assertPage('/private-test-panel/tasks', 'allowed');
+  await assertPage('/private-test-panel/ai-tasks', 'denied');
+  await db()
+    .delete(schema.rolePermission)
+    .where(eq(schema.rolePermission.id, 'viewer-tasks'));
+  await assertPage('/private-test-panel/tasks', 'denied');
   await assertPage('/private-test-panel/payments', 'denied');
   await assertPage('/private-test-panel/PAYMENTS/', 'denied');
   await assertPage('/private-test-panel/%70ayments', 'denied');
@@ -1185,6 +1205,15 @@ test('browser sessions still read and write, while foreign origins and bad beare
   assert.equal(
     await getAdminPageAccess(adminPage, '/private-test-panel/users/owner'),
     'allowed'
+  );
+  await Promise.all(
+    [
+      ['/private-test-panel/tasks', 'allowed'],
+      ['/private-test-panel/ai-tasks', 'denied'],
+      ['/admin/tasks', 'denied'],
+    ].map(async ([path, access]) => {
+      assert.equal(await getAdminPageAccess(adminPage, path), access);
+    })
   );
   assert.equal(
     await getAdminPageAccess(adminPage, '/admin/users/owner'),
@@ -1332,15 +1361,18 @@ test('AI task inspection respects scopes, filters, moderation and credit ownersh
     taskResult: JSON.stringify({ texts: ['private result'], images: [] }),
     costCredits: 4,
   };
-  await db().insert(schema.credit).values({
-    id: 'task-consume',
-    userId: 'owner',
-    transactionNo: 'reversed-task',
-    transactionType: 'consume',
-    transactionScene: 'ai_task',
-    credits: -4,
-    status: 'deleted',
-  });
+  await db()
+    .insert(schema.credit)
+    .values({
+      id: 'task-consume',
+      userId: 'owner',
+      transactionNo: 'reversed-task',
+      metadata: JSON.stringify({ taskId: 'task-three' }),
+      transactionType: 'consume',
+      transactionScene: 'ai_task',
+      credits: -4,
+      status: 'deleted',
+    });
   await db()
     .insert(schema.aiTask)
     .values([
@@ -1358,25 +1390,50 @@ test('AI task inspection respects scopes, filters, moderation and credit ownersh
         ...base,
         id: 'task-three',
         status: 'failed',
+        creditId: 'task-consume',
         taskInfo: JSON.stringify({
-          creditId: 'task-consume',
           moderation: { failure: 'output_blocked' },
         }),
       },
       { ...base, id: 'task-gone', deletedAt: new Date() },
+      { ...base, id: 'task-detached' },
     ]);
+  const now = new Date();
+  await db()
+    .insert(schema.taskRun)
+    .values(
+      [
+        { id: 'task-one', providerTaskId: 'external-1', status: 'success' },
+        { id: 'task-two', status: 'processing' },
+        { id: 'task-three', status: 'failed' },
+        { id: 'task-gone', status: 'success' },
+      ].map((item) => ({
+        ...item,
+        userId: item.id === 'task-two' ? 'viewer' : 'owner',
+        requestId: 'request-' + item.id,
+        category: 'ai',
+        typeKey: 'ai',
+        provider: base.provider,
+        model: base.model,
+        stage: item.status === 'success' ? 'delivery' : 'generation',
+        createdAt: item.id === 'task-two' ? new Date(0) : now,
+        updatedAt: now,
+        deadlineAt: item.id === 'task-two' ? new Date(0) : null,
+        version: 1,
+      }))
+    );
   const actor = { userId: 'owner', permissions: ['*'] };
   const get = async (id: string) =>
     (
       await (
-        await executeAdmin(findOperation('ai_tasks_get'), { id }, actor)
+        await executeAdmin(findOperation('tasks_get'), { id }, actor)
       ).json()
     ).data;
-  const [denied, allowed, owner, agent] = await Promise.all([
-    request('ai_tasks_list', {}, readToken),
-    request('ai_tasks_list', { provider: 'test-channel', pageSize: 1 }),
+  const [denied, allowed, owner, privateAgent] = await Promise.all([
+    request('tasks_list', {}, readToken),
+    request('tasks_list', { provider: 'test-channel', pageSize: 1 }),
     get('task-one'),
-    request('ai_tasks_get', { id: 'task-one' }),
+    request('tasks_get', { id: 'task-one' }),
   ]);
   assert.equal(denied.status, 403);
   const list = (await allowed.json()).data;
@@ -1389,7 +1446,6 @@ test('AI task inspection respects scopes, filters, moderation and credit ownersh
   assert.equal(list.items[0].prompt, undefined);
   assert.equal(owner.result.texts[0], 'private result');
   assert.equal(owner.prompt, 'private prompt');
-  const privateAgent = await request('tasks_get', { id: 'task-one' });
   assert.equal(privateAgent.status, 200);
   assert.equal(privateAgent.headers.get('cache-control'), 'no-store');
   assert.doesNotMatch(
@@ -1410,7 +1466,14 @@ test('AI task inspection respects scopes, filters, moderation and credit ownersh
   const timeline = await request('users_timeline', { userId: 'owner' });
   assert.equal(timeline.status, 200);
   const text = await timeline.text();
-  assert.match(text, /task-one/);
+  const events = JSON.parse(text).data.items;
+  for (const kind of ['task_created', 'task_succeeded']) {
+    const event = events.find(
+      (item: { kind: string; key: string }) =>
+        item.kind === kind && item.key.endsWith(':task-one')
+    );
+    assert.deepEqual(event?.ref, { type: 'task', id: 'task-one' });
+  }
   assert.doesNotMatch(text, /task-gone/);
   const restrictedTimeline = await request(
     'users_timeline',
@@ -1419,27 +1482,25 @@ test('AI task inspection respects scopes, filters, moderation and credit ownersh
   );
   assert.equal(restrictedTimeline.status, 200);
   assert.doesNotMatch(await restrictedTimeline.text(), /task-one|task-gone/);
-  assert.doesNotMatch(
-    await agent.text(),
-    /private prompt|private result|taskInfo|taskResult/
-  );
+  assert.doesNotMatch(text, /task-detached/);
   assert.equal(
-    (await request('ai_tasks_get', { id: 'task-gone' })).status,
+    (await request('tasks_get', { id: 'task-detached' })).status,
     404
   );
+  assert.equal((await request('tasks_get', { id: 'task-gone' })).status, 404);
   assert.equal(
-    (await request('ai_tasks_get', { id: 'task-one' }, readToken)).status,
+    (await request('tasks_get', { id: 'task-one' }, readToken)).status,
     403
   );
-  assert.equal((await request('ai_tasks_list', { pageSize: 101 })).status, 400);
+  assert.equal((await request('tasks_list', { pageSize: 101 })).status, 400);
   const blocked = await get('task-three');
   assert.equal(blocked.result, undefined);
   assert.equal(blocked.charge.status, 'deleted');
   assert.equal(blocked.moderation.failure, 'output_blocked');
   assert.equal((await get('task-two')).charge, undefined);
-  const scoped = { userId: 'viewer', permissions: ['admin.ai-tasks.read'] };
+  const scoped = { userId: 'viewer', permissions: ['admin.tasks.read'] };
   const filtered = await executeAdmin(
-    findOperation('ai_tasks_list'),
+    findOperation('tasks_list'),
     { search: 'external-1' },
     scoped
   );
@@ -1447,12 +1508,12 @@ test('AI task inspection respects scopes, filters, moderation and credit ownersh
   assert.equal(data.total, 1);
   assert.equal(data.items[0].email, undefined);
   const summary = await executeAdmin(
-    findOperation('ai_tasks_get'),
+    findOperation('tasks_get'),
     { id: 'task-one' },
     scoped
   );
   assert.equal((await summary.json()).data.prompt, undefined);
-  const stale = await request('ai_tasks_list', { status: 'stale', until: 1 });
+  const stale = await request('tasks_list', { status: 'stale', until: 1 });
   assert.equal((await stale.json()).data.items[0].id, 'task-two');
 });
 

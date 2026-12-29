@@ -3,6 +3,7 @@ import {
   rejectReservation,
   type GuestAttempt,
 } from '@/server/guest/activity';
+import { toolTaskEntry } from '@/server/task-entry';
 import { z } from 'zod';
 
 import {
@@ -47,6 +48,7 @@ import {
   transitionTask,
 } from '@/modules/tasks/service';
 import { getUuid } from '@/lib/hash';
+import type { TaskEntry } from '@/lib/task-entry';
 
 import { moderationForPlan } from './moderation-settings';
 
@@ -99,6 +101,7 @@ export async function submitModeratedTask(
     typeKey?: string;
     options?: unknown;
     source?: string;
+    entry?: Pick<TaskEntry, 'tool' | 'page'>;
     businessId?: string;
     requestId?: string;
     extraPrompts?: readonly string[];
@@ -125,6 +128,10 @@ export async function submitModeratedTask(
   let reviewCost = 0;
   let reviewLimit = 0;
   let reservedCreditId: string | undefined;
+  let entry: TaskEntry | undefined = input.entry && {
+    tool: input.entry.tool,
+    page: input.entry.page,
+  };
   async function release() {
     if (!reservationId) return;
     const refund = reservedCreditId
@@ -157,6 +164,7 @@ export async function submitModeratedTask(
   if (input.guest) {
     if (
       input.guest.visitor.owner !== input.userId ||
+      (entry && entry.tool !== input.guest.offer.tool) ||
       input.model !== input.guest.offer.model ||
       (input.guest.paid &&
         !(Number.isSafeInteger(input.costCredits) && input.costCredits! > 0))
@@ -180,8 +188,15 @@ export async function submitModeratedTask(
       throw Error('Insufficient credits');
     }
     try {
-      reviewLimit = await admit(reservationId, input.guest, charge?.steps);
+      const admitted = await admit(reservationId, input.guest, charge?.steps);
+      reviewLimit = admitted.reviewLimit;
       reservedCreditId = charge?.consumedCredit.id;
+      entry = {
+        ...(entry ??
+          toolTaskEntry(input.guest.request, input.guest.offer.tool)),
+        guest: input.guest.paid ? 'paid' : 'trial',
+        campaign: admitted.campaign,
+      };
     } catch (e) {
       await rejectTaskRequest(request, {
         stage: 'validation',
@@ -227,7 +242,8 @@ export async function submitModeratedTask(
     reservedCreditId,
     request,
     options: input.options,
-    source: input.source,
+    source: input.source ?? (entry ? 'tool' : undefined),
+    entry,
     businessId: input.businessId,
     userId: input.userId,
     mediaType: input.mediaType,
@@ -292,7 +308,7 @@ export async function submitModeratedTask(
 
   if (generation.status === 'processing') {
     await bindModeratedProviderTask(
-      task.id,
+      task,
       generation.providerTaskId,
       Date.now() - submittedAt
     );
@@ -401,6 +417,7 @@ async function reviewAndFinish(
     return finishModeratedTask(task, {
       actualCost: generation.actualCost,
       failure: 'result_unavailable',
+      stage: 'generation',
     });
 
   let outputRequestIds: string[] | undefined;
@@ -458,6 +475,7 @@ async function reviewAndFinish(
     return finishModeratedTask(task, {
       actualCost: generation.actualCost,
       failure: 'result_unavailable',
+      stage: 'storage',
       outputRequestIds,
     });
   }

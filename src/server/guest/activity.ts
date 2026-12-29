@@ -198,6 +198,7 @@ export async function quote(a: GuestAttempt, submit = false) {
       day,
       zone: cfg.zone,
       campaign: c.id,
+      campaignName: c.name,
       remaining,
       verify: baseVerify,
       baseVerify,
@@ -263,7 +264,12 @@ export async function admit(
       }
       throw error;
     }
-    return x.limits.review;
+    return {
+      reviewLimit: x.limits.review,
+      campaign: x.campaignName
+        ? { id: x.campaign, name: x.campaignName }
+        : undefined,
+    };
   } catch (e) {
     const reason =
       e instanceof Denied || e instanceof ActivityRiskError

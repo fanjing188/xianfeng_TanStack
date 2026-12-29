@@ -3,10 +3,12 @@ import { toTaskView } from '@/server/ai-tasks/moderation';
 import { getPrivateTaskReadUrl } from '@/server/ai-tasks/private-preview';
 import { businessSession } from '@/server/guest/identity';
 import { sameOrigin } from '@/server/guest/shared';
+import { ownerTaskEntry } from '@/server/task-entry';
 
 import {
   findTask,
   ownerTaskRows,
+  ownerTaskSteps,
   readTaskNotice,
 } from '@/modules/ai-tasks/service';
 import { enforceMinIntervalRateLimit } from '@/lib/rate-limit';
@@ -44,6 +46,7 @@ function summary(row: Awaited<ReturnType<typeof ownerTaskRows>>[number]) {
     progress: progress ?? undefined,
     receiptPending,
     phase,
+    entry: ownerTaskEntry(row.parameters),
     typeKey,
     mediaType,
   };
@@ -66,7 +69,9 @@ async function handle({ request }: { request: Request }) {
           ? 'inbox'
           : params.get('filter') === 'active'
             ? 'running'
-            : params.get('filter') === 'completed'
+            : ['success', 'failed', 'canceled'].includes(
+                  params.get('filter') ?? ''
+                )
               ? 'finished'
               : 'history');
   const limit = (extraKey?: string) =>
@@ -105,6 +110,7 @@ async function handle({ request }: { request: Request }) {
         {
           ...summary(row),
           ...view,
+          steps: await ownerTaskSteps(userId, id),
           result: view.result && {
             texts: view.result.texts,
             images: view.result.images.filter((i) => i.url),
@@ -123,7 +129,9 @@ async function handle({ request }: { request: Request }) {
       !(
         filter === 'inbox' ||
         filter === 'active' ||
-        filter === 'completed' ||
+        filter === 'success' ||
+        filter === 'failed' ||
+        filter === 'canceled' ||
         filter === 'all'
       )
     )

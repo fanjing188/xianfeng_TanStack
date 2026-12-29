@@ -9,6 +9,14 @@ export interface TaskType {
   stages: readonly string[];
 }
 export const taskCode = /^[a-z][a-z0-9_]{0,63}$/;
+export const taskReferencePattern = /^#([a-zA-Z0-9_.:-]{1,8})$/;
+export function validTaskRunId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[a-zA-Z0-9_.:-]{1,191}$/.test(value) &&
+    !['.', '..', 'rejections'].includes(value)
+  );
+}
 export function validProviderTaskId(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -59,7 +67,8 @@ export const taskTypes: readonly TaskType[] = [
   }),
   defineTaskType({
     key: 'ai',
-    name: 'AI',
+    name: 'Generation task',
+    names: { zh: '生成任务' },
     category: 'ai',
     parameterFields: [
       'size',
@@ -77,4 +86,8 @@ export const taskTypes: readonly TaskType[] = [
 ];
 export function getTaskType(key: string) {
   return taskTypes.find((t) => t.key === key);
+}
+
+export function userTaskTypes() {
+  return taskTypes.filter((type) => !type.logCategory);
 }

@@ -32,7 +32,7 @@ const adminSections = [
   ['/invite-codes', ['invite_codes.read']],
   ['/roles', ['roles.read']],
   ['/permissions', ['permissions.read']],
-  ['/ai-tasks', ['tasks.read']],
+  ['/tasks', ['tasks.read']],
   ['/logs', ['logs.read']],
   ['/payments', ['payments.read']],
   ['/subscriptions', ['subscriptions.read']],
@@ -57,7 +57,6 @@ function allowedAdminSections(
     .filter(
       ([path, permissions]) =>
         sitePathAccess(panel + path, capabilities, panel) === 'allowed' &&
-        (path !== '/ai-tasks' || capabilities.tasks) &&
         (path === '/activities'
           ? activity.some((key) => key.endsWith('.read'))
           : matchAnyPermission(
@@ -96,7 +95,25 @@ export async function resolveAdminPage(request: Request, pathname: string) {
     (section && !sections.some((item) => item === sectionKey))
   )
     return denied;
-  return { access: 'allowed' as const, activity, sections };
+  return {
+    access: 'allowed' as const,
+    activity,
+    sections,
+    taskAccess: {
+      scope: [
+        'users.read',
+        'guest.read',
+        'credits.read',
+        'tasks.content',
+        'tasks.logs',
+        'tasks.rejections',
+      ]
+        .map((code) => Number(matchPermission('admin.' + code, codes)))
+        .join(''),
+      logs: matchPermission('admin.tasks.logs', codes),
+      rejections: matchPermission('admin.tasks.rejections', codes),
+    },
+  };
 }
 export async function getAdminPageAccess(request: Request, pathname: string) {
   return (await resolveAdminPage(request, pathname)).access;

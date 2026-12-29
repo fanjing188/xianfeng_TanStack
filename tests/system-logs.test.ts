@@ -281,15 +281,15 @@ test('audit search excludes redacted historical targets', async () => {
   assert.equal((await list({ q: 'masked-marker' })).total, 0);
 });
 
-test('product-task APIs do not return or search historical provider URLs', async () => {
+test('product-task APIs do not return or search provider URLs', async () => {
   const historical =
     'https://provider.example.test/run/signed?token=test-secret';
   await db()
     .insert(schema.aiTask)
     .values(
       [
-        { id: 'legacy-url', taskId: historical },
-        { id: 'legacy-id', taskId: 'stable-id' },
+        { id: 'unsafe-url', taskId: historical },
+        { id: 'safe-id', taskId: 'stable-id' },
       ].map((entry) => ({
         ...entry,
         userId,
@@ -300,20 +300,26 @@ test('product-task APIs do not return or search historical provider URLs', async
         status: 'success',
       }))
     );
-  await db().insert(schema.taskRun).values({
-    id: 'legacy-url',
-    requestId: 'legacy-request',
-    userId,
-    typeKey: 'ai',
-    category: 'ai',
-    providerTaskId: historical,
-    stage: 'success',
-    status: 'success',
-    createdAt: now,
-    updatedAt: now,
-    finishedAt: now,
-    version: 1,
-  });
+  await db()
+    .insert(schema.taskRun)
+    .values(
+      [
+        { id: 'unsafe-url', providerTaskId: historical },
+        { id: 'safe-id', providerTaskId: 'stable-id' },
+      ].map((entry) => ({
+        ...entry,
+        requestId: 'request-' + entry.id,
+        userId,
+        typeKey: 'ai',
+        category: 'ai',
+        stage: 'delivery',
+        status: 'success',
+        createdAt: now,
+        updatedAt: now,
+        finishedAt: now,
+        version: 1,
+      }))
+    );
   const call = async (
     name: string,
     input: Record<string, unknown>,
@@ -326,26 +332,24 @@ test('product-task APIs do not return or search historical provider URLs', async
     assert.equal(response.status, 200);
     return (await response.json()).data;
   };
-  for (const name of ['tasks_list', 'ai_tasks_list']) {
-    const data = await call(name, { search: 'legacy-url' });
-    assert.equal(data.items[0].providerTaskId, null);
-    assert.equal((await call(name, { search: historical })).total, 0);
-    assert.equal(
-      (await call(name, { search: 'stable-id' })).items[0].providerTaskId,
-      'stable-id'
-    );
-  }
+  const data = await call('tasks_list', { search: 'unsafe-url' });
+  assert.equal(data.items[0].providerTaskId, null);
+  assert.equal((await call('tasks_list', { search: historical })).total, 0);
   assert.equal(
-    (await call('tasks_get', { id: 'legacy-url' })).providerTaskId,
+    (await call('tasks_list', { search: 'stable-id' })).items[0].providerTaskId,
+    'stable-id'
+  );
+  assert.equal(
+    (await call('tasks_get', { id: 'unsafe-url' })).providerTaskId,
     null
   );
   assert.equal(
-    (await call('tasks_get', { id: 'legacy-url' }, ['admin.tasks.*'])).prompt,
+    (await call('tasks_get', { id: 'unsafe-url' }, ['admin.tasks.*'])).prompt,
     undefined
   );
   assert.equal(
     (
-      await call('tasks_get', { id: 'legacy-url' }, [
+      await call('tasks_get', { id: 'unsafe-url' }, [
         'admin.tasks.read',
         'admin.tasks.content',
       ])

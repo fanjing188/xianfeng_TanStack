@@ -92,7 +92,7 @@ function AdminLayout() {
       ],
     },
     {
-      href: '/admin/ai-tasks',
+      href: '/admin/tasks',
       label: m['admin.tasks.title'](),
       icon: ListChecks,
       group,
