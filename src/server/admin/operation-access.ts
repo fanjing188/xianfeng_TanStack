@@ -1,7 +1,7 @@
-import { sitePathAccess } from '@/product/access';
 import { capabilities } from '@/product/capabilities';
 
 import type { AdminOperation } from '@/lib/admin-operations';
+import { sitePathAccess } from '@/lib/site-access';
 
 import { activityEngineAccess } from './activity-type-access';
 import { canOperate } from './auth';
@@ -60,6 +60,13 @@ export function providerTestEnabled(group: string, flags = capabilities) {
 
 export function canUseOperation(operation: AdminOperation, actor: AdminActor) {
   if (!canOperate(actor, operation.permission)) return false;
+  if (operation.name.startsWith('ops_'))
+    return canOperate(
+      actor,
+      operation.name.startsWith('ops_onboarding_')
+        ? 'admin.ops.onboarding.read'
+        : 'admin.ops.read'
+    );
   if (operation.name === 'activities_signup_save')
     return flagsForSignup(actor, true);
   if (operation.name.startsWith('activities_signup_'))

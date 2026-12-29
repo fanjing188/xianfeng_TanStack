@@ -1,6 +1,7 @@
 import site from './site.json';
 
 const defaults = {
+  siteOps: false,
   trafficAnalytics: false,
   googleTrafficSync: false,
   database: false,
@@ -21,6 +22,7 @@ export type SitePreset = 'legacy' | 'saas' | 'server' | 'light';
 const requires: Partial<Record<Capability, Capability[]>> = {
   auth: ['database', 'serverApi'],
   admin: ['auth'],
+  siteOps: ['admin'],
   trafficAnalytics: ['database', 'serverApi', 'admin'],
   googleTrafficSync: ['trafficAnalytics'],
   billing: ['auth'],
@@ -42,6 +44,7 @@ export function resolveCapabilities(config: {
   const full = preset === 'legacy' || preset === 'saas';
   const flags = { ...defaults };
   for (const key of Object.keys(flags) as Capability[]) flags[key] = full;
+  flags.siteOps = false;
   flags.adminPosts = false;
   flags.trafficAnalytics = false;
   flags.googleTrafficSync = false;
@@ -62,7 +65,10 @@ export function resolveCapabilities(config: {
     legacy:
       preset === 'legacy' &&
       entries.every(
-        ([key]) => key === 'trafficAnalytics' || key === 'googleTrafficSync'
+        ([key]) =>
+          key === 'siteOps' ||
+          key === 'trafficAnalytics' ||
+          key === 'googleTrafficSync'
       ),
   });
 }

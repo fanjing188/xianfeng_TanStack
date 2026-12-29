@@ -1030,3 +1030,14 @@ export const trafficGoogleSync = table('traffic_google_sync', {
   state: varchar('state', { length: 64 }).notNull(),
   snapshot: longtext('snapshot'),
 });
+
+export const siteOpsState = table('site_ops_state', {
+  id: varchar191('id').primaryKey(),
+  revision: int('revision').notNull().default(0),
+  data: longtext('data').notNull(),
+  leaseId: varchar191('lease_id'),
+  leaseUntil: bigint('lease_until', { mode: 'number' }),
+  updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
+});
+export type SiteOpsState = typeof siteOpsState.$inferSelect;
+export type NewSiteOpsState = typeof siteOpsState.$inferInsert;

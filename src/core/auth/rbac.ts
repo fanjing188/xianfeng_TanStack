@@ -36,6 +36,7 @@ const exactAdminPermissions = new Set([
 
 export function requiresExplicitAdminPermission(code: string): boolean {
   return (
+    code.startsWith('admin.ops.') ||
     exactAdminPermissions.has(code) ||
     code.startsWith('admin.activity-risk.') ||
     (code.startsWith('admin.rewards.') && code !== 'admin.rewards.read')
@@ -47,6 +48,7 @@ export function matchPermission(
   permissionCodes: string[]
 ): boolean {
   if (permissionCodes.includes(permissionCode)) return true;
+  if (permissionCode.startsWith('admin.ops.')) return false;
   if (permissionCode === TRAFFIC_GOOGLE_SYNC_PERMISSION) return false;
   if (requiresExplicitAdminPermission(permissionCode))
     return permissionCodes.includes('*');

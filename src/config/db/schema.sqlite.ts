@@ -1130,3 +1130,14 @@ export const trafficGoogleSync = table('traffic_google_sync', {
   state: text('state').notNull(),
   snapshot: text('snapshot'),
 });
+
+export const siteOpsState = table('site_ops_state', {
+  id: text('id').primaryKey(),
+  revision: integer('revision').notNull().default(0),
+  data: text('data').notNull(),
+  leaseId: text('lease_id'),
+  leaseUntil: integer('lease_until'),
+  updatedAt: integer('updated_at').notNull(),
+});
+export type SiteOpsState = typeof siteOpsState.$inferSelect;
+export type NewSiteOpsState = typeof siteOpsState.$inferInsert;

@@ -53,7 +53,10 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 
+import { launchTarget } from './-launch-settings';
+
 function AdminSettingsPage() {
+  const launch = launchTarget(Route.useSearch().launch);
   const placeholders: Record<string, string> = {
     app_name: m['admin.settings.placeholders.app_name'](),
     app_description: m['admin.settings.placeholders.app_description'](),
@@ -76,8 +79,10 @@ function AdminSettingsPage() {
   const router = useRouter();
   const { activity, canEditSettings } = Route.useRouteContext();
   const [draft, setDraft] = useState<Record<string, string>>({});
-  const [activeTab, setActiveTab] = useState('general');
-  const [selection, setSelection] = useState<Record<string, string>>({});
+  const [activeTab, setActiveTab] = useState(launch?.tab ?? 'general');
+  const [selection, setSelection] = useState<Record<string, string>>(
+    launch ? { [launch.tab]: launch.group } : {}
+  );
   const [testingGroup, setTestingGroup] = useState<string | null>(null);
   const [customDraft, setCustomRows] =
     useState<{ key: string; value: string }[]>();
@@ -346,6 +351,14 @@ function AdminSettingsPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-5 p-3 sm:p-6">
+      {launch && (
+        <Link
+          className="text-sm underline"
+          href={'/admin/ops#step-' + launch.step}
+        >
+          {m['admin.ops.back']()}
+        </Link>
+      )}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-2xl font-bold">{m['admin.settings.title']()}</h1>
@@ -878,5 +891,8 @@ function SettingField({
 }
 
 export const Route = createFileRoute('/admin/settings')({
+  validateSearch: (search: Record<string, unknown>) => ({
+    launch: launchTarget(search.launch)?.step,
+  }),
   component: AdminSettingsPage,
 });

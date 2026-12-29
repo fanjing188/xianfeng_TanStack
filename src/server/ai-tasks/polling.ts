@@ -24,6 +24,11 @@ type Options = Omit<ModeratedTaskDependencies, 'polling'> & {
   >;
 };
 
+const pollers = new Set<{ resume(): Promise<void> }>();
+export async function resumeModeratedPollers() {
+  await Promise.all(Array.from(pollers, (poller) => poller.resume()));
+}
+
 const initialDelay = 8_000;
 const maxDelay = 300_000;
 const automaticWindow = 72 * 60 * 60 * 1000;
@@ -124,7 +129,7 @@ export function createModeratedTaskPoller(options: Options) {
     scheduled.set(id, timer);
   }
 
-  return {
+  const poller = {
     deps,
     /** Call at server startup. Repeated scans coalesce by local task ID. */
     async resume() {
@@ -144,9 +149,12 @@ export function createModeratedTaskPoller(options: Options) {
       if (await poll(id)) watch(id);
     },
     stop() {
+      pollers.delete(poller);
       stopped = true;
       for (const timer of scheduled.values()) clearTimeout(timer);
       scheduled.clear();
     },
   };
+  pollers.add(poller);
+  return poller;
 }

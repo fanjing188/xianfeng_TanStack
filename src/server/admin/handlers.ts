@@ -15,6 +15,7 @@ import * as guest_posts from './handlers/guest-posts';
 import * as guest_posts_id from './handlers/guest-posts-id';
 import * as invite_codes from './handlers/invite-codes';
 import { listLogs } from './handlers/logs';
+import { opsHandler } from './handlers/ops';
 import * as orders from './handlers/orders';
 import * as orders_refund from './handlers/orders-refund';
 import * as pack_promos from './handlers/pack-promos';
@@ -41,6 +42,15 @@ export const handlers: Record<
   string,
   (context: AdminHandlerContext) => Promise<Response>
 > = {
+  ops_read: opsHandler('read'),
+  ops_configure: opsHandler('configure'),
+  ops_verify: opsHandler('verify'),
+  ops_run: opsHandler('run'),
+  ops_submit: opsHandler('submit'),
+  ops_retry: opsHandler('retry'),
+  ops_cancel: opsHandler('cancel'),
+  ops_onboarding_read: opsHandler('onboarding.read'),
+  ops_onboarding_write: opsHandler('onboarding.write'),
   activities_signup_read: activityV2.signupRead,
   activities_signup_preflight: activityV2.signupPreflight,
   activities_signup_save: activityV2.signupWrite,

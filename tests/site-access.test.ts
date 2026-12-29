@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sitePathAccess } from '@/product/access';
 import { resolveCapabilities } from '@/product/capabilities';
+
+import { sitePathAccess } from '@/lib/site-access';
 
 const light = resolveCapabilities({ preset: 'light' });
 const server = resolveCapabilities({ preset: 'server' });
@@ -246,12 +247,14 @@ test('Agent, MCP and HTTP share the same feature gates before privileged work', 
   for (const operation of adminOperations) {
     assert.equal(
       operationEnabled(operation, legacy),
-      !operation.path.startsWith('/api/admin/analytics/traffic/'),
+      !operation.path.startsWith('/api/admin/analytics/traffic/') &&
+        !operation.path.startsWith('/api/admin/ops/'),
       operation.name
     );
     assert(
       operationEnabled(operation, {
         ...legacy,
+        siteOps: true,
         trafficAnalytics: true,
         googleTrafficSync: true,
       }),
@@ -285,4 +288,20 @@ test('Agent, MCP and HTTP share the same feature gates before privileged work', 
       restricted
     )
   );
+});
+
+test('site operations are opt-in for HTTP aliases and custom admin paths', () => {
+  const enabled = resolveCapabilities({
+    preset: 'saas',
+    overrides: { siteOps: true },
+  });
+  for (const path of [
+    '/api/admin/ops/read',
+    '/zh/api/admin/%6Fps/onboarding',
+  ]) {
+    assert.equal(sitePathAccess(path, legacy), 'api');
+    assert.equal(sitePathAccess(path, enabled), 'allowed');
+  }
+  assert.equal(sitePathAccess('/private/ops', legacy, '/private'), 'page');
+  assert.equal(sitePathAccess('/private/ops', enabled, '/private'), 'allowed');
 });

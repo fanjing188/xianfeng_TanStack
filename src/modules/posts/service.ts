@@ -4,6 +4,7 @@ import {
   desc,
   eq,
   inArray,
+  isNull,
   like,
   notInArray,
   or,
@@ -105,6 +106,27 @@ export async function list(params: {
     .offset(offset);
 
   return { items, total };
+}
+
+export async function discoveryArticles(): Promise<
+  Pick<Post, 'id' | 'slug' | 'title' | 'description' | 'updatedAt'>[]
+> {
+  return db()
+    .select({
+      id: post.id,
+      slug: post.slug,
+      title: post.title,
+      description: post.description,
+      updatedAt: post.updatedAt,
+    })
+    .from(post)
+    .where(
+      and(
+        inArray(post.type, BLOG_TYPES),
+        eq(post.status, PostStatus.PUBLISHED),
+        isNull(post.deletedAt)
+      )
+    );
 }
 
 export async function listPublishedArticles(

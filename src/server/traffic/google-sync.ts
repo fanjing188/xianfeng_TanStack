@@ -272,3 +272,5 @@ export function startGoogleSyncScheduler(tick = instance.tick) {
   timer.unref?.();
   return stop;
 }
+
+export const runScheduledGoogleSync = instance.tick;

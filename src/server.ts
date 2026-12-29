@@ -3,7 +3,6 @@ import handler from '@tanstack/react-start/server-entry';
 import { envConfigs } from './config';
 import { getAdminPanelPath } from './config/admin-panel';
 import { runWithDbScope } from './core/db/request-scope';
-import { isCloudflareWorker } from './core/db/runtime';
 import {
   hasPathPrefix,
   INTERNAL_ADMIN_PATH,
@@ -19,9 +18,9 @@ import {
 } from './lib/cookie';
 import { ADMIN_RETURN_PARAM } from './lib/redirect';
 import { respErr } from './lib/resp';
+import { sitePathAccess } from './lib/site-access';
 import { locales } from './paraglide/runtime.js';
 import { paraglideMiddleware } from './paraglide/server.js';
-import { sitePathAccess } from './product/access';
 import { capabilities } from './product/capabilities';
 import { publicTools } from './product/tools';
 import {
@@ -31,20 +30,15 @@ import {
 } from './server/admin/page-access';
 import { observeRequestErrors } from './server/request-errors';
 
-// The recurring timer belongs to the long-lived Node server.
+// This is the Nitro Node server entry. Keep a single owner for all recurring jobs.
 if (
   import.meta.env.PROD &&
-  capabilities.googleTrafficSync &&
-  !isCloudflareWorker &&
   typeof process !== 'undefined' &&
-  process.release?.name === 'node' &&
-  envConfigs.database_url
+  process.release?.name === 'node'
 ) {
-  void import('./server/traffic/google-sync')
-    .then(({ startGoogleSyncScheduler }) => startGoogleSyncScheduler())
-    .catch(() =>
-      console.error('Google traffic sync scheduler failed to start')
-    );
+  void import('./server/scheduler')
+    .then(({ startScheduler }) => startScheduler())
+    .catch(() => console.error('scheduler_start_failed'));
 }
 
 const adminReturnPath = /^\/(?:zh\/)?(?:sign-in|sign-up|verify-email)\/?$/;

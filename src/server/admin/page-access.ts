@@ -1,4 +1,3 @@
-import { normalizePath, sitePathAccess } from '@/product/access';
 import { capabilities } from '@/product/capabilities';
 
 import { getAuth } from '@/core/auth';
@@ -12,6 +11,7 @@ import { getUserPermissionCodes } from '@/modules/rbac/service';
 import { hasPathPrefix } from '@/lib/admin-panel-path';
 import { getCookieFromHeader } from '@/lib/cookie';
 import { ADMIN_RETURN_PARAM } from '@/lib/redirect';
+import { normalizePath, sitePathAccess } from '@/lib/site-access';
 import {
   baseLocale,
   cookieName,
@@ -28,6 +28,7 @@ export const adminPageHeaders = {
 const adminSections = [
   ['', ['payments.read']],
   ['/activities', []],
+  ['/ops', ['ops.read', 'ops.onboarding.read']],
   ['/traffic', ['analytics.traffic.read']],
   ['/tasks', ['tasks.read']],
   ['/users', ['users.read']],
@@ -101,6 +102,9 @@ export async function resolveAdminPage(request: Request, pathname: string) {
     access: 'allowed' as const,
     activity,
     sections,
+    opsAccess: capabilities.siteOps
+      ? codes.filter((code) => code.startsWith('admin.ops.'))
+      : [],
     canEditSettings: matchPermission('admin.settings.write', codes),
     contentActions: {
       writePosts:
