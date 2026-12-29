@@ -15,6 +15,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import * as schema from '../src/config/db/schema';
 import { requiresExplicitAdminPermission } from '../src/core/auth/rbac';
+import { capabilities } from '../src/product/capabilities';
 
 // ─── Create DB connection based on provider ─────────────────────────────────
 async function createScriptDb() {
@@ -46,6 +47,70 @@ async function createScriptDb() {
 }
 
 const defaultPermissions = [
+  {
+    code: 'admin.ops.read',
+    resource: 'ops',
+    action: 'read',
+    title: 'View site health and submission receipts',
+    description: 'View site health and submission receipts',
+  },
+  {
+    code: 'admin.ops.configure',
+    resource: 'ops',
+    action: 'configure',
+    title: 'Set the automatic inspection schedule',
+    description: 'Set the automatic inspection schedule',
+  },
+  {
+    code: 'admin.ops.verify',
+    resource: 'ops',
+    action: 'verify',
+    title: 'Check site configuration',
+    description: 'Check site configuration',
+  },
+  {
+    code: 'admin.ops.run',
+    resource: 'ops',
+    action: 'run',
+    title: 'Run a site inspection',
+    description: 'Run a site inspection',
+  },
+  {
+    code: 'admin.ops.submit',
+    resource: 'ops',
+    action: 'submit',
+    title: 'Submit changed pages and sitemaps',
+    description: 'Submit changed pages and sitemaps',
+  },
+  {
+    code: 'admin.ops.retry',
+    resource: 'ops',
+    action: 'retry',
+    title: 'Resume the delivery queue',
+    description: 'Resume the delivery queue',
+  },
+  {
+    code: 'admin.ops.cancel',
+    resource: 'ops',
+    action: 'cancel',
+    title: 'Pause the delivery queue',
+    description: 'Pause the delivery queue',
+  },
+  {
+    code: 'admin.ops.onboarding.read',
+    resource: 'ops.onboarding',
+    action: 'read',
+    title: 'View launch checklist',
+    description: 'View launch checklist',
+  },
+  {
+    code: 'admin.ops.onboarding.write',
+    resource: 'ops.onboarding',
+    action: 'write',
+    title: 'Update launch checklist',
+    description: 'Update launch checklist',
+  },
+
   // Admin access
   {
     code: 'admin.access',
@@ -553,7 +618,22 @@ const defaultRoles = [
     description: 'Full system access with all permissions',
     status: 'active',
     sort: 1,
-    permissions: ['*'],
+    permissions: [
+      '*',
+      ...(capabilities.siteOps
+        ? [
+            'admin.ops.read',
+            'admin.ops.configure',
+            'admin.ops.verify',
+            'admin.ops.run',
+            'admin.ops.submit',
+            'admin.ops.retry',
+            'admin.ops.cancel',
+            'admin.ops.onboarding.read',
+            'admin.ops.onboarding.write',
+          ]
+        : []),
+    ],
   },
   {
     name: 'admin',

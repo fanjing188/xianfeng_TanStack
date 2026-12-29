@@ -58,6 +58,9 @@ function nitroWithVersionedAssets(): PluginOption {
         fileURLToPath(
           new URL('./src/server/versioned-asset-cache.ts', import.meta.url)
         ),
+        fileURLToPath(
+          new URL('./src/server/scheduler-plugin.ts', import.meta.url)
+        ),
       ],
       virtual: {
         '#versioned-client-assets': () =>

@@ -17,6 +17,7 @@ import { campaignSchema, guestDraftRef, policySchema } from './guest-policy';
 import { packCommandSchema } from './pack-promo';
 import { isPaymentLandingPath } from './payment-attribution';
 import { rewardConfig, rewardEdit, rewardRef } from './rewards';
+import { onboardingUpdate, opsRevision } from './site-ops';
 import { normalizeTrafficPathGroup } from './traffic-classifier';
 import {
   growthGranularities,
@@ -162,6 +163,79 @@ function op(
 }
 
 export const adminOperations: AdminOperation[] = [
+  op(
+    'ops_read',
+    'View site health and submission receipts',
+    'ops.read',
+    'GET',
+    'ops/read',
+    empty
+  ),
+  op(
+    'ops_configure',
+    'Set the automatic inspection schedule',
+    'ops.configure',
+    'POST',
+    'ops/configure',
+    opsRevision.extend({ automatic: z.boolean() })
+  ),
+  op(
+    'ops_verify',
+    'Check site configuration',
+    'ops.verify',
+    'POST',
+    'ops/verify',
+    opsRevision
+  ),
+  op(
+    'ops_run',
+    'Run a site inspection',
+    'ops.run',
+    'POST',
+    'ops/run',
+    opsRevision
+  ),
+  op(
+    'ops_submit',
+    'Submit changed pages and sitemaps',
+    'ops.submit',
+    'POST',
+    'ops/submit',
+    opsRevision
+  ),
+  op(
+    'ops_retry',
+    'Resume the delivery queue',
+    'ops.retry',
+    'POST',
+    'ops/retry',
+    opsRevision
+  ),
+  op(
+    'ops_cancel',
+    'Pause the delivery queue',
+    'ops.cancel',
+    'POST',
+    'ops/cancel',
+    opsRevision
+  ),
+  op(
+    'ops_onboarding_read',
+    'View launch checklist',
+    'ops.onboarding.read',
+    'GET',
+    'ops/onboarding',
+    empty
+  ),
+  op(
+    'ops_onboarding_write',
+    'Update launch checklist',
+    'ops.onboarding.write',
+    'POST',
+    'ops/onboarding',
+    onboardingUpdate
+  ),
+
   op(
     'activities_signup_read',
     'Read the single registration bonus and its revision.',

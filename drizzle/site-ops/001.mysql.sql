@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS site_ops_state (
+  id VARCHAR(191) PRIMARY KEY NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 0,
+  data LONGTEXT NOT NULL,
+  lease_id VARCHAR(191),
+  lease_until BIGINT,
+  updated_at BIGINT NOT NULL
+);

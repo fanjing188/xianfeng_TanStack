@@ -75,6 +75,12 @@ function AdminLayout() {
       group,
     },
     {
+      href: '/admin/ops',
+      label: m['admin.ops.title'](),
+      icon: ListChecks,
+      group,
+    },
+    {
       href: '/admin/traffic',
       label: m['admin.traffic.nav'](),
       icon: Activity,

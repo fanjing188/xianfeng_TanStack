@@ -322,9 +322,7 @@ export async function recordServerVisit(input: Visit): Promise<void> {
       });
     if (at - lastPruned > HOUR) {
       lastPruned = at;
-      await db()
-        .delete(trafficVisitLog)
-        .where(lt(trafficVisitLog.createdAt, iso(at - VISIT_RETENTION)));
+      await pruneTrafficVisits(at);
     }
   } catch {
     // Serving traffic and guest operations must work while analytics is unavailable.
@@ -1413,4 +1411,10 @@ export async function getTrafficSamples({
     pageSize,
     ...(until ? { asOf: until } : {}),
   };
+}
+
+export async function pruneTrafficVisits(at = Date.now()) {
+  await db()
+    .delete(trafficVisitLog)
+    .where(lt(trafficVisitLog.createdAt, iso(at - VISIT_RETENTION)));
 }

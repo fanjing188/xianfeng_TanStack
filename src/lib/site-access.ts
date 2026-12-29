@@ -103,6 +103,7 @@ function classifyPath(
       if (!admin) return 'api';
       const rules: [boolean, string[]][] = [
         [enabled.adminMcp, ['/api/admin/agent/mcp']],
+        [enabled.siteOps, ['/api/admin/ops']],
         [enabled.trafficAnalytics, ['/api/admin/analytics/traffic']],
         [enabled.googleTrafficSync, ['/api/admin/analytics/traffic/google']],
         [false, ['/api/admin/ai-tasks']],
@@ -137,6 +138,7 @@ function classifyPath(
       [credits, ['/api/credits', '/api/rewards', '/api/user/credits']],
       [tickets, ['/api/tickets']],
       [auth, ['/api/storage/guest-input']],
+      [enabled.storage, ['/api/storage/public-image']],
       [enabled.storage && auth, ['/api/storage']],
       [guestPosts, ['/api/guest-posts']],
       [auth, ['/api/guest', '/api/invite-codes']],
@@ -154,6 +156,7 @@ function classifyPath(
       (hasPathPrefix(path, adminPath) ? adminPath : INTERNAL_ADMIN_PATH).length
     );
     const sections: [boolean, string[]][] = [
+      [enabled.siteOps, ['/ops']],
       [enabled.trafficAnalytics, ['/traffic']],
       [false, ['/ai-tasks']],
       [enabled.tasks, ['/tasks']],

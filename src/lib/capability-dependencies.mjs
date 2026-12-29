@@ -1,5 +1,6 @@
 // Shared by the application and the dependency-free site scaffold.
 export const capabilityDependencies = {
+  siteOps: ['admin'],
   trafficAnalytics: ['database', 'serverApi', 'admin'],
   googleTrafficSync: ['trafficAnalytics'],
   database: [],
@@ -74,9 +75,12 @@ export function resolveCapabilities(config) {
           : name === 'serverApi'
             ? preset !== 'light'
             : full &&
-              !['adminPosts', 'trafficAnalytics', 'googleTrafficSync'].includes(
-                name
-              ),
+              ![
+                'siteOps',
+                'adminPosts',
+                'trafficAnalytics',
+                'googleTrafficSync',
+              ].includes(name),
       ])
     )
   );
@@ -103,7 +107,12 @@ export function resolveCapabilities(config) {
     legacy:
       preset === 'legacy' &&
       Object.keys(overrides).every((key) =>
-        ['trafficAnalytics', 'googleTrafficSync', 'adminMcp'].includes(key)
+        [
+          'siteOps',
+          'trafficAnalytics',
+          'googleTrafficSync',
+          'adminMcp',
+        ].includes(key)
       ),
   });
 }

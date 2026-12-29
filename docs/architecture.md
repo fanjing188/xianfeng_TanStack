@@ -51,6 +51,7 @@ src/
 │   ├── posts/service.ts         # Blog & content CRUD
 │   ├── rbac/service.ts          # Role/permission checks, wildcard matching
 │   ├── rewards/service.ts       # Reward campaigns, atomic claims and claim history
+│   ├── site-ops/service.ts      # Versioned launch progress and search delivery leases
 │   ├── storage/service.ts       # Upload policy, storage access & records
 │   ├── subscriptions/service.ts # Subscription lifecycle (CRUD, status transitions)
 │   ├── tasks/service.ts         # Shared task runs, lifecycle events, and rejected requests
@@ -169,3 +170,5 @@ All functionality is self-contained — no external packages needed.
 | `@/lib/rate-limit`                                 | `enforceMinIntervalRateLimit`                                                                                                                                                |
 | `@/lib/cache`, `cookie`, `crypto`, `time`, `track` | `cacheGet`/`Set`/`Remove`, `getCookie`/`setCookie`, `track`, timestamp helpers                                                                                               |
 | `@/components/tools/tool-api.server`               | `toolRateLimit`, `readToolJson`, `toolError`                                                                                                                                 |
+
+站点上线清单、搜索提交、显式权限与定时任务见[站点运营与 Node 调度](site-ops.md)。
