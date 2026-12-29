@@ -117,7 +117,7 @@ function Toolbar({
 }: {
   editor: Editor;
   uploading: boolean;
-  onPickImage: () => void;
+  onPickImage?: () => void;
   labels: typeof editorLabels;
 }) {
   const chain = () => editor.chain().focus();
@@ -222,17 +222,19 @@ function Toolbar({
       >
         <Unlink className="size-4" />
       </ToolbarButton>
-      <ToolbarButton
-        label={labels.insert_image}
-        disabled={uploading}
-        onClick={onPickImage}
-      >
-        {uploading ? (
-          <Loader2 className="size-4 animate-spin" />
-        ) : (
-          <ImageIcon className="size-4" />
-        )}
-      </ToolbarButton>
+      {onPickImage && (
+        <ToolbarButton
+          label={labels.insert_image}
+          disabled={uploading}
+          onClick={onPickImage}
+        >
+          {uploading ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <ImageIcon className="size-4" />
+          )}
+        </ToolbarButton>
+      )}
       <ToolbarButton
         label={labels.horizontal_rule}
         onClick={() => chain().setHorizontalRule().run()}
@@ -260,6 +262,7 @@ function Toolbar({
 
 export function RichTextEditor({
   publicPost = false,
+  allowImageUpload = true,
   value,
   onChange,
   placeholder,
@@ -267,6 +270,7 @@ export function RichTextEditor({
   labels = editorLabels,
 }: {
   publicPost?: boolean;
+  allowImageUpload?: boolean;
   /** markdown in */
   value: string;
   /** markdown out */
@@ -350,15 +354,19 @@ export function RichTextEditor({
         editor={editor}
         labels={labels}
         uploading={uploadingRef.current}
-        onPickImage={() => fileInputRef.current?.click()}
+        onPickImage={
+          allowImageUpload ? () => fileInputRef.current?.click() : undefined
+        }
       />
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => handleFiles(e.target.files)}
-      />
+      {allowImageUpload && (
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => handleFiles(e.target.files)}
+        />
+      )}
       <div className="max-h-[50vh] overflow-y-auto">
         <EditorContent editor={editor} />
       </div>

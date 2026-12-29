@@ -112,7 +112,10 @@ function classifyPath(
           ],
         ],
         [tickets, ['/api/admin/tickets']],
-        [blog, ['/api/admin/categories', '/api/admin/posts']],
+        [
+          blog || enabled.adminPosts,
+          ['/api/admin/categories', '/api/admin/posts'],
+        ],
         [guestPosts, ['/api/admin/guest-posts']],
       ];
       return rules.some(([on, paths]) => !on && under(...paths))
@@ -151,7 +154,7 @@ function classifyPath(
       [tickets, ['/tickets']],
       [credits, ['/credits', '/rewards']],
       [billing, ['/payments', '/subscriptions']],
-      [blog, ['/posts', '/categories']],
+      [blog || enabled.adminPosts, ['/posts', '/categories']],
       [guestPosts, ['/guest-posts']],
     ];
     return sections.some(

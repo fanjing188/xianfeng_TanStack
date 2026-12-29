@@ -134,3 +134,10 @@ switched at Settings → Users → User Features. Defaults live in
   `/api/config/public`.
 - Confirmations use `useConfirm()` (`@/hooks/use-confirm`), not
   `window.confirm`.
+
+### 后台设置和列表
+
+- 系统设置按分类保存。多分组用 `SectionTabs` 切换，单分组直接显示。切换分组或分类保留本页草稿。保存按钮旁列出当前分类的变更分组，恢复原值的字段不提交。外观仍即时生效，自定义配置沿用独立保存接口。只读用户不能编辑或测试连接。
+- 后台列表用 `AdminListFilter` 切换状态，给 `DataTable` 传 `admin`，让搜索和工具栏按容器宽度换行。弹窗使用 `@/blocks/admin-dialog` 的 `DialogContent`，初始焦点保留用户已经选中的输入框。
+- 仅需后台编辑时，在已启用 admin 的站点设置 `adminPosts: true` 和 `blog: false`。文章和分类沿用各自的读、写、删除权限。新建文章默认草稿，编辑时省略状态会保留原状态。既有已发布文章在重新开启博客前应复核。公开博客和投稿仍由原有开关控制。
+- 本地 Vite 开发代理在页面和 API 响应后关闭内部连接，生产 Node 仍走版本化资源构建。

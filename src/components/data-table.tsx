@@ -33,6 +33,7 @@ export interface Column<T> {
 }
 
 interface DataTableProps<T> {
+  admin?: boolean;
   columns: Column<T>[];
   data: T[];
   total: number;
@@ -51,6 +52,7 @@ interface DataTableProps<T> {
 }
 
 export function DataTable<T>({
+  admin = false,
   columns,
   data,
   total,
@@ -104,40 +106,57 @@ export function DataTable<T>({
   }
 
   const showHeader = onSearchChange || toolbar || onRefresh;
+
+  const searchLabel = searchPlaceholder || m['common.search.placeholder']();
   const busy = refreshing || loading;
   // Nothing to show yet and a fetch in flight: first load (or a filter whose
   // previous result was also empty). Refetches with rows keep showing them.
   const initialLoading = !!loading && data.length === 0;
 
   return (
-    <div className="space-y-4">
+    <div className={cn('space-y-4', admin && '@container/filters min-w-0')}>
       {showHeader && (
         <div
+          data-table-toolbar
           className={cn(
             'flex items-center gap-2',
-            stackToolbarOnMobile && 'max-sm:flex-wrap'
+            admin
+              ? 'min-w-0 flex-wrap'
+              : stackToolbarOnMobile && 'max-sm:flex-wrap'
           )}
         >
           {onSearchChange && (
             <div
               className={cn(
-                'relative max-w-sm',
-                stackToolbarOnMobile && 'max-sm:flex-1'
+                'relative',
+                admin
+                  ? 'min-w-0 flex-1 @min-[42rem]/filters:max-w-sm'
+                  : ['max-w-sm', stackToolbarOnMobile && 'max-sm:flex-1']
               )}
             >
-              <Search className="text-muted-foreground absolute top-2.5 left-2.5 size-4" />
+              <Search
+                aria-hidden
+                className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
+              />
               <Input
                 value={search || ''}
                 onChange={(e) => onSearchChange(e.target.value)}
-                placeholder={
-                  searchPlaceholder || m['common.search.placeholder']()
-                }
-                className="h-9 pl-8"
+                placeholder={searchLabel}
+                aria-label={searchLabel}
+                className={cn('pl-8', !admin && 'h-9')}
               />
             </div>
           )}
-          {stackToolbarOnMobile ? (
-            <div className="min-w-0 max-sm:order-last max-sm:basis-full">
+          {toolbar && (admin || stackToolbarOnMobile) ? (
+            <div
+              className={cn(
+                'max-w-full min-w-0',
+                admin
+                  ? onSearchChange &&
+                      '@max-[42rem]/filters:order-last @max-[42rem]/filters:basis-full'
+                  : 'max-sm:order-last max-sm:basis-full'
+              )}
+            >
               {toolbar}
             </div>
           ) : (
@@ -147,7 +166,7 @@ export function DataTable<T>({
             <Button
               variant="outline"
               size="icon"
-              className="ml-auto size-9"
+              className={cn('ml-auto', !admin && 'size-9')}
               onClick={handleRefresh}
               disabled={busy}
               aria-label={m['common.table.refresh']()}
@@ -181,25 +200,35 @@ export function DataTable<T>({
             ))}
           </TableHeader>
           <TableBody>
-            {initialLoading ? (
+            {initialLoading || table.getRowModel().rows.length === 0 ? (
               <TableRow>
                 <TableCell
                   colSpan={columns.length}
-                  className="text-muted-foreground py-8 text-center"
+                  className={cn(
+                    'text-muted-foreground text-center',
+                    admin ? 'p-0 whitespace-normal' : 'py-8'
+                  )}
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <Loader2 className="size-4 animate-spin" />
-                    {m['common.table.loading']()}
+                  <span
+                    role="status"
+                    data-table-status
+                    className={cn(
+                      'items-center justify-center gap-2',
+                      // Keep the message in the viewport as wide columns scroll.
+                      admin
+                        ? 'sticky left-0 flex w-[100cqw] px-3 py-8 wrap-anywhere'
+                        : 'inline-flex'
+                    )}
+                  >
+                    {initialLoading ? (
+                      <>
+                        <Loader2 aria-hidden className="size-4 animate-spin" />
+                        {m['common.table.loading']()}
+                      </>
+                    ) : (
+                      emptyText || m['common.table.no_data']()
+                    )}
                   </span>
-                </TableCell>
-              </TableRow>
-            ) : table.getRowModel().rows.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="text-muted-foreground py-8 text-center"
-                >
-                  {emptyText || m['common.table.no_data']()}
                 </TableCell>
               </TableRow>
             ) : (
@@ -226,7 +255,12 @@ export function DataTable<T>({
         </Table>
       </div>
 
-      <div className="flex items-center justify-between px-2">
+      <div
+        className={cn(
+          'flex items-center justify-between px-2',
+          admin && 'flex-wrap gap-2 max-sm:px-0'
+        )}
+      >
         <p className="text-muted-foreground text-sm">
           {initialLoading ? '' : m['common.table.total']({ count: total })}
         </p>

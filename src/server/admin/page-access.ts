@@ -27,22 +27,22 @@ export const adminPageHeaders = {
 
 const adminSections = [
   ['', ['payments.read']],
+  ['/activities', []],
   ['/traffic', ['analytics.traffic.read']],
+  ['/ai-tasks', ['tasks.read']],
   ['/users', ['users.read']],
   ['/invite-codes', ['invite_codes.read']],
   ['/roles', ['roles.read']],
   ['/permissions', ['permissions.read']],
-  ['/ai-tasks', ['tasks.read']],
-  ['/logs', ['logs.read']],
   ['/payments', ['payments.read']],
   ['/subscriptions', ['subscriptions.read']],
   ['/credits', ['credits.read']],
-  ['/categories', ['categories.read']],
   ['/posts', ['posts.read']],
+  ['/categories', ['categories.read']],
   ['/guest-posts', ['guest-posts.read']],
   ['/tickets', ['tickets.read']],
+  ['/logs', ['logs.read']],
   ['/agent', ['*']],
-  ['/activities', []],
   ['/settings', ['settings.read']],
 ] as const;
 type AdminSection = (typeof adminSections)[number][0];
@@ -96,7 +96,26 @@ export async function resolveAdminPage(request: Request, pathname: string) {
     (section && !sections.some((item) => item === sectionKey))
   )
     return denied;
-  return { access: 'allowed' as const, activity, sections };
+  return {
+    access: 'allowed' as const,
+    activity,
+    sections,
+    canEditSettings: matchPermission('admin.settings.write', codes),
+    contentActions: {
+      writePosts:
+        sections.includes('/posts') &&
+        matchPermission('admin.posts.write', codes),
+      deletePosts:
+        sections.includes('/posts') &&
+        matchPermission('admin.posts.delete', codes),
+      writeCategories:
+        sections.includes('/categories') &&
+        matchPermission('admin.categories.write', codes),
+      deleteCategories:
+        sections.includes('/categories') &&
+        matchPermission('admin.categories.delete', codes),
+    },
+  };
 }
 export async function getAdminPageAccess(request: Request, pathname: string) {
   return (await resolveAdminPage(request, pathname)).access;

@@ -12,9 +12,15 @@ import { adminErrorMessage } from '@/lib/admin-error-message';
 import { adminPaymentProvider, adminStatusLabel } from '@/lib/admin-labels';
 import { apiGet, apiPatch, apiPost, type PageResult } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/time';
-import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { DialogContent } from '@/blocks/admin-dialog';
+import {
+  adminFilterPair,
+  adminFilterWidth,
+  adminPage,
+  adminSelect,
+} from '@/components/admin/controls';
+import { AdminListFilter } from '@/components/admin/list-filter';
 import { DataTable, type Column } from '@/components/data-table';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -413,34 +419,21 @@ function Payments({
     });
 
   return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold">{m['admin.payments.title']()}</h1>
-        <p className="text-muted-foreground">
-          {m['admin.payments.description']()}
-        </p>
-      </div>
+    <div className={adminPage}>
+      <h1 className="text-2xl font-bold">{m['admin.payments.title']()}</h1>
 
-      <div className="border-border flex gap-1 overflow-x-auto overflow-y-hidden border-b">
-        {TABS.map((tb) => (
-          <button
-            key={tb}
-            onClick={() => setTab(tb)}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-              tab === tb
-                ? 'border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground border-transparent'
-            )}
-          >
-            {tDynamic(`admin.payments.tab_${tb}`)}
-          </button>
-        ))}
-      </div>
+      <AdminListFilter
+        label={m['admin.payments.title']()}
+        options={TABS}
+        value={tab}
+        onChange={setTab}
+        optionLabel={(tb) => tDynamic(`admin.payments.tab_${tb}`)}
+      />
 
       <Card>
         <CardContent>
           <DataTable
+            admin
             columns={columns}
             data={orders}
             total={total}
@@ -456,34 +449,24 @@ function Payments({
             search={search}
             onSearchChange={setSearch}
             searchPlaceholder={m['admin.payments.search_placeholder']()}
-            stackToolbarOnMobile
             toolbar={
-              <div className="flex flex-wrap gap-2">
+              <div className={adminFilterPair}>
                 <UserTypeFilter value={userType} onChange={setUserType} />
-                <Select
+                <select
+                  className={`${adminSelect} ${adminFilterWidth}`}
+                  aria-label={m['admin.payments.status']()}
                   value={statusFilter}
-                  onValueChange={(value) => setStatusFilter(value || 'all')}
+                  onChange={(event) => setStatusFilter(event.target.value)}
                 >
-                  <SelectTrigger className="h-8 w-[120px]">
-                    <SelectValue>
-                      {(status: string) =>
-                        status === 'all'
-                          ? m['admin.payments.tab_all']()
-                          : adminStatusLabel('admin.payments.status_', status)
-                      }
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">
-                      {m['admin.payments.tab_all']()}
-                    </SelectItem>
-                    {FILTER_STATUSES.map((status) => (
-                      <SelectItem key={status} value={status}>
-                        {tDynamic(`admin.payments.status_${status}`)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  <option value="all">
+                    {m['admin.user_detail.status_all']()}
+                  </option>
+                  {FILTER_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {tDynamic(`admin.payments.status_${status}`)}
+                    </option>
+                  ))}
+                </select>
               </div>
             }
             onRefresh={mayLoad ? () => query.refetch() : undefined}
@@ -525,7 +508,7 @@ function Payments({
                       value={field.state.value}
                       onValueChange={(value) => field.handleChange(value || '')}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger className="w-full min-w-0">
                         <SelectValue>
                           {(status: string) =>
                             adminStatusLabel('admin.payments.status_', status)

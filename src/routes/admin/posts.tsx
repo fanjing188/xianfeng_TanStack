@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { capabilities } from '@/product/capabilities';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -27,6 +28,7 @@ import { cn } from '@/lib/utils';
 import { m } from '@/paraglide/messages.js';
 import { DialogContent } from '@/blocks/admin-dialog';
 import { AdminRichTextEditor as RichTextEditor } from '@/blocks/admin-rich-text-editor';
+import { adminPage } from '@/components/admin/controls';
 import { DataTable, type Column } from '@/components/data-table';
 import { TextField } from '@/components/form-field';
 import { Badge } from '@/components/ui/badge';
@@ -94,6 +96,8 @@ const emptyForm: PostForm = {
 };
 
 function PostsPage() {
+  const { contentActions, sections } = Route.useRouteContext();
+  const { writePosts: canWrite, deletePosts: canDelete } = contentActions;
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState<Tab>('all');
@@ -113,7 +117,9 @@ function PostsPage() {
     setPage(1);
   }, [tab, debouncedSearch]);
 
+  const canReadCategories = sections.includes('/categories');
   const categoriesQuery = useQuery({
+    enabled: canWrite && canReadCategories,
     queryKey: ['admin-categories', 'options'],
     queryFn: () => apiGet<CategoryOption[]>('/api/admin/categories?all=true'),
   });
@@ -147,6 +153,7 @@ function PostsPage() {
     onSubmit: async ({ value }) => {
       if (!editingPost) return;
       const body: Record<string, unknown> = { id: editingPost.id, ...value };
+      if (!capabilities.blog) delete body.status;
       if (!body.content) delete body.content; // don't overwrite content if empty
       await editMutation.mutateAsync(body);
     },
@@ -234,31 +241,38 @@ function PostsPage() {
         </span>
       ),
     },
-    {
+  ];
+  if (canWrite || canDelete)
+    columns.push({
       header: m['admin.posts.actions_col'](),
       className: 'w-[80px]',
       cell: (p) => (
         <div className="flex gap-1">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            onClick={() => openEdit(p)}
-          >
-            <Pencil className="size-3" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-7"
-            onClick={() => setDeletingPost(p)}
-          >
-            <Trash2 className="size-3" />
-          </Button>
+          {canWrite && (
+            <Button
+              aria-label={m['admin.posts.edit_title']()}
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => openEdit(p)}
+            >
+              <Pencil className="size-3" />
+            </Button>
+          )}
+          {canDelete && (
+            <Button
+              aria-label={m['admin.posts.delete_title']()}
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={() => setDeletingPost(p)}
+            >
+              <Trash2 className="size-3" />
+            </Button>
+          )}
         </div>
       ),
-    },
-  ];
+    });
 
   function renderFields(form: typeof createForm) {
     return (
@@ -299,62 +313,67 @@ function PostsPage() {
             />
           )}
         </form.Field>
-        <form.Field name="categories">
-          {(field) => (
-            <div className="space-y-2">
-              <Label>{m['admin.posts.category_field']()}</Label>
-              <Select
-                value={field.state.value || ''}
-                onValueChange={(v) => field.handleChange(v || '')}
-              >
-                <SelectTrigger>
-                  <SelectValue
-                    placeholder={m['admin.posts.category_placeholder']()}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {categoryOptions.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.title}
+        {canReadCategories && (
+          <form.Field name="categories">
+            {(field) => (
+              <div className="space-y-2">
+                <Label>{m['admin.posts.category_field']()}</Label>
+                <Select
+                  value={field.state.value || ''}
+                  onValueChange={(v) => field.handleChange(v || '')}
+                >
+                  <SelectTrigger className="w-full min-w-0">
+                    <SelectValue
+                      placeholder={m['admin.posts.category_placeholder']()}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categoryOptions.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </form.Field>
+        )}
+        {capabilities.blog && (
+          <form.Field name="status">
+            {(field) => (
+              <div className="space-y-2">
+                <Label>{m['admin.posts.status_field']()}</Label>
+                <Select
+                  value={field.state.value || 'draft'}
+                  onValueChange={(v) => field.handleChange(v || 'draft')}
+                >
+                  <SelectTrigger className="w-full min-w-0">
+                    <SelectValue>
+                      {(status: string) =>
+                        adminStatusLabel('admin.posts.status_', status)
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="draft">
+                      {m['admin.posts.status_draft']()}
                     </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        </form.Field>
-        <form.Field name="status">
-          {(field) => (
-            <div className="space-y-2">
-              <Label>{m['admin.posts.status_field']()}</Label>
-              <Select
-                value={field.state.value || 'draft'}
-                onValueChange={(v) => field.handleChange(v || 'draft')}
-              >
-                <SelectTrigger>
-                  <SelectValue>
-                    {(status: string) =>
-                      adminStatusLabel('admin.posts.status_', status)
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="draft">
-                    {m['admin.posts.status_draft']()}
-                  </SelectItem>
-                  <SelectItem value="published">
-                    {m['admin.posts.status_published']()}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-        </form.Field>
+                    <SelectItem value="published">
+                      {m['admin.posts.status_published']()}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </form.Field>
+        )}
         <form.Field name="content">
           {(field) => (
             <div className="space-y-2">
               <Label>{m['admin.posts.content_field']()}</Label>
               <RichTextEditor
+                allowImageUpload={capabilities.storage}
                 value={field.state.value}
                 onChange={(content) => field.handleChange(content)}
                 placeholder={m['admin.posts.content_placeholder']()}
@@ -367,24 +386,23 @@ function PostsPage() {
   }
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold">{m['admin.posts.title']()}</h1>
-          <p className="text-muted-foreground">
-            {m['admin.posts.description']()}
-          </p>
-        </div>
-        <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-          <DialogTrigger className="bg-primary text-primary-foreground hover:bg-primary/80 inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors">
-            <Plus className="size-4" />
-            {m['admin.posts.create']()}
-          </DialogTrigger>
+    <div className={adminPage}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{m['admin.posts.title']()}</h1>
+        <Dialog open={canWrite && createOpen} onOpenChange={setCreateOpen}>
+          {canWrite && (
+            <DialogTrigger render={<Button type="button" />}>
+              <Plus className="size-4" />
+              {m['admin.posts.create']()}
+            </DialogTrigger>
+          )}
           <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
             <DialogHeader>
               <DialogTitle>{m['admin.posts.create_title']()}</DialogTitle>
               <DialogDescription>
-                {m['admin.posts.create_description']()}
+                {capabilities.blog
+                  ? m['admin.posts.create_description']()
+                  : m['admin.posts.private_note']()}
               </DialogDescription>
             </DialogHeader>
             <form
@@ -412,26 +430,33 @@ function PostsPage() {
         </Dialog>
       </div>
 
-      <div className="border-border flex gap-1 overflow-x-auto overflow-y-hidden border-b">
-        {TABS.map((tb) => (
-          <button
-            key={tb}
-            onClick={() => setTab(tb)}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-              tab === tb
-                ? 'border-primary text-foreground'
-                : 'text-muted-foreground hover:text-foreground border-transparent'
-            )}
-          >
-            {tDynamic(`admin.posts.tab_${tb}`)}
-          </button>
-        ))}
-      </div>
+      {capabilities.blog ? (
+        <div className="border-border flex gap-1 overflow-x-auto overflow-y-hidden border-b">
+          {TABS.map((tb) => (
+            <button
+              key={tb}
+              onClick={() => setTab(tb)}
+              className={cn(
+                '-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors',
+                tab === tb
+                  ? 'border-primary text-foreground'
+                  : 'text-muted-foreground hover:text-foreground border-transparent'
+              )}
+            >
+              {tDynamic(`admin.posts.tab_${tb}`)}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          {m['admin.posts.private_note']()}
+        </p>
+      )}
 
       <Card>
         <CardContent>
           <DataTable
+            admin
             columns={columns}
             data={listQuery.data?.items ?? []}
             total={listQuery.data?.total ?? 0}
@@ -449,14 +474,16 @@ function PostsPage() {
       </Card>
 
       <Dialog
-        open={!!editingPost}
+        open={canWrite && !!editingPost}
         onOpenChange={(v) => !v && setEditingPost(null)}
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>{m['admin.posts.edit_title']()}</DialogTitle>
             <DialogDescription>
-              {m['admin.posts.edit_description']()}
+              {capabilities.blog
+                ? m['admin.posts.edit_description']()
+                : m['admin.posts.private_note']()}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -484,7 +511,7 @@ function PostsPage() {
       </Dialog>
 
       <Dialog
-        open={!!deletingPost}
+        open={canDelete && !!deletingPost}
         onOpenChange={(v) => !v && setDeletingPost(null)}
       >
         <DialogContent>
