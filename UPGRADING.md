@@ -1,5 +1,28 @@
 # Upgrading an existing project
 
+## 2026-12-29 服务器自部署完整功能同步（与 CF 版业务能力对齐）
+
+本模板定位于**服务器自部署**（Node.js / Docker 常驻进程 + 本机或自托管 SQLite / PostgreSQL / MySQL），完整保留 Cloudflare R2 对象存储（标准 S3/R2 API）与本地磁盘兜底、Cloudflare Email API、Turnstile、边缘请求头及前台英中双语，不再维护 Cloudflare Workers / Wrangler 部署流程。
+
+### 单站产品边界、能力开关与工具链
+
+- 商品目录、任务类型、业务事件与 AI 模型声明迁至 `src/product/{pricing,tasks,events,ai}.ts`，公共查询与校验保留在 `src/config/`；共享能力解析与全局路径门控抽至 `src/lib/{capabilities.ts,capability-dependencies.mjs,site-access.ts}`，本站额外限制写入 `src/product/access.ts` 的 `productPathAllowed`。
+- `src/product/site.json` 新增显式 `use: []` 声明模式（兼容既有 `preset` / `overrides`）。新增可选能力 `adminMcp`（旧 `legacy`/`saas` 预设默认开启；显式 `use` 站需按需声明，关闭时 `/api/admin/agent/mcp` 返回 404，不影响本地 `pnpm admin:mcp`）、`adminPosts`（关闭公开博客时单独开启后台文章草稿与分类管理，服务端拒绝发布公开文章）与 `siteOps`（默认关闭）。
+- 新增只读升级预检 `pnpm template:preflight`、脱敏问题清单 `pnpm template:report`、`pnpm site:info --summary` 与 `pnpm site:doctor --summary`。移除 `wrangler.example.jsonc`、`deploy-cloudflare` 技能及 `cf:build` / `cf:deploy` 脚本。
+
+### 后台体验、统一任务中心、活动运营 V2 与数据分析
+
+- **统一任务中心**：旧 `/admin/ai-tasks` 与 `/api/admin/ai-tasks*` 已合并移除，统一改为 `/admin/tasks` 与 `/api/admin/tasks*`。旧角色需按职责显式补充 `admin.tasks.read` / `logs` / `rejections` / `content`（访客活动名另需 `admin.guest.read`）。历史缺少配对 `task_run` 或仅存 `taskInfo.creditId` 的记录不会按旧回退结算，升级前核对 `aiTask.creditId` 与同 ID 同所有者 `task_run`。登录用户自定义工具提交需显式传入 `entry: toolTaskEntry(...)`。
+- **活动运营 V2 与公开定价目录**：复用 `risk_rule`（`activity-risk-v2` 与 `signup-bonus-revision`），无需新增表。已有站点按职责显式补授 `admin.activities.read`、`admin.activities.write`、`admin.promotions.publish`、`admin.promotions.pack.publish`，不重跑初始化。公开展示商品需设置 `listed: true`（本模板 9 个常规套餐已标注，投稿包保持不公开）。
+- **后台设置、筛选与主菜单**：系统设置改为分组页签（切换保留草稿、仅提交改动项），支付/订阅/积分/工单/邀请码/投稿列表统一使用 `AdminListFilter` 与 `useDialogFocus`。后台主菜单按概况、站点运营、活动运营、流量分析、任务中心、权限管理、支付与积分、文章与分类、日志中心排序。
+- **数据分析今日对比**：支持 `range=today`（UTC 零点起）、总览与单页昨日已结束同时段对比及互动率排序，GA4 今日自动跳过不发请求。无新增表或权限。
+
+### 性能按需加载、R2 单桶项目目录与服务器原生运营调度
+
+- **后台词表懒加载与富文本拆分**：后台专用文案与公开页分离并在后台水合前按需加载（保留前台英文+中文双语），新增 `pnpm verify:performance` 公开页体积与词表隔离门禁；`RichTextEditor` 拆分为客户端懒加载壳与 `rich-text-editor-client.tsx`。
+- **R2 / S3 单桶项目目录**：如需多站共用同一个私有 R2/S3 桶，须同时配置 `SITE_STORAGE_BUCKET` 与 `SITE_STORAGE_ROOT` 并在存储商侧关闭整桶公开访问（配置公开域名会被拒绝）。公开图片走 `/api/storage/public-image`（`public, max-age=31536000, immutable`），私有文件带 `private, no-store`；旧本地私有输入不自动迁移，24 小时为读取有效期，物理清除需在桶侧配置生命周期策略。
+- **服务器原生站点运营与常驻调度器**：启用 `siteOps` 需按对应方言执行 `drizzle/site-ops/001.{sqlite,postgres,mysql}.sql` 并在私有工作 `schema.ts` 同步 `siteOpsState` / `SiteOpsState` / `NewSiteOpsState`，按职责显式授予 9 项 `admin.ops.*` 权限（通配符不授予）。Node 常驻进程内置调度器默认关闭，生产单节点或多实例主节点按需设置 `ENABLE_IN_PROCESS_SCHEDULER=true` 驱动每 5 分钟（AI 轮询 / Google 同步）、每 15 分钟（`siteOps` 巡检与搜索推送）和每日 03:00 UTC（流量清理 / `src/product/scheduled.server.ts`）任务。
+
 ## 2026-12-29 用户接口、分权与积分明细兼容
 
 - 无需迁移或重建权限。同步后台详情路由时移除旧的 `users_.$id.tsx`，改用 `(user-detail).users.$id.tsx`，公开地址仍为 `/admin/users/$id`。用户资料权限只提供基本资料，关联统计及时间线依赖各领域读取权，客户端需兼容字段缺省。累计付费按实付金额和实付币种统计，旧记录回退到账单金额和币种。

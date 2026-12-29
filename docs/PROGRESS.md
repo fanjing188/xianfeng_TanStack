@@ -1,5 +1,14 @@
 # 项目进度
 
+## 2026-12-29 服务器自部署完整功能同步（与 CF 版业务能力对齐）
+
+- 基于 `main@b4ca238` 在集成工作树 `.verify/server-sync-cf/work`（分支 `feat/server-sync-cf`）分三波协同开发完成服务器自部署模板与 CF 版的全量业务功能同步，保留 Node.js / Docker 容器部署、SQLite / PostgreSQL / MySQL 三方言、Cloudflare R2 对象存储（标准 S3/R2 API）与本地磁盘兜底、Cloudflare Email API、Turnstile、边缘请求头及前台英中双语，不再维护 Cloudflare Workers / Wrangler 部署流程。
+- **Wave 1（安全基线与依赖治理）**：清理 5 项死依赖、将 `shadcn` / `@types/mdx` 移入 `devDependencies`、升级生产与开发高危 CVE 依赖（生产 `pnpm audit --prod --audit-level=high` Critical/High 降至 0/0，Nitro 保持 `3.0.260603-beta`）；用零依赖转义 HTML/纯文本模板和原生 `fetch` 替换已废弃的 `@react-email/components` 与 `resend`；补齐用户中心 5 接口开关 404 门控、取消订阅同源+双限流+脱敏、用户 API 零直连 DB；后台用户列表/详情/时间线按模块权限裁剪、实付按币种汇总、路由改 `(user-detail).users.$id.tsx`；支付禁静默回退、注册赠分 `signup_<userId>` 三方言唯一防重、12,000 笔积分游标扣减与 409 超限保护、工单 `atomic()`、PG/SQLite/MySQL 损坏历史通知容错；统一 OAuth 与邮件验证配置、GA4 同意后加载、第一方互动不补记、慢网页脚 Cookie 设置首点修复、登录 replace 历史与移动侧栏自动收起。
+- **Wave 2（核心业务与后台体验）**：数据分析中心新增 UTC 今日起与昨日已结束同时段对比、单页小时趋势、互动率排序与来源空档；后台系统设置改分组页签（保留草稿、仅提交变更）、6 列表统一 `AdminListFilter` 与 `useDialogFocus`、调整主菜单顺序、新增可选 `adminPosts` 独立草稿管理与开发预览空闲连接关闭；活动运营 V2 补齐三种访客模式状态、六种活动预检、注册奖励原子版本锁、定价 `listed` 公开白名单与挑战重试；统一后台用户任务中心 `/admin/tasks`（移除旧 `/admin/ai-tasks`），支持提交来源、逐步排查时间线与积分退回关联，完整保留常驻 Node 轮询器 `polling.ts`。
+- **Wave 3（单站边界、性能、R2 单桶存储与服务器原生运营调度）**：商品/任务/事件/图像声明分离至 `src/product/{pricing,tasks,events,ai}.ts`，共享能力与门控抽至 `src/lib/`，支持显式 `use` 数组与 `adminMcp` 独立开关，新增 `template:preflight`、`template:report` 与 `site:info/doctor --summary`，移除 `wrangler.example.jsonc`、`deploy-cloudflare` 技能与 `cf:build`/`cf:deploy` 脚本；后台专用词表按需延迟加载、富文本拆分为客户端懒加载壳，新增 `pnpm verify:performance` 门禁（`/` 与 `/zh` 均 41 脚本，raw 1,226,210 B、gzip 394,593 B，较基线降 22.8% / 18.5%）；支持 `SITE_STORAGE_BUCKET` + `SITE_STORAGE_ROOT` 私有单桶项目目录与缓存头策略；新增三方言 `site_ops_state` 及增量 SQL、9 项显式 `admin.ops.*` 权限、后台 `/admin/ops` 四阶段上线清单与 IndexNow/Sitemap 运营中心，以及 Node 常驻内置定时调度器 `src/server/scheduler-plugin.ts`（受 `ENABLE_IN_PROCESS_SCHEDULER` 控制，默认关闭）。
+- **验证证据（PASS）**：集成工作树通过 `pnpm build`、`pnpm exec tsc --noEmit`、`pnpm check:guides`、`pnpm check:tasks`、`pnpm check:contracts`、`pnpm check:arch`、`pnpm design:check`、`pnpm verify:performance`、安全扫描与全部 13 套测试套件共 **621/621** 项（gates 39、product 56、admin 62、ops 9、activities 68、tasks 36、payment 64、atomic 28、traffic 124、traffic:google 85、guest-posts 30、ai 10、moderation 10），零失败零跳过；各子分支已分别完成隔离 SQLite Playwright 桌面/手机实测及 Wave 1 MySQL 9.6 / PG 15.20 & 17.12 实机回归。
+- **未验证项（UNKNOWN）与收尾**：真实外部支付/邮件/OAuth/Turnstile/R2/S3、Wave 2~3 的 PG/MySQL 实机与生产容器部署均为 UNKNOWN；仅在本地 `feat/server-sync-cf` 提交，未合并 `main`、未推送、未部署。升级指引见 [UPGRADING.md](../UPGRADING.md)。
+
 ## 2026-12-29 登录渠道、统计同意与登录导航
 
 - 认证路由和公开登录配置复用有效渠道判断。Google、GitHub 与 One Tap 按开关及凭据生效。邮箱验证支持环境回退和数据库覆盖，认证实例随生效配置刷新。升级检查见 `UPGRADING.md`，无表或权限变化。

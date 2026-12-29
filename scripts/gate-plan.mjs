@@ -46,6 +46,10 @@ const rules = [
     ['tasks', 'ai', 'moderation', 'atomic', 'payment'],
   ],
   [/storage|upload/i, ['moderation']],
+  [
+    /site-ops|site_ops|server\/ops\/|api\/admin\/ops|scheduler(?:-plugin)?\.ts|server-scheduler|ops-(?:discovery|onboarding)|launch-settings/i,
+    ['ops'],
+  ],
 ];
 
 export function gatePlan(changes, all = false) {
