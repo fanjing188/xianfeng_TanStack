@@ -1,5 +1,12 @@
 # 项目进度
 
+## 2026-12-29 服务器模板依赖与验证邮件
+
+- 分支 `cindy/cheerful-hertz` 本地交付，未合并、推送或部署。清理五项无引用依赖，调整 shadcn 与 MDX 类型分组，更新依赖及锁文件，保留 Nitro 固定版。博客与后台服务端函数切换到 `validator`，图点类型复用 Recharts 的 `DotProps`。
+- 复用邮件服务接口，验证邮件改用转义 HTML 与纯文本，Resend 走原生 fetch。定制调用升级见 [UPGRADING.md](../UPGRADING.md)。
+- PASS 本地冻结安装、构建、类型、架构、门禁测试 36、后台 55（含邮件 6）、支付 59、原子写入 25。Playwright 1440/390 像素验证双语博客列表到文章、未登录后台跳登录页、流量功能关闭返回 404。使用隔离 SQLite 测试文件，无真实发信，登录后图表与外部服务 UNKNOWN。
+- WARNING 完整 pnpm audit 的 Critical/High 由 10/85 降至 0/15，余项来自 Nitro 经 env-runner 与 Miniflare 引入的 undici、ws、sharp。生产依赖审计 Critical/High 为 0/0。证据保存在本工作树 `.verify/b1/`。
+
 ## 2026-12-24 回流 Cloudflare 国家采集边界、Waffo 退款查询与支付门禁预编译
 
 - 第一方流量采集在 `TRAFFIC_EDGE_SECRET` 验证通过后仅读取并校验同一条 Cloudflare 认证代理链提供的 `CF-IPCountry`，通过 `src/lib/cookie.ts` 拆出的 `normalizeCountryCode` 拦截缺失、未知（`XX`/`T1`）以及未由认证链覆写的 Vercel/CloudFront 备用头；保留原多平台 `getCountryFromCtx` 供注册归因使用，补 7 场景采集与多平台回退回归。同步更新 `docs/cloudflare-traffic-headers.md` 与 `UPGRADING.md`。

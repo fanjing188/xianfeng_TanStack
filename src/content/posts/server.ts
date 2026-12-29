@@ -38,7 +38,7 @@ async function getDbPosts(): Promise<BlogPost[]> {
  * deduped by slug (database wins), newest first.
  */
 export const getBlogPostsFn = createServerFn()
-  .inputValidator((data: { locale: string; limit?: number }) => data)
+  .validator((data: { locale: string; limit?: number }) => data)
   .handler(async ({ data }) => {
     if (!capabilities.blog) return [];
     const dbPosts = await getDbPosts();
@@ -53,7 +53,7 @@ export const getBlogPostsFn = createServerFn()
  * Content from the bundled glob map (components don't serialize).
  */
 export const getBlogPostFn = createServerFn()
-  .inputValidator((data: { slug: string; locale: string }) => data)
+  .validator((data: { slug: string; locale: string }) => data)
   .handler(async ({ data }): Promise<BlogPostDetail | null> => {
     if (!capabilities.blog) return null;
     try {
@@ -109,7 +109,7 @@ export const getGuestPostsOpenFn = createServerFn().handler(async () => {
  * reviewer (admin.guest-posts.read). Null for anyone else, so the page 404s.
  */
 export const getBlogPreviewFn = createServerFn()
-  .inputValidator((data: { slug: string }) => data)
+  .validator((data: { slug: string }) => data)
   .handler(async ({ data }): Promise<BlogPostDetail | null> => {
     if (!capabilities.blog || !capabilities.billing) return null;
     try {

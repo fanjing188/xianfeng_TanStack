@@ -2,6 +2,13 @@
 
 派生站同步母模板时，先核实站点已接收的模板提交和本次目标提交。按实际提交范围、站点能力和已处理记录选取下方条目，再按依赖顺序应用。条目日期用于查阅，升级范围由 Git 提交及站点实际状态决定。
 
+## 2026-12-29 服务器模板依赖与验证邮件
+
+- 同步 `package.json` 和锁文件，使用 pnpm 10 执行 `pnpm install --frozen-lockfile` 后重新构建。构建阶段保留开发依赖，包含 shadcn 与 MDX 类型。Nitro 保持 `3.0.260603-beta`，Markdown-it 保持 14.x。
+- 定制 TanStack Start 服务端函数请将 `inputValidator` 改为 `validator`，保留原验证逻辑。Recharts 自定义图点的填充类型可复用 `DotProps`。
+- 定制邮件调用请将 `EmailMessage.react` 改为 `html` 和 `text`。验证邮件使用 `src/core/email/templates/verify-email.tsx` 的 `renderVerifyEmailHtml` 与 `renderVerifyEmailText` 替代 `VerifyEmail`，链接及徽标使用 HTTP(S) 绝对地址。Resend 改用原生 fetch，沿用已有密钥与发件人配置。执行 `pnpm test:admin` 检查模板及模拟发送。
+- 已移除模板未使用的四个 `@dnd-kit/*` 包、`nanoid`、`@react-email/components` 和 `resend`。若派生站有额外引用，先迁移调用或保留所需直接依赖。无需数据库迁移或补权限。
+
 ## 2026-12-24 Cloudflare 国家采集边界、Waffo 退款查询与支付门禁预编译
 
 - 第一方流量采集在 `TRAFFIC_EDGE_SECRET` 验证通过后仅读取并校验同一条 Cloudflare 认证代理链提供的 `CF-IPCountry`，不再回退读取 Vercel 或 CloudFront 国家头；缺失或未知（如 `XX`、`T1`）时留空。注册归因继续使用原多平台 `getCountryFromCtx`。按[边缘请求头指南](docs/cloudflare-traffic-headers.md)核对代理链配置，无需新增环境变量、迁移或权限码。

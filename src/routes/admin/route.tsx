@@ -24,7 +24,7 @@ import { m } from '@/paraglide/messages.js';
 import { AppLayout } from '@/components/app-layout';
 
 const checkAdminPage = createServerFn()
-  .inputValidator((href: string) => href)
+  .validator((href: string) => href)
   .handler(async ({ data }) => {
     const { getRequest, setResponseHeaders } =
       await import('@tanstack/react-start/server');

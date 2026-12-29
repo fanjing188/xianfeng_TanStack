@@ -1,6 +1,3 @@
-import { render } from '@react-email/components';
-import { Resend, type CreateEmailOptions } from 'resend';
-
 import type {
   EmailConfigs,
   EmailMessage,
@@ -10,97 +7,101 @@ import type {
 
 /**
  * Resend email provider configs
- * @docs https://resend.com/docs/send-with-nextjs
+ * @docs https://resend.com/docs/api-reference/emails/send-email
  */
 export interface ResendConfigs extends EmailConfigs {
   apiKey: string;
   defaultFrom?: string;
 }
 
+const RESEND_API_URL = 'https://api.resend.com/emails';
+
 /**
- * Resend email provider implementation
- * @website https://resend.com/
+ * Resend email provider implementation using native fetch.
  */
 export class ResendProvider implements EmailProvider {
   readonly name = 'resend';
   configs: ResendConfigs;
 
-  private client: Resend;
-
   constructor(configs: ResendConfigs) {
     this.configs = configs;
-    this.client = new Resend(configs.apiKey);
   }
 
   async sendEmail(email: EmailMessage): Promise<EmailSendResult> {
     try {
-      // Convert our format to Resend format
-      const resendEmail: Partial<CreateEmailOptions> = {
+      const payload: Record<string, unknown> = {
         from: email.from || this.configs.defaultFrom || '',
         to: Array.isArray(email.to) ? email.to : [email.to],
         subject: email.subject,
       };
 
-      // Add optional fields only if they exist
       if (email.cc) {
-        resendEmail.cc = Array.isArray(email.cc) ? email.cc : [email.cc];
+        payload.cc = Array.isArray(email.cc) ? email.cc : [email.cc];
       }
       if (email.bcc) {
-        resendEmail.bcc = Array.isArray(email.bcc) ? email.bcc : [email.bcc];
+        payload.bcc = Array.isArray(email.bcc) ? email.bcc : [email.bcc];
       }
       if (email.text) {
-        resendEmail.text = email.text;
+        payload.text = email.text;
       }
       if (email.html) {
-        resendEmail.html = email.html;
+        payload.html = email.html;
       }
       if (email.replyTo) {
-        resendEmail.replyTo = email.replyTo;
+        payload.reply_to = email.replyTo;
       }
       if (email.attachments) {
-        resendEmail.attachments = email.attachments.map((att) => ({
+        payload.attachments = email.attachments.map((att) => ({
           filename: att.filename,
-          content: att.content,
-          content_type: att.contentType,
+          content:
+            typeof att.content === 'string'
+              ? att.content
+              : att.content.toString('base64'),
+          ...(att.contentType ? { content_type: att.contentType } : {}),
         }));
       }
       if (email.tags) {
-        resendEmail.tags = email.tags.map((tag) => ({
+        payload.tags = email.tags.map((tag) => ({
           name: 'category',
           value: tag,
         }));
       }
       if (email.headers) {
-        resendEmail.headers = email.headers;
+        payload.headers = email.headers;
       }
 
-      if (email.react) {
-        // Explicitly render React to HTML for better compatibility (especially on Edge/Workers)
-        const html = await render(email.react);
-        resendEmail.html = html;
-      }
+      const resp = await fetch(RESEND_API_URL, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.configs.apiKey}`,
+        },
+        body: JSON.stringify(payload),
+      });
 
-      const result = await this.client.emails.send(
-        resendEmail as CreateEmailOptions
-      );
+      const data = (await resp.json().catch(() => ({}))) as {
+        id?: string;
+      };
 
-      if (result.error) {
+      if (!resp.ok || typeof data?.id !== 'string' || !data.id) {
         return {
           success: false,
-          error: result.error.message,
+          error: `Resend API error (${resp.status})`,
           provider: this.name,
         };
       }
 
       return {
         success: true,
-        messageId: result.data?.id,
+        messageId: data?.id,
         provider: this.name,
       };
-    } catch (error) {
+    } catch {
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Resend request failed',
         provider: this.name,
       };
     }

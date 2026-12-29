@@ -1,5 +1,3 @@
-import { render } from '@react-email/components';
-
 import type {
   EmailConfigs,
   EmailMessage,
@@ -34,10 +32,7 @@ export class CloudflareEmailProvider implements EmailProvider {
       const from = email.from || this.configs.defaultFrom || '';
       const to = Array.isArray(email.to) ? email.to[0] : email.to;
 
-      let html = email.html;
-      if (email.react) {
-        html = await render(email.react);
-      }
+      const { html } = email;
 
       const body: Record<string, any> = {
         from,

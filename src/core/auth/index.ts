@@ -8,7 +8,10 @@ import { isCloudflareWorker, TCP_PROVIDERS } from '@/core/db/runtime';
 import type { EmailProvider } from '@/core/email';
 import { CloudflareEmailProvider } from '@/core/email/cloudflare';
 import { ResendProvider } from '@/core/email/resend';
-import { VerifyEmail } from '@/core/email/templates/verify-email';
+import {
+  renderVerifyEmailHtml,
+  renderVerifyEmailText,
+} from '@/core/email/templates/verify-email';
 import { AUTH_SECRET_PLACEHOLDER, envConfigs } from '@/config';
 import * as schema from '@/config/db/schema';
 import { getAllConfigs } from '@/modules/config/service';
@@ -479,7 +482,8 @@ export function getAuth(configs?: Record<string, string>) {
                 const result = await emailCtx.provider.sendEmail({
                   to: user.email,
                   subject: `Verify your email - ${appName}`,
-                  react: VerifyEmail({ appName, logoUrl, url }),
+                  html: renderVerifyEmailHtml({ appName, logoUrl, url }),
+                  text: renderVerifyEmailText({ appName, url }),
                 });
                 if (!result.success) {
                   console.error(

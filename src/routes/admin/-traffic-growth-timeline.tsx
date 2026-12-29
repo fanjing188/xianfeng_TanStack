@@ -11,6 +11,7 @@ import {
   ReferenceLine,
   XAxis,
   YAxis,
+  type DotProps,
 } from 'recharts';
 
 import { apiGet } from '@/lib/api-client';
@@ -325,7 +326,7 @@ function TrafficPlot({
     }
   };
   const drawDot = (
-    point: { cx?: number; cy?: number; fill?: string; payload?: ChartPoint },
+    point: Pick<DotProps, 'cx' | 'cy' | 'fill'> & { payload?: ChartPoint },
     radius: number
   ) => (
     <Dot
