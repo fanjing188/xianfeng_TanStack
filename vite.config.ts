@@ -8,7 +8,7 @@ import viteReact from '@vitejs/plugin-react';
 import { nitro } from 'nitro/vite';
 import { defineConfig, type PluginOption } from 'vite';
 
-import { paraglideOptions } from './paraglide.config';
+import { paraglideOptions, splitMessages } from './paraglide.config';
 import { loadEnvFiles } from './src/lib/env';
 
 // Populate process.env from .env.local / .env.{NODE_ENV} / .env for the
@@ -122,6 +122,7 @@ export default defineConfig(({ command }) => ({
       : {},
   },
   plugins: [
+    splitMessages(),
     {
       // Nitro emits a precompiled WASM module for Workers and embeds it in Node.
       name: 'moderation-review-wasm',

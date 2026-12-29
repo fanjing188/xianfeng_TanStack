@@ -26,7 +26,7 @@ const extFromMime = (mimeType: string) => {
     'image/heic': 'heic',
     'image/heif': 'heif',
   };
-  return map[mimeType] || '';
+  return Object.hasOwn(map, mimeType) ? map[mimeType] : '';
 };
 
 // Cap for the no-storage local-disk fallback (dev). Configurable via INLINE_IMAGE_MAX_KB.
@@ -173,7 +173,7 @@ async function POST({ request }: { request: Request }) {
       const result = await storage.uploadFile({
         body,
         key: objectKey,
-        contentType: file.type,
+        contentType: file.type === 'image/jpg' ? 'image/jpeg' : file.type,
         disposition: 'inline',
       });
 

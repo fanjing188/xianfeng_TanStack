@@ -1,9 +1,11 @@
 import { m } from '@/paraglide/messages.js';
 
-// Dynamic message lookup for keys built at runtime (tab labels, keyed
-// lists). Prefer static `m["ns.key"]()` whenever the key is known —
-// dynamic access opts the whole message bundle out of tree-shaking.
+import { getAdminMessage } from './admin-messages';
+
+// The build plugin keeps SSR synchronous and splits the client catalog.
 export function tDynamic(key: string): string {
-  const fn = (m as Record<string, unknown>)[key];
-  return typeof fn === 'function' ? (fn as () => string)() : key;
+  const fn = Object.hasOwn(m, key)
+    ? (m as Record<string, unknown>)[key]
+    : getAdminMessage(key);
+  return typeof fn === 'function' ? fn() : key;
 }

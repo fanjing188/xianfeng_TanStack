@@ -31,11 +31,11 @@ export const categories = [
 export type LogCategory = (typeof categories)[number];
 
 export const categoryName = {
-  sync: m['admin.logs.category.sync'],
-  scheduled: m['admin.logs.category.scheduled'],
-  exception: m['admin.logs.category.exception'],
-  audit: m['admin.logs.category.audit'],
-  other: m['admin.logs.category.other'],
+  sync: () => tDynamic('admin.logs.category.sync'),
+  scheduled: () => tDynamic('admin.logs.category.scheduled'),
+  exception: () => tDynamic('admin.logs.category.exception'),
+  audit: () => tDynamic('admin.logs.category.audit'),
+  other: () => tDynamic('admin.logs.category.other'),
 };
 
 export interface LogItem {
