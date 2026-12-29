@@ -5,7 +5,8 @@
 ## 活动与权限
 
 - `GET /api/admin/pack-promos` 返回商品选项、活动、当前修订号及已预留和已发放额度，需要 `admin.promotions.read`。
-- `POST /api/admin/pack-promos` 接受草稿创建、更新、删除以及发布、暂停、结束命令。提交最新修订号，过期修订返回 409。使用 `admin.promotions.pack.write` 和 `admin.promotions.read`，已有站点按 [升级指引](../UPGRADING.md#how-to-upgrade-every-time) 补齐权限并单独授予操作人员。
+- `POST /api/admin/pack-promos` 接受草稿创建、更新、删除以及发布、暂停、结束命令。提交最新修订号，过期修订返回 409。使用 `admin.promotions.pack.write` 和 `admin.promotions.read`，发布或恢复还需 `admin.promotions.pack.publish`。已有站点按 [升级指引](../UPGRADING.md#how-to-upgrade-every-time) 补齐权限并单独授予操作人员。
+- 从自定义类型新建时预填该类型的加赠额。编辑或复制已有活动时，以原活动为准，新加入目录或原活动未选的商品加赠为 0。要扩大加赠范围，请逐项填写并核对。
 - 预算以赠送积分计量。活动采用带时区的时间戳，包含开始时刻，排除截止时刻。已发布的活动区间不可重叠。暂停可恢复，结束后可建立新活动。草稿的额度和商品可编辑。
 
 ## 用户展示与结账
@@ -27,3 +28,5 @@ Waffo 明确拒绝创建会话或回查确认订单已取消时，原子关闭�
 ## 验证
 
 `pnpm test:payment` 使用隔离数据库和模拟 Waffo 验证活动状态、并发预留、确认与取消、退款、权限和原有静态配置。集成验收可在本地以模拟渠道检查桌面和手机定价页，以及跳转后浏览器后退时对话框和按钮恢复。
+
+活动管理中的购买加赠模板沿用该目录和账本。`pack_promos_preflight` 可只读检查商品、预算、排期、互斥和版本。发布需要额外的 `admin.promotions.pack.publish`，保存草稿仍使用 `admin.promotions.pack.write`。发布前检查剩余额度可覆盖至少一份加赠。付款前已经承诺的额度与订单快照继续按原流程履约。

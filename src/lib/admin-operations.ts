@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
-import { riskSimulation, riskWrite } from './activity-admin';
+import { riskEventFilters, riskSimulation, riskWrite } from './activity-admin';
+import {
+  activityEnable,
+  activityPolicyCommand,
+  activityPreflight,
+  activitySave,
+  signupProposal,
+  signupSave,
+} from './activity-operations-v2';
 import { activityTypeCommandSchema } from './activity-types';
 import { isEventPath } from './crawler-report';
 import { geoBot, geoPlatforms, geoPurposes } from './geo';
@@ -154,6 +162,68 @@ function op(
 
 export const adminOperations: AdminOperation[] = [
   op(
+    'activities_signup_read',
+    'Read the single registration bonus and its revision.',
+    'settings.read',
+    'GET',
+    'activities-v2/signup',
+    empty
+  ),
+  {
+    ...op(
+      'activities_signup_preflight',
+      'Read before and after registration bonus settings without writing.',
+      'settings.read',
+      'POST',
+      'activities-v2/signup/preflight',
+      signupProposal
+    ),
+    readOnly: true,
+  },
+  op(
+    'activities_signup_save',
+    'Save the confirmed singleton registration bonus using its current revision.',
+    'settings.write',
+    'POST',
+    'activities-v2/signup',
+    signupSave
+  ),
+  {
+    ...op(
+      'activities_v2_preflight',
+      'Inspect activity eligibility, scope and budget using a structured proposal or synthetic participation.',
+      'activities.read',
+      'POST',
+      'activities-v2/preflight',
+      activityPreflight
+    ),
+    readOnly: true,
+  },
+  op(
+    'activities_v2_save',
+    'Save a structurally valid activity draft with its policy. Requires the activity engine write permission.',
+    'activities.write',
+    'POST',
+    'activities-v2',
+    activitySave
+  ),
+  op(
+    'activities_v2_enable',
+    'Enable an activity after checking the latest preflight confirmation and publishing permission.',
+    'activities.write',
+    'POST',
+    'activities-v2/enable',
+    activityEnable
+  ),
+  op(
+    'activity_policy_write',
+    'Save or delete a named reusable policy using its current registry revision.',
+    'activity-risk.write',
+    'POST',
+    'activity-risk/policies',
+    activityPolicyCommand
+  ),
+  op(
     'analytics_traffic_google_search_summary',
     'Read the cached Google Search Console page summary.',
     'analytics.traffic.read',
@@ -196,6 +266,17 @@ export const adminOperations: AdminOperation[] = [
     'pack-promos',
     empty
   ),
+  {
+    ...op(
+      'pack_promos_preflight',
+      'Check a proposed credit pack campaign change using the same catalog, budget, revision and schedule as publish.',
+      'promotions.read',
+      'POST',
+      'pack-promos/preflight',
+      packCommandSchema
+    ),
+    readOnly: true,
+  },
   op(
     'pack_promos_write',
     'Create, edit, publish, pause, end or delete a credit pack bonus campaign.',
@@ -235,6 +316,14 @@ export const adminOperations: AdminOperation[] = [
     'PUT',
     'activity-risk',
     riskWrite
+  ),
+  op(
+    'activity_risk_events',
+    'Read filtered masked risk events by activity, UTC time window, signal and outcome.',
+    'activity-risk.read',
+    'GET',
+    'activity-risk/events',
+    riskEventFilters
   ),
   op(
     'activity_risk_simulate',
@@ -1227,6 +1316,8 @@ export const adminScopes = [
   ...new Set([
     ...adminOperations.map((operation) => operation.permission),
     'admin.logs.audit.read',
+    'admin.promotions.publish',
+    'admin.promotions.pack.publish',
   ]),
 ].sort();
 export const envelopeSchema = {

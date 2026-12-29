@@ -59,7 +59,9 @@ function allowedAdminSections(
         sitePathAccess(panel + path, capabilities, panel) === 'allowed' &&
         (path !== '/ai-tasks' || capabilities.tasks) &&
         (path === '/activities'
-          ? activity.some((key) => key.endsWith('.read'))
+          ? activity.some(
+              (key) => key.endsWith('.read') && key !== 'activities.read'
+            )
           : matchAnyPermission(
               permissions.map((code) => 'admin.' + code),
               codes
@@ -121,11 +123,14 @@ function activityAccess(codes: string[]) {
       ? ['activity-risk.write']
       : []),
     ...(capabilities.billing && capabilities.credits
-      ? ['promotions.read', 'promotions.pack.write']
+      ? ['promotions.read', 'promotions.pack.write', 'promotions.pack.publish']
       : []),
+    'activities.read',
+    'activities.write',
     'guest.configure',
     'risk.restrict',
     'promotions.write',
+    'promotions.publish',
     ...(capabilities.credits
       ? [
           'settings.read',

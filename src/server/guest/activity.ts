@@ -2,6 +2,7 @@ import { capabilities } from '@/product/capabilities';
 import { getNetworkRiskSignal } from '@/server/traffic/collector';
 import { eq, sql } from 'drizzle-orm';
 
+import { readActivityPolicyRegistry } from '@/core/activity-risk-policy';
 import { db } from '@/core/db';
 import {
   atomic,
@@ -56,11 +57,16 @@ export async function available() {
     .select()
     .from(campaigns);
   return rows
-    .map((r) => ({
-      id: r.id,
-      revision: r.revision,
-      ...campaignSchema.parse(JSON.parse(r.data)),
-    }))
+    .flatMap((row) => {
+      try {
+        const config = campaignSchema.safeParse(JSON.parse(row.data));
+        return config.success
+          ? [{ id: row.id, revision: row.revision, ...config.data }]
+          : [];
+      } catch {
+        return [];
+      }
+    })
     .sort(
       (a, b) =>
         Number(!a.end) - Number(!b.end) ||
@@ -76,11 +82,16 @@ export function dayKey(zone: string, date = new Date()) {
     day: '2-digit',
   }).format(date);
 }
-export function eligible(c: Campaign, o: Offer, now = Date.now()) {
+export function trialOpen(c: Campaign, now: number) {
   return (
     c.status === 'active' &&
     Date.parse(c.start) <= now &&
-    (!c.end || Date.parse(c.end) > now) &&
+    (!c.end || now < Date.parse(c.end))
+  );
+}
+export function eligible(c: Campaign, o: Offer, now = Date.now()) {
+  return (
+    trialOpen(c, now) &&
     fits(c.tools, o.tool) &&
     fits(c.models, o.model) &&
     fits(c.specs, o.spec) &&
@@ -91,6 +102,41 @@ export function eligible(c: Campaign, o: Offer, now = Date.now()) {
     o.maxCost >= 0 &&
     o.maxCost <= c.maxCost
   );
+}
+export function trialUseCaps(c: Campaign) {
+  return [c.n, c.n, c.ip, c.dayCount, c.totalCount ?? Infinity];
+}
+
+export function trialUsesRemaining(c: Campaign, counts: number[]) {
+  return Math.min(...trialUseCaps(c).map((cap, i) => cap - (counts[i] ?? 0)));
+}
+
+export function guestNeedsChallenge(
+  challenge: 'off' | 'first' | 'always',
+  deviceUses: number,
+  networkUses: number
+) {
+  return (
+    challenge === 'always' ||
+    (challenge === 'first' && (!deviceUses || networkUses > deviceUses))
+  );
+}
+
+export async function guestCampaignCheckout(
+  offer: Offer,
+  quotedCampaign?: string
+) {
+  const site = await policy();
+  if (!capabilities.billing || !site.purchase) return false;
+  const selected = (await available()).find(
+    (campaign) =>
+      (!quotedCampaign || campaign.id === quotedCampaign) &&
+      eligible(campaign, offer)
+  );
+  if (!selected) return false;
+  const { registry } = await readActivityPolicyRegistry();
+  // Existing sites showed the generic checkout entry on their active visitor campaigns.
+  return registry.options?.['guest:' + selected.id]?.guestPurchase ?? true;
 }
 export async function quote(a: GuestAttempt, submit = false) {
   const cfg = await policy(),
@@ -148,14 +194,16 @@ export async function quote(a: GuestAttempt, submit = false) {
   for (const c of await available()) {
     if (!eligible(c, a.offer)) continue;
     const period = c.id + ':' + (c.daily ? day : 'all');
-    const counters: [string, number][] = [
-      [period + ':owner:' + v.owner, c.n],
-      [period + ':' + keys[0], c.n],
-      [period + ':' + keys[1], c.ip],
-      [c.id + ':day:' + day, c.dayCount],
+    const counterIds = [
+      period + ':owner:' + v.owner,
+      period + ':' + keys[0],
+      period + ':' + keys[1],
+      c.id + ':day:' + day,
+      c.id + ':total',
     ];
-    if (c.totalCount !== undefined)
-      counters.push([c.id + ':total', c.totalCount]);
+    const counters: [string, number][] = trialUseCaps(c).flatMap((limit, i) =>
+      Number.isFinite(limit) ? [[counterIds[i], limit]] : []
+    );
     const budgets: [string, number][] = [
       ['site', cfg.budget],
       [c.id, c.budget],
@@ -164,7 +212,7 @@ export async function quote(a: GuestAttempt, submit = false) {
     const used = await Promise.all(
       counters.map(async ([k]) => (await row(usage, k))?.used ?? 0)
     );
-    let remaining = Math.min(...counters.map(([, max], i) => max - used[i]));
+    let remaining = trialUsesRemaining(c, used);
     for (const [k, max] of budgets) {
       const b = await row(budget, k);
       if (a.offer.maxCost > 0)
@@ -175,9 +223,7 @@ export async function quote(a: GuestAttempt, submit = false) {
     }
     if (remaining < 1) continue;
     const baseVerify =
-      trafficChallenge ||
-      cfg.challenge === 'always' ||
-      (cfg.challenge === 'first' && (!used[1] || used[2] > used[1]));
+      trafficChallenge || guestNeedsChallenge(cfg.challenge, used[1], used[2]);
     checks.push(
       guard({
         table: campaigns,

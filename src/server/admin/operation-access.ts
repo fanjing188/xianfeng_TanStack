@@ -60,9 +60,40 @@ export function providerTestEnabled(group: string, flags = capabilities) {
 
 export function canUseOperation(operation: AdminOperation, actor: AdminActor) {
   if (!canOperate(actor, operation.permission)) return false;
+  if (operation.name === 'activities_signup_save')
+    return flagsForSignup(actor, true);
+  if (operation.name.startsWith('activities_signup_'))
+    return flagsForSignup(actor, false);
+  if (operation.name.startsWith('activities_v2_')) {
+    if (!canOperate(actor, 'admin.activities.read')) return false;
+    const reading = operation.readOnly;
+    return (
+      (capabilities.auth &&
+        canOperate(actor, 'admin.guest.read') &&
+        (reading ||
+          (canOperate(actor, 'admin.promotions.write') &&
+            (operation.name !== 'activities_v2_enable' ||
+              canOperate(actor, 'admin.promotions.publish'))))) ||
+      (capabilities.credits &&
+        canOperate(actor, 'admin.rewards.read') &&
+        (reading ||
+          ((canOperate(actor, 'admin.rewards.create') ||
+            canOperate(actor, 'admin.rewards.update')) &&
+            (operation.name !== 'activities_v2_enable' ||
+              canOperate(actor, 'admin.rewards.publish')))))
+    );
+  }
   if (operation.name === 'activity_types_read')
     return activityEngineAccess(actor).some(({ canRead }) => canRead);
   if (operation.name === 'activity_types_write')
     return activityEngineAccess(actor).some(({ canWrite }) => canWrite);
   return true;
+}
+
+function flagsForSignup(actor: AdminActor, write: boolean) {
+  return (
+    capabilities.credits &&
+    canOperate(actor, 'admin.settings.read') &&
+    (!write || canOperate(actor, 'admin.settings.write'))
+  );
 }

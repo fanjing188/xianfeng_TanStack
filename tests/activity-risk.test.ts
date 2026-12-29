@@ -439,7 +439,7 @@ test('ongoing check-in accepts rolling expiry but a one-time claim stays time-li
   );
 });
 
-test('a challenged free submission reaches task acceptance only after the mocked verification succeeds', async () => {
+test('a V2 challenged free submission reaches task acceptance only after mocked verification succeeds', async () => {
   const { submitModeratedTask } =
     await import('../src/server/ai-tasks/moderation');
   const { initialize, visitor } = await import('../src/server/guest/identity');
@@ -471,6 +471,21 @@ test('a challenged free submission reaches task acceptance only after the mocked
       }),
     })
     .where(eq(riskRule.id, 'site'));
+  const { readActivityPolicyRegistry, planActivityPolicyRegistry } =
+    await import('../src/core/activity-risk-policy');
+  const { atomic } = await import('../src/core/db/atomic');
+  const { registry, revision } = await readActivityPolicyRegistry(true);
+  await atomic(
+    planActivityPolicyRegistry(revision, {
+      ...registry,
+      bindings: {
+        [ref]: {
+          mode: 'independent',
+          rule: { device: 100, ip: 10, verifyAlways: true },
+        },
+      },
+    })
+  );
   const first = await initialize(request);
   const requestWithCookie = new Request(request, {
     headers: { cookie: first.split(';')[0], 'x-real-ip': '192.0.2.42' },
@@ -541,7 +556,7 @@ test('a challenged free submission reaches task acceptance only after the mocked
     assert.equal(
       (await quote(guest)).verify,
       false,
-      'V5 alone never renders a challenge through a quote'
+      'activity verification is required by submission, independently of the public quote'
     );
     const reservations = await db().select().from(promotionReservation);
     await assert.rejects(
@@ -570,6 +585,7 @@ test('a challenged free submission reaches task acceptance only after the mocked
   } finally {
     globalThis.fetch = oldFetch;
     delete process.env.TURNSTILE_SECRET_KEY;
+    await atomic(planActivityPolicyRegistry(revision + 1, registry));
   }
 });
 
@@ -613,4 +629,544 @@ test('a guest can discover check-in without learning a future schedule or claimi
     }),
   });
   assert.equal(claim.status, 403);
+});
+
+test('independent V2 policy hard limits take precedence over network verification', async () => {
+  const { activityPolicyPresets, decideActivityPolicy } =
+    await import('../src/lib/activity-operations-v2');
+  const standard = activityPolicyPresets.standard;
+  assert.deepEqual(decideActivityPolicy(standard, 2, 9), { result: 'allow' });
+  assert.deepEqual(decideActivityPolicy(standard, 2, 10), {
+    result: 'verify',
+    signal: 'ip',
+  });
+  assert.deepEqual(decideActivityPolicy(standard, 3, 10), {
+    result: 'block',
+    signal: 'both',
+  });
+  assert.equal(
+    decideActivityPolicy(activityPolicyPresets.strict, 0, 0).result,
+    'verify'
+  );
+});
+
+test('V2 runtime reads a stored per-activity policy without replacing existing counter keys', async () => {
+  const { checkActivityRisk } =
+    await import('../src/server/guest/activity-risk');
+  const other = 'guest:' + id2;
+  const makePolicy = (device: number) => ({
+    mode: 'independent',
+    rule: { device, ip: 10, verifyAlways: false },
+  });
+  await db()
+    .insert(riskRule)
+    .values({
+      id: 'activity-risk-v2',
+      revision: 1,
+      data: JSON.stringify({
+        policies: {},
+        bindings: { [ref]: makePolicy(1), [other]: makePolicy(6) },
+      }),
+    })
+    .onConflictDoUpdate({
+      target: riskRule.id,
+      set: {
+        revision: 1,
+        data: JSON.stringify({
+          policies: {},
+          bindings: { [ref]: makePolicy(1), [other]: makePolicy(6) },
+        }),
+      },
+    });
+  try {
+    const before = await checkActivityRisk(ref, request, device);
+    const [counter] = before.counters;
+    assert.match(counter[0], /^v5:guest:/);
+    const { ensureCounter } = await import('../src/core/guest-ledger');
+    await ensureCounter(counter[0]);
+    await db()
+      .update(promotionUsage)
+      .set({ used: 1 })
+      .where(eq(promotionUsage.id, counter[0]));
+    assert.equal(
+      (await checkActivityRisk(ref, request, device)).decision.result,
+      'block'
+    );
+    assert.equal(
+      (await checkActivityRisk(other, request, device)).decision.result,
+      'allow'
+    );
+  } finally {
+    await db().delete(riskRule).where(eq(riskRule.id, 'activity-risk-v2'));
+  }
+});
+
+test('member-only claims recheck current paid subscription and reject an expired member', async () => {
+  const { subscription, user } = await import('../src/config/db/schema');
+  const { claimReward } = await import('../src/server/rewards/claim');
+  const { create, change } = await import('../src/modules/rewards/service');
+  const { rewardCampaign } = await import('../src/config/db/schema');
+  const [sample] = await db()
+    .select()
+    .from(rewardCampaign)
+    .where(eq(rewardCampaign.id, id));
+  const rewardId = await create({ ...JSON.parse(sample.config), kind: 'once' });
+  await change(rewardId, 1, 'publish');
+  const uid = crypto.randomUUID();
+  await db()
+    .insert(user)
+    .values({
+      id: uid,
+      name: 'Synthetic member',
+      email: uid + '@example.test',
+      type: 'user',
+      emailVerified: true,
+    });
+  const registry = {
+    policies: {},
+    bindings: {},
+    options: { ['reward:' + rewardId]: { memberOnly: true } },
+  };
+  await db()
+    .update(riskRule)
+    .set({ revision: 1, data: JSON.stringify(registry) })
+    .where(eq(riskRule.id, 'activity-risk-v2'));
+  const payment = {
+    id: uid,
+    userId: uid,
+    subscriptionNo: uid,
+    paymentProvider: 'fixture',
+    subscriptionId: uid,
+    status: 'active',
+    amount: 100,
+    currentPeriodStart: new Date('2020-01-01'),
+    currentPeriodEnd: new Date('2021-01-01'),
+  };
+  await db().insert(subscription).values(payment);
+  await assert.rejects(claimReward(rewardId, uid), /forbidden/);
+  await db()
+    .update(subscription)
+    .set({ currentPeriodEnd: new Date('2090-01-01') })
+    .where(eq(subscription.id, uid));
+  assert.equal(
+    (await claimReward(rewardId, uid)).amount,
+    JSON.parse(sample.config).amount
+  );
+});
+
+test('real guest reservation takes the last cent once, detects V2 device exhaustion and releases a failed reservation', async () => {
+  const v2Id = crypto.randomUUID();
+  const registry = {
+    policies: {},
+    bindings: {
+      ['guest:' + v2Id]: {
+        mode: 'independent',
+        rule: { device: 1, ip: 10, verifyAlways: false },
+      },
+    },
+    options: { ['guest:' + v2Id]: { guestPurchase: false } },
+  };
+  await db()
+    .update(riskRule)
+    .set({ revision: 2, data: JSON.stringify(registry) })
+    .where(eq(riskRule.id, 'activity-risk-v2'));
+  await db()
+    .update(riskRule)
+    .set({
+      revision: 2,
+      data: JSON.stringify({
+        ...defaults,
+        submit: true,
+        paused: false,
+        budget: 1000,
+      }),
+    })
+    .where(eq(riskRule.id, 'site'));
+  await db()
+    .insert(promotionCampaign)
+    .values({
+      id: v2Id,
+      revision: 1,
+      data: JSON.stringify({
+        name: 'Isolated V2 trial',
+        status: 'active',
+        start: '2020-01-01T00:00:00Z',
+        end: '2090-01-01T00:00:00Z',
+        daily: true,
+        n: 10,
+        ip: 100,
+        tools: ['v2-test'],
+        models: [],
+        specs: [],
+        quantity: 1,
+        dayCount: 10,
+        dayBudget: 1,
+        budget: 1,
+        maxCost: 1,
+        alert: 80,
+      }),
+    });
+  const make = (owner: string) => ({
+    request,
+    paid: false,
+    visitor: {
+      id: owner,
+      owner,
+      email: '',
+      device: 'shared-v2-browser',
+      linkedUser: null,
+      expires: '2090-01-01',
+      created: '2026-01-01',
+    },
+    offer: {
+      tool: 'v2-test',
+      model: '',
+      spec: '',
+      quantity: 1,
+      maxCost: 1,
+      reviewCost: 0,
+    },
+  });
+  const attempts = ['v2-budget-a', 'v2-budget-b'];
+  const results = await Promise.allSettled(
+    attempts.map((name) => admit(name, make(name)))
+  );
+  assert.equal(
+    results.filter(({ status }) => status === 'fulfilled').length,
+    1
+  );
+  const [held] = await db()
+    .select()
+    .from(promotionBudget)
+    .where(eq(promotionBudget.id, v2Id));
+  assert.equal(held.held, 1);
+  // The earlier trial has no budget left. The quote now belongs to the second one.
+  const { quote, guestCampaignCheckout } =
+    await import('../src/server/guest/activity');
+  const second = crypto.randomUUID();
+  const [first] = await db()
+    .select()
+    .from(promotionCampaign)
+    .where(eq(promotionCampaign.id, v2Id));
+  await db()
+    .insert(promotionCampaign)
+    .values({
+      id: second,
+      revision: 1,
+      data: JSON.stringify({
+        ...JSON.parse(first.data),
+        end: '2091-01-01T00:00:00Z',
+      }),
+    });
+  await db()
+    .update(riskRule)
+    .set({
+      revision: 3,
+      data: JSON.stringify({
+        ...defaults,
+        submit: true,
+        purchase: true,
+        paused: false,
+        budget: 1000,
+      }),
+    })
+    .where(eq(riskRule.id, 'site'));
+  const next = make('overlap');
+  const selected = await quote(next);
+  assert.equal(selected.campaign, second);
+  assert.equal(
+    await guestCampaignCheckout(next.offer, selected.campaign),
+    true
+  );
+  assert.equal(await guestCampaignCheckout(next.offer, v2Id), false);
+  assert.equal(
+    await guestCampaignCheckout(next.offer, crypto.randomUUID()),
+    false
+  );
+  const { checkActivityRisk } =
+    await import('../src/server/guest/activity-risk');
+  assert.equal(
+    (await checkActivityRisk('guest:' + v2Id, request, 'shared-v2-browser'))
+      .decision.result,
+    'block'
+  );
+  const winner =
+    attempts[results.findIndex(({ status }) => status === 'fulfilled')];
+  await rejectReservation(winner, 0);
+  assert.equal(
+    (await checkActivityRisk('guest:' + v2Id, request, 'shared-v2-browser'))
+      .decision.result,
+    'allow'
+  );
+  const [released] = await db()
+    .select()
+    .from(promotionBudget)
+    .where(eq(promotionBudget.id, v2Id));
+  assert.deepEqual([released.held, released.spent], [0, 0]);
+});
+
+test('four operating modes enforce authenticated business sessions and verified guest checkout independently', async () => {
+  const { initialize, visitor, businessSession } =
+    await import('../src/server/guest/identity');
+  const { guestIdentity } = await import('../src/config/db/schema');
+  const { operatingMode } = await import('../src/lib/activity-operations-v2');
+  const { guestCampaignCheckout } =
+    await import('../src/server/guest/activity');
+  const setSite = async (submit: boolean, purchase: boolean) =>
+    db()
+      .update(riskRule)
+      .set({
+        data: JSON.stringify({ ...defaults, submit, purchase }),
+      })
+      .where(eq(riskRule.id, 'site'));
+  await setSite(true, true);
+  const modes = [
+    [false, false, 'login'],
+    [true, false, 'try_first'],
+    [true, true, 'anonymous'],
+    [false, true, 'purchase_only'],
+  ] as const;
+  const browsers: { request: Request; owner: string }[] = [];
+  for (const _mode of modes) {
+    const cookie = (await initialize(request)).split(';')[0];
+    const browser = new Request(request, {
+      headers: { cookie, 'x-real-ip': '192.0.2.72' },
+    });
+    assert.equal(
+      await businessSession(browser, 'purchase'),
+      null,
+      'email must be verified first'
+    );
+    const identity = await visitor(browser);
+    assert(identity);
+    browsers.push({ request: browser, owner: identity.owner });
+  }
+  for (const [index, [submit, purchase, mode]] of modes.entries()) {
+    const { request: browser, owner } = browsers[index];
+    await setSite(submit, purchase);
+    assert.equal(operatingMode(submit, purchase), mode);
+    assert.equal(Boolean(await businessSession(browser, 'submit')), submit);
+    assert.equal(Boolean(await businessSession(browser, 'read')), true);
+    assert.equal(
+      await businessSession(browser, 'purchase'),
+      null,
+      'unverified guest email'
+    );
+    await db()
+      .insert(guestIdentity)
+      .values({
+        id: owner,
+        email: `synthetic-buyer-${index}@example.test`,
+        created: new Date().toISOString(),
+      });
+    assert.equal(Boolean(await businessSession(browser, 'purchase')), purchase);
+    assert.equal(
+      await guestCampaignCheckout({
+        tool: 'v2-test',
+        model: '',
+        spec: '',
+        quantity: 1,
+        maxCost: 1,
+        reviewCost: 0,
+      }),
+      false
+    );
+  }
+});
+
+test('old disabled site, legacy risk association and live counters survive adding and backing out V2 metadata', async () => {
+  const { activityRiskPolicy } =
+    await import('../src/core/activity-risk-policy');
+  const { policy } = await import('../src/server/guest/shared');
+  const { readActivityPolicyRegistry, planActivityPolicyRegistry } =
+    await import('../src/core/activity-risk-policy');
+  const { atomic } = await import('../src/core/db/atomic');
+  const legacy = {
+    revision: 9,
+    enabled: true,
+    refs: [ref],
+    device: 13,
+    ip: 31,
+    action: 'block' as const,
+  };
+  await db()
+    .update(riskRule)
+    .set({
+      revision: legacy.revision,
+      data: JSON.stringify({
+        enabled: true,
+        refs: [ref],
+        device: 13,
+        ip: 31,
+        action: 'block',
+      }),
+    })
+    .where(eq(riskRule.id, key));
+  const siteBefore = await policy();
+  assert.equal(siteBefore.submit, false);
+  const before = await db().select().from(promotionUsage);
+  const { revision, registry } = await readActivityPolicyRegistry(true);
+  const fresh = 'reward:' + crypto.randomUUID();
+  await atomic(
+    planActivityPolicyRegistry(revision, {
+      ...registry,
+      bindings: {
+        ...registry.bindings,
+        [fresh]: { mode: 'preset', preset: 'standard' },
+      },
+    })
+  );
+  assert.deepEqual(await activityRiskPolicy(), legacy);
+  assert.deepEqual(await policy(), siteBefore);
+  // The baseline reads only `activity-risk-v5` and `site`; those readers still see the old contract.
+  await atomic(planActivityPolicyRegistry(revision + 1, registry));
+  assert.deepEqual(await activityRiskPolicy(), legacy);
+  assert.deepEqual(await policy(), siteBefore);
+  assert.deepEqual(await db().select().from(promotionUsage), before);
+});
+
+test('four operating modes preserve formal account submit and checkout gates while claims require verification and valid membership', async (t) => {
+  const { getAuth } = await import('../src/core/auth');
+  const { businessSession } = await import('../src/server/guest/identity');
+  const { Route: claim } = await import('../src/routes/api/rewards/claim');
+  const { Route: checkout } =
+    await import('../src/routes/api/payment/checkout');
+  const { create, change } = await import('../src/modules/rewards/service');
+  const { order, user, subscription, rewardCampaign, rewardClaim } =
+    await import('../src/config/db/schema');
+  const [source] = await db()
+    .select()
+    .from(rewardCampaign)
+    .where(eq(rewardCampaign.id, id));
+  const rules = {
+    ...JSON.parse(source.config),
+    kind: 'once',
+    amount: 1,
+    dailyCap: 100,
+    totalCap: 100,
+  };
+  const ordinary = await create(rules);
+  const members = await create(rules);
+  await change(ordinary, 1, 'publish');
+  await change(members, 1, 'publish');
+  const { atomic } = await import('../src/core/db/atomic');
+  const { readActivityPolicyRegistry, planActivityPolicyRegistry } =
+    await import('../src/core/activity-risk-policy');
+  const { revision, registry } = await readActivityPolicyRegistry(true);
+  await atomic(
+    planActivityPolicyRegistry(revision, {
+      ...registry,
+      options: {
+        ...registry.options,
+        ['reward:' + members]: { memberOnly: true },
+      },
+    })
+  );
+  const scenarios = [
+    { submit: false, purchase: false },
+    { submit: true, purchase: false },
+    { submit: true, purchase: true },
+    { submit: false, purchase: true },
+  ];
+  const handlers = (route: typeof claim | typeof checkout) =>
+    (
+      route.options.server?.handlers as Record<
+        'POST',
+        (ctx: { request: Request }) => Promise<Response>
+      >
+    ).POST;
+  const getSession = t.mock.method(
+    getAuth().api,
+    'getSession',
+    async () => null as unknown
+  );
+  const before = await db().select().from(order);
+  let networkIndex = 80;
+  let moment = Date.now();
+  t.mock.method(Date, 'now', () => moment);
+  const http = (path: string, body?: unknown) =>
+    new Request('http://localhost:3000' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        origin: 'http://localhost:3000',
+        'x-real-ip': '192.0.2.' + networkIndex++,
+        'Content-Type': 'application/json',
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  for (const scenario of scenarios) {
+    await db()
+      .update(riskRule)
+      .set({ data: JSON.stringify({ ...defaults, ...scenario }) })
+      .where(eq(riskRule.id, 'site'));
+    for (const identity of [
+      'none',
+      'unverified',
+      'verified',
+      'member',
+    ] as const) {
+      const id = crypto.randomUUID();
+      const email = `${id}@example.test`;
+      const emailVerified = identity === 'verified' || identity === 'member';
+      if (identity !== 'none')
+        await db().insert(user).values({
+          id,
+          email,
+          name: 'Synthetic account',
+          type: 'user',
+          emailVerified,
+        });
+      if (identity === 'member')
+        await db()
+          .insert(subscription)
+          .values({
+            id,
+            userId: id,
+            subscriptionNo: id,
+            subscriptionId: id,
+            paymentProvider: 'synthetic',
+            status: 'active',
+            amount: 100,
+            currentPeriodStart: new Date('2020-01-01'),
+            currentPeriodEnd: new Date('2090-01-01'),
+          });
+      getSession.mock.mockImplementation(async () =>
+        identity === 'none' ? null : { user: { id, email, emailVerified } }
+      );
+      assert.equal(
+        (await businessSession(http('/submission'), 'submit'))?.user.id,
+        identity === 'none' ? undefined : id
+      );
+      // Unknown product stops the real checkout handler before any order or provider call.
+      const attempt = await handlers(checkout)({
+        request: http('/api/payment/checkout', {
+          product_id: '__synthetic_unknown_product__',
+        }),
+      });
+      assert.equal(
+        (await attempt.json()).message,
+        identity === 'none' ? 'Unauthorized' : 'Unknown product'
+      );
+      for (const [campaignId, allowed] of [
+        [ordinary, emailVerified],
+        [members, identity === 'member'],
+      ] as const) {
+        moment += 1_000;
+        const receipt = await handlers(claim)({
+          request: http('/api/rewards/claim', { id: campaignId }),
+        });
+        assert.equal(
+          (await receipt.json()).code === 0,
+          allowed,
+          `${identity} claiming ${campaignId}`
+        );
+      }
+    }
+  }
+  assert.deepEqual(await db().select().from(order), before);
+  const grants = await db()
+    .select()
+    .from(rewardClaim)
+    .where(eq(rewardClaim.campaignId, members));
+  assert.equal(grants.length, scenarios.length);
 });

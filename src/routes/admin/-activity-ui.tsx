@@ -51,6 +51,15 @@ export function StatusBadge({
 export const activityDrawer =
   'top-0 right-0 left-auto flex h-dvh max-h-dvh w-full max-w-full translate-x-0 translate-y-0 flex-col overflow-y-auto rounded-none border-y-0 border-r-0 p-4 sm:max-w-xl sm:p-6';
 
+export const activityUtc = (value: string) =>
+  Number.isFinite(Date.parse(value))
+    ? new Date(value).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+    : '—';
+export const activityPeriod = (c: { start: string; end: string }) =>
+  c.end
+    ? `${activityUtc(c.start)} – ${activityUtc(c.end)}`
+    : `${m['ops.v2.ongoing']()} · ${activityUtc(c.start)}`;
+
 export function ActivityDateInput({
   value,
   change,

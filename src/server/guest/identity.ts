@@ -14,6 +14,7 @@ import {
   user,
 } from '@/config/db/schema';
 import { getAllConfigs } from '@/modules/config/service';
+import { guestCheckoutAllowed } from '@/lib/guest-policy';
 
 import { audit, digest, policy, requireNetwork, sameOrigin } from './shared';
 
@@ -88,7 +89,7 @@ export async function businessSession(
   if (!account?.user) guest.linkedUser = null;
   if (mode === 'post' && (!cfg.purchase || !guest.email)) return null;
   if (mode === 'purchase') {
-    if (!cfg.purchase || !guest.email) return null;
+    if (!guestCheckoutAllowed(cfg.purchase, !!guest.email)) return null;
     try {
       const net = requireNetwork(request);
       await throttle('checkout-burst:' + guest.owner, 1, 3000);

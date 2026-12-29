@@ -19,3 +19,17 @@ export function windowFor(c: RewardConfig, now: number) {
 export function open(c: RewardConfig, now: number) {
   return Date.parse(c.start) <= now && (!c.end || now < Date.parse(c.end));
 }
+
+export function rewardClaimOpen(c: RewardConfig, status: string, now: number) {
+  return status === 'active' && open(c, now);
+}
+
+export function rewardClaimHasBudget(
+  c: RewardConfig,
+  issued: number,
+  dailyIssued: number
+) {
+  return (
+    issued <= c.totalCap - c.amount && dailyIssued <= c.dailyCap - c.amount
+  );
+}

@@ -1,3 +1,4 @@
+import * as activityV2 from './handlers/activities-v2';
 import * as activityRisk from './handlers/activity-risk';
 import * as activityTypes from './handlers/activity-types';
 import * as tasks from './handlers/ai-tasks';
@@ -40,6 +41,14 @@ export const handlers: Record<
   string,
   (context: AdminHandlerContext) => Promise<Response>
 > = {
+  activities_signup_read: activityV2.signupRead,
+  activities_signup_preflight: activityV2.signupPreflight,
+  activities_signup_save: activityV2.signupWrite,
+  activities_v2_preflight: activityV2.preflight,
+  activities_v2_save: activityV2.write(false),
+  activities_v2_enable: activityV2.write(true),
+  activity_policy_write: activityV2.policyWrite,
+  pack_promos_preflight: pack_promos.preflight,
   pack_promos_read: pack_promos.GET,
   pack_promos_write: pack_promos.POST,
   rewards_read: rewards.overview,
@@ -52,6 +61,7 @@ export const handlers: Record<
   activity_types_write: activityTypes.write,
   activity_risk_read: activityRisk.read,
   activity_risk_write: activityRisk.write,
+  activity_risk_events: activityRisk.events,
   activity_risk_simulate: activityRisk.simulate,
   rewards_delete: rewards.write('delete'),
   guest_campaign_delete: guest.removeCampaign,

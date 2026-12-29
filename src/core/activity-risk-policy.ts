@@ -10,9 +10,13 @@ import {
   riskDefaults,
   type RiskPolicy,
 } from '@/lib/activity-admin';
+import {
+  activityPolicyRegistry,
+  type ActivityPolicyRegistry,
+} from '@/lib/activity-operations-v2';
 
 import { db } from './db';
-import { AtomicGuardError, guard } from './db/atomic';
+import { AtomicGuardError, guard, type AtomicStep } from './db/atomic';
 import { row } from './guest-ledger';
 
 const policyId = 'activity-risk-v5';
@@ -92,4 +96,76 @@ export async function unlinkedActivityGuard(
   const current = await activityRiskPolicy(true);
   if (current.refs.includes(ref)) throw new AtomicGuardError(linked);
   return activityScopeGuard(eq(riskRule.revision, current.revision), conflict);
+}
+
+const registryId = 'activity-risk-v2';
+const registryWhere = eq(riskRule.id, registryId);
+const emptyRegistry: ActivityPolicyRegistry = { policies: {}, bindings: {} };
+
+export async function readActivityPolicyRegistry(ensure = false) {
+  let stored = await row(riskRule, registryId);
+  if (!stored && ensure) {
+    await db()
+      .insert(riskRule)
+      .values({
+        id: registryId,
+        revision: 0,
+        data: JSON.stringify(emptyRegistry),
+      })
+      .onConflictDoUpdate({ target: riskRule.id, set: { id: registryId } });
+    stored = await row(riskRule, registryId);
+    if (!stored) throw new Error('activity_policy_unavailable');
+  }
+  return {
+    revision: stored?.revision ?? 0,
+    registry: stored
+      ? activityPolicyRegistry.parse(JSON.parse(stored.data))
+      : emptyRegistry,
+  };
+}
+
+export function registryGuard(revision: number) {
+  return guard({
+    table: riskRule,
+    where: registryWhere,
+    column: 'revision',
+    require: eq(riskRule.revision, revision),
+    message: 'activity_policy_conflict',
+  });
+}
+
+export function planActivityPolicyRegistry(
+  revision: number,
+  registry: ActivityPolicyRegistry
+) {
+  const data = JSON.stringify(activityPolicyRegistry.parse(registry));
+  return (q: any): AtomicStep[] => [
+    registryGuard(revision),
+    q
+      .update(riskRule)
+      .set({ revision: revision + 1, data })
+      .where(registryWhere),
+  ];
+}
+
+export async function guardLegacyActivityWrite(ref: string) {
+  const { registry, revision } = await readActivityPolicyRegistry(true);
+  if (registry.bindings[ref] || registry.options?.[ref])
+    throw new AtomicGuardError('activity_confirmation_required');
+  return registryGuard(revision);
+}
+
+export async function planRemoveActivityPolicy(ref: string) {
+  const { revision, registry } = await readActivityPolicyRegistry(true);
+  if (!registry.bindings[ref] && !registry.options?.[ref])
+    return () => [registryGuard(revision)];
+  const bindings = { ...registry.bindings };
+  const options = { ...registry.options };
+  delete bindings[ref];
+  delete options[ref];
+  return planActivityPolicyRegistry(revision, {
+    ...registry,
+    options,
+    bindings,
+  });
 }

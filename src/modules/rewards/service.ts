@@ -10,10 +10,14 @@ import {
   sql,
 } from 'drizzle-orm';
 
+import { currentActivityMembership } from '@/core/activity-membership';
 import {
   activityScopeGuard,
   ensureActivityRiskRow,
+  guardLegacyActivityWrite,
   matchingActivity,
+  planRemoveActivityPolicy,
+  readActivityPolicyRegistry,
   unlinkedActivityGuard,
 } from '@/core/activity-risk-policy';
 import {
@@ -50,7 +54,12 @@ import {
   type RewardStatus,
 } from '@/lib/rewards';
 
-import { open, windowFor } from './policy';
+import {
+  open,
+  rewardClaimHasBudget,
+  rewardClaimOpen,
+  windowFor,
+} from './policy';
 
 type Campaign = typeof campaigns.$inferSelect;
 type Actor = Rewards['identity'];
@@ -74,8 +83,12 @@ async function daily(
   const [d] = await db().select().from(usage).where(eq(usage.id, id));
   return d;
 }
-export async function create(config: RewardConfig) {
-  const id = getUuid();
+export async function create(
+  config: RewardConfig,
+  id = getUuid(),
+  status: 'draft' | 'active' = 'draft',
+  extra?: (q: any) => AtomicStep[]
+) {
   const parsed = rewardConfig.parse(config);
   const typeGuard = await assertActivityTypeUsable(
     parsed.typeId,
@@ -87,17 +100,19 @@ export async function create(config: RewardConfig) {
       id,
       config: JSON.stringify(parsed),
       revision: 1,
-      status: 'draft',
+      status,
       issued: 0,
     }),
+    ...(extra?.(q) ?? []),
   ]);
   return id;
 }
 export async function change(
   id: string,
   revision: number,
-  action: 'update' | 'publish' | 'pause' | 'end',
-  input?: RewardConfig
+  action: 'update' | 'publish' | 'pause' | 'end' | 'apply',
+  input?: RewardConfig,
+  extra?: (q: any) => AtomicStep[]
 ) {
   const row = await find(id),
     old = parse(row),
@@ -108,7 +123,8 @@ export async function change(
     (row.status !== 'draft' && Date.parse(old.end) <= now)
   )
     throw Error('reward_closed');
-  const c = action === 'update' ? rewardConfig.parse(input) : old;
+  const editing = action === 'update' || action === 'apply';
+  const c = editing ? rewardConfig.parse(input) : old;
   c.typeId ??= old.typeId;
   let status = row.status;
   if (action === 'publish') {
@@ -127,6 +143,10 @@ export async function change(
       Date.parse(c.end) <= now)
   )
     throw Error('reward_locked');
+  if (action === 'apply') {
+    if (c.end && Date.parse(c.end) <= now) throw Error('reward_closed');
+    status = 'active';
+  }
   const typeGuard = await assertActivityTypeUsable(
     c.typeId,
     engineForRewardKind(c.kind),
@@ -135,10 +155,17 @@ export async function change(
   const dailyId = id + ':' + windowFor(c, now).day;
   const target = eq(campaigns.id, id);
   await ensureActivityRiskRow();
+  const legacyCheck =
+    !extra &&
+    (action === 'publish' || (action === 'update' && row.status === 'active'))
+      ? await guardLegacyActivityWrite('reward:' + id)
+      : undefined;
   await atomic((q) => [
     typeGuard,
     activityScopeGuard(sql`true`, 'reward_conflict'),
     activityScopeGuard(matchingActivity(campaigns, id), 'reward_conflict'),
+    legacyCheck,
+    ...(extra?.(q) ?? []),
     guard({
       table: campaigns,
       column: 'revision',
@@ -177,10 +204,12 @@ export async function removeDraft(id: string, revision: number) {
     'reward_locked',
     'reward_conflict'
   );
+  const removePolicy = await planRemoveActivityPolicy('reward:' + id);
   const target = eq(campaigns.id, id);
   const dailyRows = eq(usage.campaignId, id);
   await atomic((q) => [
     unlinked,
+    ...removePolicy(q),
     activityScopeGuard(
       matchingActivity(campaigns, id),
       'reward_conflict',
@@ -250,6 +279,15 @@ export async function list(uid?: string): Promise<Rewards> {
   const campaignsWithConfig = rows
     .map((row) => ({ row, c: parse(row) }))
     .sort((a, b) => a.c.sort - b.c.sort);
+  const { registry } = await readActivityPolicyRegistry();
+  const member =
+    actor === 'eligible' &&
+    uid &&
+    campaignsWithConfig.some(
+      ({ row }) => registry.options?.['reward:' + row.id]?.memberOnly
+    )
+      ? await currentActivityMembership(uid)
+      : undefined;
   const hasCustomTypes = campaignsWithConfig.some(
     ({ c }) =>
       c.typeId &&
@@ -264,6 +302,12 @@ export async function list(uid?: string): Promise<Rewards> {
     const { period, day, expiresAt, reset } = windowFor(c, now);
     const claimed =
       actor === 'eligible' && uid && (await receipt(row.id, uid, period));
+    if (
+      !claimed &&
+      registry.options?.['reward:' + row.id]?.memberOnly &&
+      !member
+    )
+      continue;
     const used = (await daily(row.id + ':' + day))?.issued ?? 0;
     const endAt = c.end ? Date.parse(c.end) : Infinity;
     const canReset = Date.parse(reset) < endAt;
@@ -350,11 +394,11 @@ export async function redeem(
   const { day, period, expiresAt } = windowFor(c, now);
   const prior = await receipt(id, uid, period);
   if (prior) return { ...prior, repeated: true };
-  if (row.status !== 'active' || !open(c, now)) throw Error('closed');
+  if (!rewardClaimOpen(c, row.status, now)) throw Error('closed');
   const key = id + ':' + day;
   if (
-    row.issued > c.totalCap - c.amount ||
-    ((await daily(key))?.issued ?? 0) > c.dailyCap - c.amount
+    !rewardClaimHasBudget(c, row.issued, 0) ||
+    !rewardClaimHasBudget(c, row.issued, (await daily(key))?.issued ?? 0)
   ) {
     const winner = await receipt(id, uid, period);
     if (winner) return { ...winner, repeated: true };
@@ -459,7 +503,10 @@ export async function history(uid?: string, campaignId?: string, page = 1) {
     .offset((page - 1) * 25);
 }
 export async function dashboard() {
-  const rows: Campaign[] = await db().select().from(campaigns);
+  const [rows, { registry }] = await Promise.all([
+    db().select().from(campaigns) as Promise<Campaign[]>,
+    readActivityPolicyRegistry(),
+  ]);
   const now = Date.now(),
     result: Reward[] = [];
   for (const row of rows) {
@@ -483,6 +530,7 @@ export async function dashboard() {
       id: row.id,
       status: row.status as RewardStatus,
       revision: row.revision,
+      memberOnly: registry.options?.['reward:' + row.id]?.memberOnly ?? false,
       issued: row.issued,
       today,
       people: Number(stats.people),

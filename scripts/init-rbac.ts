@@ -167,6 +167,21 @@ const defaultPermissions = [
     description: 'View guest settings, activity, budgets and risk diagnostics',
   },
   {
+    code: 'admin.activities.read',
+    resource: 'activities',
+    action: 'read',
+    title: 'Review Activities',
+    description: 'Review and simulate authorized activity proposals',
+  },
+  {
+    code: 'admin.activities.write',
+    resource: 'activities',
+    action: 'write',
+    title: 'Save Activities',
+    description:
+      'Save authorized activity proposals using their engine permissions',
+  },
+  {
     code: 'admin.activity-risk.read',
     resource: 'activity-risk',
     action: 'read',
@@ -200,6 +215,20 @@ const defaultPermissions = [
     action: 'pack.write',
     title: 'Manage Pack Bonus Campaigns',
     description: 'Manage purchase bonus campaigns and budgets',
+  },
+  {
+    code: 'admin.promotions.publish',
+    resource: 'promotions',
+    action: 'publish',
+    title: 'Publish Free Trials',
+    description: 'Enable and change running visitor campaigns',
+  },
+  {
+    code: 'admin.promotions.pack.publish',
+    resource: 'promotions',
+    action: 'pack.publish',
+    title: 'Publish Pack Bonuses',
+    description: 'Enable credit pack bonus campaigns',
   },
   {
     code: 'admin.promotions.write',

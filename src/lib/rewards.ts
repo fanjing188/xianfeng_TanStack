@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const amount = z.int().positive().max(1_000_000_000);
+export const rewardValidityDays = z.int().min(1).max(3650);
 const rewardFields = z
   .object({
     kind: z.enum(['daily', 'once']),
@@ -22,7 +23,7 @@ const rewardFields = z
     totalCap: amount,
     sort: z.int().min(0).max(9999),
     expiry: z.enum(['today', 'days', 'fixed', 'forever']),
-    days: z.int().min(1).max(3650),
+    days: rewardValidityDays,
     until: z.union([z.iso.datetime(), z.literal('')]),
   })
   .strict();
@@ -63,6 +64,7 @@ export type Reward = RewardConfig & {
   id: string;
   revision: number;
   status: RewardStatus;
+  memberOnly?: boolean;
   issued: number;
   today: number;
   claims: number;

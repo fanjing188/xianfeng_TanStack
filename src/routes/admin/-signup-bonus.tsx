@@ -4,14 +4,24 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { tDynamic } from '@/core/i18n/dynamic';
-import { signupKeys, signupSchema, signupValues } from '@/lib/activity-admin';
-import { apiPost } from '@/lib/api-client';
+import {
+  sameSignupSettings,
+  signupFormValues,
+  signupKeys,
+  signupSchema,
+} from '@/lib/activity-admin';
+import { apiGet, apiPost } from '@/lib/api-client';
 import { m } from '@/paraglide/messages.js';
 import { TextField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
 import { Field, FieldLabel } from '@/components/ui/field';
 
-import { ActivityDateInput, activityErrorCode } from './-activity-ui';
+import {
+  ActivityDateInput,
+  activityErrorCode,
+  useActivityConfirmation,
+} from './-activity-ui';
+import { activityError, v2 } from './-activity-v2';
 
 const windowKeys = {
   initial_credits_start: m['ops.v5.signupStart'],
@@ -37,10 +47,14 @@ export function SignupBonus({
   write: boolean;
   close: () => void;
 }) {
+  const endpoint = '/api/admin/activities-v2/signup';
   const client = useQueryClient();
+  const confirmation = useActivityConfirmation();
   const mutation = useMutation({
-    mutationFn: (input: ReturnType<typeof signupValues>) =>
-      apiPost('/api/admin/config', input),
+    mutationFn: (input: {
+      settings: ReturnType<typeof signupFormValues>;
+      revision: number;
+    }) => apiPost(endpoint, input),
     onSuccess: () => {
       toast.success(m['admin.settings.save_success']());
       close();
@@ -52,18 +66,67 @@ export function SignupBonus({
         )
       ),
   });
-  const [values] = useState(() => signupValues(config));
+  const [values, setValues] = useState(() => signupFormValues(config));
+  const [stale, setStale] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const conflict =
+    stale || activityErrorCode(mutation.error) === 'signup_bonus_conflict';
   const form = useForm({
     defaultValues: values,
-    onSubmit: ({ value }) => {
-      if (!write || !signupSchema.safeParse(value).success) return;
+    onSubmit: async ({ value }) => {
+      if (!write || conflict || !signupSchema.safeParse(value).success) return;
       const input = { ...value };
       for (const name of windowFields) {
         if (input[name]) input[name] = new Date(input[name]).toISOString();
       }
-      mutation.mutate(input);
+      try {
+        const reviewed = await apiPost<{
+          before: typeof input;
+          after: typeof input;
+          revision: number;
+        }>(endpoint + '/preflight', { settings: input });
+        if (!sameSignupSettings(values, reviewed.before)) {
+          setStale(true);
+          void client.invalidateQueries({ queryKey: ['admin-config'] });
+          return;
+        }
+        confirmation.confirm({
+          title: v2('signupConfirm'),
+          confirmLabel: m['rewards.save'](),
+          summary: signupKeys
+            .filter((key) => reviewed.before[key] !== reviewed.after[key])
+            .map(
+              (key) =>
+                `${tDynamic('admin.settings.fields.' + key)} ${reviewed.before[key] || '—'} → ${reviewed.after[key] || '—'}`
+            ),
+          run: () =>
+            mutation.mutateAsync({
+              settings: reviewed.after,
+              revision: reviewed.revision,
+            }),
+          message: activityError,
+        });
+      } catch (error) {
+        toast.error(activityError(error));
+      }
     },
   });
+  const reload = async () => {
+    setReloading(true);
+    try {
+      const result = await apiGet<{ settings: typeof values }>(endpoint);
+      const next = signupFormValues(result.settings);
+      setValues(next);
+      form.reset(next);
+      mutation.reset();
+      setStale(false);
+      void client.invalidateQueries({ queryKey: ['admin-config'] });
+    } catch (error) {
+      toast.error(activityError(error));
+    } finally {
+      setReloading(false);
+    }
+  };
   return (
     <form
       className="space-y-4"
@@ -78,7 +141,7 @@ export function SignupBonus({
           <label className="flex gap-2 text-sm">
             <input
               type="checkbox"
-              disabled={!write || mutation.isPending}
+              disabled={!write || mutation.isPending || reloading}
               checked={f.state.value === 'true'}
               onChange={(e) => f.handleChange(String(e.target.checked))}
             />
@@ -102,7 +165,7 @@ export function SignupBonus({
                 type={
                   name === 'initial_credits_description' ? 'text' : 'number'
                 }
-                disabled={!write || mutation.isPending}
+                disabled={!write || mutation.isPending || reloading}
               />
             )}
           </form.Field>
@@ -119,7 +182,7 @@ export function SignupBonus({
                 id={name}
                 name={name}
                 aria-describedby="signup-window-help"
-                disabled={!write || mutation.isPending}
+                disabled={!write || mutation.isPending || reloading}
                 value={field.state.value}
                 change={field.handleChange}
                 onBlur={field.handleBlur}
@@ -128,17 +191,33 @@ export function SignupBonus({
           )}
         </form.Field>
       ))}
-      {mutation.error && (
+      {conflict && (
+        <div role="alert" className="space-y-2 rounded-lg border p-3 text-sm">
+          <p>{v2('staleSignup')}</p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={reloading}
+            onClick={reload}
+          >
+            {v2('reloadSite')}
+          </Button>
+        </div>
+      )}
+      {mutation.error && !conflict && (
         <p role="alert" className="text-destructive">
           {signupError(mutation.error)}
         </p>
       )}
       {write && (
-        <form.Subscribe selector={(s) => s.values}>
-          {(value) => {
+        <form.Subscribe selector={(s) => [s.values, s.isSubmitting] as const}>
+          {([value, reviewing]) => {
             const parsed = signupSchema.safeParse(value);
             return parsed.success ? (
-              <Button disabled={mutation.isPending} type="submit">
+              <Button
+                disabled={mutation.isPending || conflict || reviewing}
+                type="submit"
+              >
                 {m['rewards.save']()}
               </Button>
             ) : (
@@ -153,6 +232,7 @@ export function SignupBonus({
           }}
         </form.Subscribe>
       )}
+      {confirmation.dialog}
     </form>
   );
 }

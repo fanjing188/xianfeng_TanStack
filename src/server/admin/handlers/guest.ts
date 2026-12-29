@@ -1,6 +1,7 @@
 import { capabilities } from '@/product/capabilities';
 import { available, dayKey } from '@/server/guest/activity';
 import { policy, trustedHeader } from '@/server/guest/shared';
+import { hasTurnstileSecret } from '@/server/guest/turnstile';
 import {
   and,
   count,
@@ -22,13 +23,20 @@ import {
 import {
   activityScopeGuard,
   ensureActivityRiskRow,
+  guardLegacyActivityWrite,
   matchingActivity,
+  planRemoveActivityPolicy,
   unlinkedActivityGuard,
 } from '@/core/activity-risk-policy';
 import { assertActivityTypeUsable } from '@/core/activity-types';
 import { getEmailProvider } from '@/core/auth';
 import { db } from '@/core/db';
-import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
+import {
+  atomic,
+  AtomicGuardError,
+  guard,
+  type AtomicStep,
+} from '@/core/db/atomic';
 import { row } from '@/core/guest-ledger';
 import {
   aiTask,
@@ -51,6 +59,7 @@ import {
 } from '@/lib/guest-policy';
 import { respData, respErr } from '@/lib/resp';
 
+import { canOperate } from '../auth';
 import type { AdminHandlerContext } from '../types';
 
 function taskTool(options: string | null): string | null {
@@ -275,6 +284,13 @@ export async function GET() {
   return respData(
     {
       cfg,
+      ready: {
+        network: !!trustedHeader(),
+        verification: !!cfg.siteKey.trim() && hasTurnstileSecret(),
+        turnstileSecret: hasTurnstileSecret(),
+        email:
+          capabilities.billing && !!getEmailProvider(await getAllConfigs()),
+      },
       trend,
       campaigns,
       budgets,
@@ -302,7 +318,8 @@ async function save(
   data: string,
   enableRecovery = false,
   checks: ReturnType<typeof guard>[] = [],
-  typeGuard?: ReturnType<typeof guard>
+  typeGuard?: ReturnType<typeof guard>,
+  extra?: (q: any) => AtomicStep[]
 ) {
   const where = eq(t.id, id);
   const old = await row(t, id);
@@ -330,12 +347,17 @@ async function save(
             message: 'conflict',
           }),
           ...checks,
+          ...(extra?.(q) ?? []),
           q
             .update(t)
             .set({ revision: revision + 1, data })
             .where(where),
         ]
-      : [q.insert(t).values({ id, revision: 1, data })]),
+      : [
+          ...checks,
+          q.insert(t).values({ id, revision: 1, data }),
+          ...(extra?.(q) ?? []),
+        ]),
   ]);
   return respData({ ok: true });
 }
@@ -352,22 +374,61 @@ export async function configure({ request }: AdminHandlerContext) {
     )
       return save(riskRule, 'site', revision, JSON.stringify(c));
   }
+  if ((c.purchase || c.submit) && !trustedHeader())
+    return respErr('请先配置可信代理的 GUEST_IP_HEADER');
   if (
     c.purchase &&
     (!capabilities.billing || !getEmailProvider(await getAllConfigs()))
   )
     return respErr('请先启用支付并配置邮件服务');
-  if (
-    c.challenge !== 'off' &&
-    (!c.siteKey.trim() || !process.env.TURNSTILE_SECRET_KEY)
-  )
+  if (c.challenge !== 'off' && (!c.siteKey.trim() || !hasTurnstileSecret()))
     return respErr('请配置 Turnstile 站点密钥和服务端密钥');
-  if ((c.purchase || c.submit) && !trustedHeader())
-    return respErr('请先配置可信代理的 GUEST_IP_HEADER');
-  return save(riskRule, 'site', revision, JSON.stringify(c), c.purchase);
+  const budgetCheck = guard({
+    table: promotionBudget,
+    where: eq(promotionBudget.id, 'site'),
+    column: 'held',
+    require: sql`${promotionBudget.held} + ${promotionBudget.spent} <= ${c.budget}`,
+    message: 'activity_limit_below_used',
+  });
+  try {
+    return await save(
+      riskRule,
+      'site',
+      revision,
+      JSON.stringify(c),
+      c.purchase,
+      [budgetCheck]
+    );
+  } catch (error) {
+    if (
+      error instanceof AtomicGuardError ||
+      (error instanceof Error && error.message === 'conflict')
+    )
+      return respErr(error.message, { status: 409 });
+    throw error;
+  }
 }
-export async function campaign({ request }: AdminHandlerContext) {
-  const { id, revision, ...input } = await request.json();
+export async function campaign(ctx: AdminHandlerContext) {
+  const input = await ctx.request.json();
+  if (
+    input.status === 'active' &&
+    !canOperate(ctx.actor, 'admin.promotions.publish')
+  )
+    return respErr('Forbidden', { status: 403 });
+  return saveGuestCampaign(input);
+}
+
+export async function saveGuestCampaign(
+  {
+    id,
+    revision,
+    ...input
+  }: import('@/lib/guest-policy').CampaignConfig & {
+    id: string;
+    revision: number;
+  },
+  extra?: (q: any) => AtomicStep[]
+) {
   const c = campaignSchema.parse(input);
   const old = await row(promotionCampaign, id);
   if ((old?.revision ?? 0) !== revision)
@@ -419,6 +480,8 @@ export async function campaign({ request }: AdminHandlerContext) {
       checks.push(checkCount(`${id}:total`, c.totalCount));
   }
   try {
+    if (!extra && old && c.status === 'active')
+      checks.push(await guardLegacyActivityWrite('guest:' + id));
     const typeGuard = await assertActivityTypeUsable(
       c.typeId,
       'guest_trial',
@@ -431,7 +494,8 @@ export async function campaign({ request }: AdminHandlerContext) {
       JSON.stringify(c),
       false,
       checks,
-      typeGuard
+      typeGuard,
+      extra
     );
   } catch (error) {
     if (error instanceof AtomicGuardError)
@@ -465,8 +529,10 @@ export async function removeCampaign({ request }: AdminHandlerContext) {
       'guest_campaign_risk_linked',
       'guest_campaign_conflict'
     );
+    const removePolicy = await planRemoveActivityPolicy('guest:' + id);
     await atomic((q) => [
       unlinked,
+      ...removePolicy(q),
       activityScopeGuard(
         matchingActivity(promotionCampaign, id),
         'guest_campaign_conflict',

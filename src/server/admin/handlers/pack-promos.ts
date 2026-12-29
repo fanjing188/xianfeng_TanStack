@@ -16,6 +16,11 @@ export async function POST({ request, actor }: AdminHandlerContext) {
   if (!matchPermission('admin.promotions.read', actor.permissions))
     return respErr('Permission denied', { status: 403 });
   const input = packCommandSchema.parse(await request.json());
+  if (
+    input.action === 'publish' &&
+    !matchPermission('admin.promotions.pack.publish', actor.permissions)
+  )
+    return respErr('Permission denied', { status: 403 });
   const { savePackPromo } = await import('@/modules/payment/pack-promos');
   try {
     await savePackPromo(input);
@@ -30,4 +35,23 @@ export async function POST({ request, actor }: AdminHandlerContext) {
     throw error;
   }
   return GET();
+}
+
+export async function preflight({ request }: AdminHandlerContext) {
+  const input = packCommandSchema.parse(await request.json());
+  const { preflightPackPromo } = await import('@/modules/payment/pack-promos');
+  const headers = { 'Cache-Control': 'private, no-store' };
+  try {
+    return respData(
+      { ...(await preflightPackPromo(input)), blockers: [], warnings: [] },
+      { headers }
+    );
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      /^(pack_promo_|activity_type_)[a-z_]+$/.test(error.message)
+    )
+      return respData({ blockers: [error.message], warnings: [] }, { headers });
+    throw error;
+  }
 }

@@ -48,6 +48,7 @@ export const beijingTime = (iso: string, lang = 'en') =>
 export function useActivityRisk(enabled: boolean) {
   return useQuery({
     queryKey: riskKey,
+    retry: false,
     queryFn: () => apiGet<RiskReport>(url),
     enabled,
     refetchInterval: 15_000,
@@ -229,7 +230,7 @@ export function ActivityRisk({
     const id = activityTypeId(item, item.kind);
     return activityTypes.has(id) ? id : activityTypeId({}, item.kind);
   };
-  const data = report.data;
+  const data = report.isSuccess ? report.data : undefined;
   const focusedActivity = !!data?.applicable.some(
     (item) => item.ref === focus && !item.archived
   );

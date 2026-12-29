@@ -33,6 +33,12 @@ export type Attempt = {
 };
 export type Report = {
   cfg: GuestPolicy;
+  ready?: {
+    network: boolean;
+    verification: boolean;
+    turnstileSecret: boolean;
+    email: boolean;
+  };
   campaigns: Activity[];
   today: string;
   trend: { day: string; attempts: number; success: number; spent: number }[];

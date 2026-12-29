@@ -27,12 +27,12 @@ export function fresh(type?: ActivityType): Activity & { typeId?: string } {
     status: 'draft',
     start: new Date().toISOString(),
     end: '',
-    daily: false,
-    n: 1,
-    ip: 2,
+    daily: true,
+    n: 2,
+    ip: 100_000,
     tools: [],
     models: [],
-    specs: ['smart-auto'],
+    specs: [],
     quantity: 1,
     dayCount: 500,
     totalCount: 1000,
@@ -89,7 +89,10 @@ export function GuestDetail({
     [m['guest.admin.cost_cap'](), money(item.maxCost)],
     [
       m['guest.admin.tools_label'](),
-      item.tools.map(toolName).join(', ') || m['guest.admin.all_tools'](),
+      item.tools.map(toolName).join(', ') ||
+        (item.status === 'draft'
+          ? m['ops.v2.noToolSelected']()
+          : m['guest.admin.all_tools']()),
     ],
     [
       m['guest.admin.models_label'](),
