@@ -357,6 +357,7 @@
   "admin.tasks.storage_started": "Storage started",
   "admin.tasks.storage_saved": "Result stored",
   "admin.tasks.submission_unknown": "Submission unconfirmed",
+  "admin.tasks.credit_spend_budget_exceeded": "A single charge would use more than 12,000 credit grants",
   "admin.tasks.insufficient_credits": "Insufficient credits",
   "admin.tasks.input_blocked": "Input blocked",
   "admin.tasks.invalid_input": "Invalid input",

@@ -4,6 +4,7 @@ import { db } from '@/core/db';
 import { user } from '@/config/db/schema';
 import {
   consume,
+  CreditSpendBudgetError,
   CreditTransactionScene,
   getBalance,
   grant,
@@ -57,7 +58,9 @@ export async function POST({ request, actor }: AdminHandlerContext) {
 
     const balance = await getBalance(userId);
     return respData({ balance });
-  } catch (error: any) {
-    return respErr(error.message || 'Internal error');
+  } catch (error) {
+    if (error instanceof CreditSpendBudgetError)
+      return respErr(error.code, { status: 409 });
+    return respErr('Internal error', { status: 500 });
   }
 }

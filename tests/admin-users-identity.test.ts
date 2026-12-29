@@ -102,6 +102,16 @@ await db()
       checkoutInfo: '{}',
     }))
   );
+await db().insert(schema.credit).values({
+  id: 'test-credit',
+  userId: 'tagged',
+  orderNo: 'order-tagged',
+  credits: 45,
+  remainingCredits: 45,
+  transactionType: 'grant',
+  status: 'active',
+  transactionNo: 'test-grant',
+});
 await db()
   .insert(schema.aiTask)
   .values(
@@ -344,4 +354,124 @@ test('guest identity is available in user, ticket and task details', async () =>
     assert.equal(limited.guestEmail, undefined);
     assert.equal(limited.email, undefined);
   }
+});
+
+test('user list, totals and timeline respect separate read grants and revocation', async () => {
+  const id = 'tagged';
+  await db().insert(schema.credit).values({
+    id: 'refund-no-link',
+    userId: id,
+    transactionNo: 'refund_secret-refund-order',
+    transactionType: 'consume',
+    transactionScene: 'refund',
+    description: 'Refund secret-refund-order',
+    credits: -5,
+    status: 'active',
+  });
+  const read = 'admin.users.read';
+  for (const extra of [
+    [
+      'admin.payments.read',
+      'admin.credits.read',
+      'admin.subscriptions.read',
+      'admin.tickets.read',
+    ],
+    ['admin.payments.read'],
+    ['admin.credits.read'],
+    ['admin.subscriptions.read'],
+    ['admin.tickets.read'],
+    ['admin.tasks.read'],
+    [],
+  ]) {
+    const permissions = [read, ...extra];
+    const list = await admin('users_list', { search: id }, permissions);
+    const { stats } = await admin('users_get', { id }, permissions);
+    const { items } = await admin(
+      'users_timeline',
+      { userId: id },
+      permissions
+    );
+    const has = (key: string) => extra.includes('admin.' + key + '.read');
+    assert.equal('credits' in list.items[0], has('credits'));
+    assert.equal('creditBalance' in stats, has('credits'));
+    assert.equal('orderCount' in stats, has('payments'));
+    assert.equal('paidAmounts' in stats, has('payments'));
+    if (has('payments')) assert.equal(stats.orderCount, 1);
+    if (!extra.length) assert.deepEqual(stats, {});
+    const grant = items.find(
+      (event: { kind: string }) => event.kind === 'credits_granted'
+    );
+    assert.equal(!!grant, has('credits'));
+    if (has('credits')) {
+      assert.equal(stats.creditBalance, 45);
+      assert.equal(list.items[0].credits, 45);
+      assert.equal('orderNo' in grant.detail, has('payments'));
+    }
+    const kinds = items.map((item: { kind: string }) => item.kind);
+    assert(kinds.includes('signup'));
+    assert.equal(kinds.includes('order_created'), has('payments'));
+    assert.equal(kinds.includes('subscription_started'), has('subscriptions'));
+    assert.equal(kinds.includes('ticket_opened'), has('tickets'));
+    assert.equal(kinds.includes('task_created'), has('tasks'));
+    if (has('credits') && !has('payments')) {
+      assert.equal('ref' in grant, false);
+      assert.doesNotMatch(JSON.stringify(items), /secret-refund-order/);
+    }
+  }
+});
+
+test('user totals use settled amounts per currency with a fallback for earlier payments', async () => {
+  const id = 'direct';
+  const paid = [
+    {
+      amount: 200,
+      currency: 'USD',
+      paymentAmount: 235,
+      paymentCurrency: ' usd ',
+    },
+    {
+      amount: 300,
+      currency: 'USD',
+      paymentAmount: null,
+      paymentCurrency: null,
+    },
+    {
+      amount: 500,
+      currency: 'USD',
+      paymentAmount: 460,
+      paymentCurrency: 'EUR',
+    },
+  ];
+  await db()
+    .insert(schema.order)
+    .values(
+      paid.map((money, index) => ({
+        ...money,
+        id: 'settled-' + index,
+        orderNo: 'paid-' + index,
+        status: 'paid',
+        userId: id,
+        paymentProvider: 'fixture',
+        checkoutInfo: '{}',
+        paidAt: new Date(),
+      }))
+    );
+  const read = ['admin.users.read'];
+  const { stats } = await admin('users_get', { id }, [
+    ...read,
+    'admin.payments.read',
+  ]);
+  assert.equal(stats.paidOrderCount, 3);
+  assert.deepEqual(
+    Object.fromEntries(
+      stats.paidAmounts.map(
+        ({ currency, amount }: { currency: string; amount: number }) => [
+          currency,
+          amount,
+        ]
+      )
+    ),
+    { USD: 535, EUR: 460 }
+  );
+  assert.deepEqual((await admin('users_get', { id }, read)).stats, {});
 });

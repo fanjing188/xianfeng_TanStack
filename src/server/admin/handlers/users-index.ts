@@ -17,9 +17,10 @@ import { effectiveUserRole } from '@/modules/rbac/service';
 import { respData, respErr } from '@/lib/resp';
 import { keywordMatch } from '@/lib/sql-search';
 
+import { userRecordAccess } from '../operation-access';
 import type { AdminHandlerContext } from '../types';
 
-export async function GET({ request }: AdminHandlerContext) {
+export async function GET({ request, actor }: AdminHandlerContext) {
   try {
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1'));
@@ -111,10 +112,11 @@ export async function GET({ request }: AdminHandlerContext) {
       rolesByUser.set(r.userId, list);
     }
 
+    const { credits } = userRecordAccess(actor);
     const items = await Promise.all(
       users.map(async (u: (typeof users)[number]) => ({
         ...u,
-        credits: await getBalance(u.id),
+        ...(credits && { credits: await getBalance(u.id) }),
         roles: rolesByUser.get(u.id) ?? [],
       }))
     );

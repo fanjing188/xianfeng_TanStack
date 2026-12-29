@@ -82,26 +82,26 @@ function findTasks(
 }
 
 export async function enrichCredits(
-  rows: CreditReference[]
+  rows: CreditReference[],
+  access = { tasks: true, orders: true }
 ): Promise<Map<string, CreditFeature>> {
   const references = rows.map((row) => {
-    const { taskId } = parseObject(row.metadata);
+    const { taskId } = access.tasks ? parseObject(row.metadata) : {};
     return {
       row,
       taskId: typeof taskId === 'string' && taskId ? taskId : undefined,
     };
   });
   const [linkedTasks, referencedTasks, orders] = await Promise.all([
-    findTasks(
-      aiTask.creditId,
-      rows.map(({ id }) => id)
-    ),
+    findTasks(aiTask.creditId, access.tasks ? rows.map(({ id }) => id) : []),
     findTasks(
       aiTask.id,
       references.flatMap(({ taskId }) => (taskId ? [taskId] : []))
     ),
     lookup<OrderReference>(
-      rows.flatMap(({ orderNo }) => (orderNo ? [orderNo] : [])),
+      access.orders
+        ? rows.flatMap(({ orderNo }) => (orderNo ? [orderNo] : []))
+        : [],
       (chunk) =>
         db()
           .select({
@@ -162,6 +162,7 @@ export async function enrichCredits(
         taskStatus: task?.status,
       });
     } else if (row.orderNo) {
+      if (!access.orders) continue;
       const purchase = ordersByNo.get(row.orderNo);
       if (purchase && purchase.userId !== row.userId) continue;
       features.set(row.id, {

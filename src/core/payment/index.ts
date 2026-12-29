@@ -24,13 +24,7 @@ export class PaymentManager {
 
   // get provider by name
   getProvider(name: string): PaymentProvider | undefined {
-    const provider = this.providers.find((p) => p.name === name);
-
-    if (!provider && this.defaultProvider) {
-      return this.defaultProvider;
-    }
-
-    return provider;
+    return this.providers.find((p) => p.name === name);
   }
 
   // get all provider names
@@ -55,7 +49,7 @@ export class PaymentManager {
     order: PaymentOrder;
     provider?: string;
   }): Promise<CheckoutSession> {
-    if (provider) {
+    if (provider !== undefined) {
       const providerInstance = this.getProvider(provider);
       if (!providerInstance) {
         throw new Error(`Payment provider '${provider}' not found`);
@@ -79,7 +73,7 @@ export class PaymentManager {
     sessionId: string;
     provider?: string;
   }): Promise<PaymentSession | null> {
-    if (provider) {
+    if (provider !== undefined) {
       const providerInstance = this.getProvider(provider);
       if (!providerInstance) {
         throw new Error(`Payment provider '${provider}' not found`);
@@ -103,7 +97,7 @@ export class PaymentManager {
     req: Request;
     provider?: string;
   }): Promise<PaymentEvent> {
-    if (provider) {
+    if (provider !== undefined) {
       const providerInstance = this.getProvider(provider);
       if (!providerInstance) {
         throw new Error(`Payment provider '${provider}' not found`);

@@ -19,6 +19,7 @@ import {
   guard,
   type AtomicStep,
 } from '@/core/db/atomic';
+import { envConfigs } from '@/config';
 import { credit } from '@/config/db/schema';
 import { signupActive } from '@/lib/activity-admin';
 import { getSnowId, getUuid } from '@/lib/hash';
@@ -68,8 +69,7 @@ export function calculateCreditExpirationTime(params: {
   return expiresAt;
 }
 
-function validCreditConditions(userId: string) {
-  const now = new Date();
+function validCreditConditions(userId: string, now = new Date()) {
   return and(
     eq(credit.userId, userId),
     eq(credit.transactionType, CreditTransactionType.GRANT),
@@ -136,6 +136,249 @@ export async function grant(params: Parameters<typeof planGrant>[0]) {
 
 // --- Consume (FIFO) ---
 
+const spendPageSize = 256;
+const spendGrantBudget = 12_000;
+// Each balance check binds three values per grant, plus the shared filters.
+const grantAmountChunkSize = 31;
+const grantIdChunkSize = 90;
+
+type ConsumedItem = {
+  creditId: string;
+  transactionNo: string;
+  creditsConsumed: number;
+  creditsBefore: number;
+  creditsAfter: number;
+};
+
+type SpendCursor = {
+  id: string;
+  expiresAt: string | null;
+  createdAt: string;
+};
+
+export class CreditSpendBudgetError extends Error {
+  readonly code = 'credit_spend_budget_exceeded';
+
+  constructor() {
+    super(`Credit consumption requires more than ${spendGrantBudget} grants`);
+    this.name = 'CreditSpendBudgetError';
+  }
+}
+
+function afterSpendCursor(cursor?: SpendCursor) {
+  if (!cursor) return;
+
+  const afterCreation = or(
+    sql`${credit.createdAt} > ${cursor.createdAt}`,
+    and(
+      sql`${credit.createdAt} = ${cursor.createdAt}`,
+      gt(credit.id, cursor.id)
+    )
+  );
+  if (cursor.expiresAt === null) {
+    return and(isNull(credit.expiresAt), afterCreation);
+  }
+  return or(
+    isNull(credit.expiresAt),
+    sql`${credit.expiresAt} > ${cursor.expiresAt}`,
+    and(sql`${credit.expiresAt} = ${cursor.expiresAt}`, afterCreation)
+  );
+}
+
+async function readSpendItems(userId: string, amount: number) {
+  const available = validCreditConditions(userId);
+  const items: ConsumedItem[] = [];
+  let remaining = amount;
+  let cursor: SpendCursor | undefined;
+
+  while (remaining > 0) {
+    // A lookahead distinguishes exact budget exhaustion from an incomplete scan.
+    const limit = Math.min(spendPageSize, spendGrantBudget + 1 - items.length);
+    const cursorType =
+      envConfigs.database_provider === 'mysql' ? sql`char` : sql`text`;
+    const page = await db()
+      .select({
+        id: credit.id,
+        transactionNo: credit.transactionNo,
+        remainingCredits: credit.remainingCredits,
+        // Keep PostgreSQL's full timestamp precision in the cursor.
+        expiresAt: sql<
+          string | null
+        >`cast(${credit.expiresAt} as ${cursorType})`,
+        createdAt: sql<string>`cast(${credit.createdAt} as ${cursorType})`,
+      })
+      .from(credit)
+      .where(and(available, afterSpendCursor(cursor)))
+      .orderBy(...creditSpendOrder)
+      .limit(limit);
+
+    for (const grant of page) {
+      if (items.length === spendGrantBudget) throw new CreditSpendBudgetError();
+      const creditsConsumed = Math.min(remaining, grant.remainingCredits);
+      items.push({
+        creditId: grant.id,
+        transactionNo: grant.transactionNo,
+        creditsConsumed,
+        creditsBefore: grant.remainingCredits,
+        creditsAfter: grant.remainingCredits - creditsConsumed,
+      });
+      remaining -= creditsConsumed;
+      if (remaining === 0) return items;
+    }
+    if (page.length < limit) return null;
+    cursor = page.at(-1);
+  }
+  return items;
+}
+
+function grantChunks<T>(items: T[], size: number) {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size)
+    chunks.push(items.slice(i, i + size));
+  return chunks;
+}
+
+function grantAmounts(items: [string, number][]) {
+  const integer =
+    envConfigs.database_provider === 'mysql' ? sql`signed` : sql`integer`;
+  const cases = sql.join(
+    items.map(
+      ([id, amount]) => sql`when ${id} then cast(${amount} as ${integer})`
+    ),
+    sql` `
+  );
+  return sql`case ${credit.id} ${cases} end`;
+}
+
+// MySQL TEXT is limited to 65,535 bytes. Keep large receipts in the same
+// transaction using hidden, zero-value ledger rows without changing the schema.
+function receiptSteps(q: ReturnType<typeof db>, receipt: NewCredit) {
+  const detail = receipt.consumedDetail!;
+  if (
+    envConfigs.database_provider !== 'mysql' ||
+    new TextEncoder().encode(detail).length <= 65535
+  )
+    return [q.insert(credit).values(receipt)];
+  const parts: NewCredit[] = [];
+  // UTF-8 takes at most three bytes per UTF-16 code unit. Keep pairs intact.
+  for (let start = 0; start < detail.length; ) {
+    let end = Math.min(start + 21000, detail.length);
+    if (end < detail.length && /[\uD800-\uDBFF]/.test(detail[end - 1])) end--;
+    parts.push({
+      id: getUuid(),
+      userId: receipt.userId,
+      transactionNo: `detail_${receipt.id}_${parts.length}`,
+      transactionType: 'receipt_part',
+      status: CreditStatus.DELETED,
+      deletedAt: new Date(),
+      credits: 0,
+      remainingCredits: 0,
+      consumedDetail: detail.slice(start, end),
+    });
+    start = end;
+  }
+  return [
+    q.insert(credit).values({
+      ...receipt,
+      consumedDetail: JSON.stringify({ v: 1, parts: parts.length }),
+    }),
+    ...grantChunks(parts, 5).map((chunk) => q.insert(credit).values(chunk)),
+  ];
+}
+
+async function receiptItems(
+  record: typeof credit.$inferSelect
+): Promise<ConsumedItem[]> {
+  const data = JSON.parse(record.consumedDetail!);
+  if (Array.isArray(data)) return data;
+  if (
+    data?.v !== 1 ||
+    !Number.isSafeInteger(data.parts) ||
+    data.parts < 1 ||
+    data.parts > 12000
+  )
+    throw Error('Invalid credit receipt');
+  const keys = Array.from(
+    { length: data.parts },
+    (_, i) => `detail_${record.id}_${i}`
+  );
+  const parts = new Map<string, string>();
+  for (const chunk of grantChunks(keys, grantIdChunkSize)) {
+    const rows = await db()
+      .select({ key: credit.transactionNo, detail: credit.consumedDetail })
+      .from(credit)
+      .where(
+        and(
+          eq(credit.userId, record.userId),
+          eq(credit.transactionType, 'receipt_part'),
+          inArray(credit.transactionNo, chunk)
+        )
+      );
+    for (const row of rows) if (row.detail) parts.set(row.key, row.detail);
+  }
+  if (!keys.every((key) => parts.has(key)))
+    throw Error('Incomplete credit receipt');
+  const items: ConsumedItem[] = JSON.parse(
+    keys.map((key) => parts.get(key)).join('')
+  );
+  if (
+    !Array.isArray(items) ||
+    items.some(
+      (item) =>
+        !Number.isSafeInteger(item.creditsConsumed) || item.creditsConsumed <= 0
+    ) ||
+    items.reduce((n, item) => n + item.creditsConsumed, 0) !== -record.credits
+  )
+    throw Error('Invalid credit receipt');
+  return items;
+}
+
+function applySpend(q: any, consumedCredit: NewCredit, items: ConsumedItem[]) {
+  const message = 'Insufficient credits';
+  const available = validCreditConditions(consumedCredit.userId);
+  const chunks = grantChunks(items, grantAmountChunkSize).map((chunk) => ({
+    where: inArray(
+      credit.id,
+      chunk.map((item) => item.creditId)
+    ),
+    amounts: grantAmounts(
+      chunk.map((item) => [item.creditId, item.creditsConsumed])
+    ),
+  }));
+  const balances = chunks.map(({ where, amounts }) =>
+    guard({
+      table: credit,
+      column: 'userId',
+      where,
+      require: and(available, sql`${credit.remainingCredits} >= ${amounts}`)!,
+      message,
+    })
+  );
+  // The newly inserted receipt anchors existence checks even if every grant
+  // in a chunk disappeared after planning.
+  const existence = grantChunks(items, grantIdChunkSize).map((chunk) => {
+    const ids = chunk.map((item) => item.creditId);
+    return guard({
+      table: credit,
+      column: 'userId',
+      where: eq(credit.id, consumedCredit.id),
+      require: sql`(select count(*) from ${credit} where ${inArray(credit.id, ids)}) = ${ids.length}`,
+      message,
+    });
+  });
+  return [
+    ...balances,
+    ...receiptSteps(q, consumedCredit),
+    ...existence,
+    ...chunks.map(({ where, amounts }) =>
+      q
+        .update(credit)
+        .set({ remainingCredits: sql`${credit.remainingCredits} - ${amounts}` })
+        .where(where)
+    ),
+  ];
+}
+
 /**
  * Guards: none of these grants went negative (a concurrent spend got there
  * first). Chunked because D1 binds at most 100 parameters per statement.
@@ -157,9 +400,9 @@ function grantsStayNonNegative(ids: string[]) {
 /**
  * Plan a FIFO consumption without writing anything: returns the steps for
  * `atomic()` (so callers can bundle them with their own writes, as ai-tasks
- * does) plus the consumption record, or null when the balance is too low.
- * Decrements are relative and followed by a non-negative guard, so a
- * concurrent spend makes the whole atomic write fail instead of overdrawing.
+ * does) plus the consumption record, or null when the scanned balance is too
+ * low. An incomplete scan throws CreditSpendBudgetError. Relative deductions
+ * commit only while each grant is active and covers its assigned amount.
  */
 export async function planConsume(params: {
   userId: string;
@@ -184,34 +427,8 @@ export async function planConsume(params: {
     throw new Error('Credits to consume must be a positive integer');
   }
 
-  const grants: (typeof credit.$inferSelect)[] = await db()
-    .select()
-    .from(credit)
-    .where(validCreditConditions(userId))
-    .orderBy(...creditSpendOrder)
-    .limit(10_000);
-
-  let remainingToConsume = amount;
-  const consumedItems: {
-    creditId: string;
-    transactionNo: string;
-    creditsConsumed: number;
-    creditsBefore: number;
-    creditsAfter: number;
-  }[] = [];
-  for (const item of grants) {
-    if (remainingToConsume <= 0) break;
-    const toConsume = Math.min(remainingToConsume, item.remainingCredits);
-    consumedItems.push({
-      creditId: item.id,
-      transactionNo: item.transactionNo,
-      creditsConsumed: toConsume,
-      creditsBefore: item.remainingCredits,
-      creditsAfter: item.remainingCredits - toConsume,
-    });
-    remainingToConsume -= toConsume;
-  }
-  if (remainingToConsume > 0) return null;
+  const consumedItems = await readSpendItems(userId, amount);
+  if (!consumedItems) return null;
 
   const consumedCredit: NewCredit = {
     id: getUuid(),
@@ -230,18 +447,7 @@ export async function planConsume(params: {
 
   return {
     consumedCredit,
-    steps: (q) => [
-      ...consumedItems.map((item) =>
-        q
-          .update(credit)
-          .set({
-            remainingCredits: sql`${credit.remainingCredits} - ${item.creditsConsumed}`,
-          })
-          .where(eq(credit.id, item.creditId))
-      ),
-      ...grantsStayNonNegative(consumedItems.map((i) => i.creditId)),
-      q.insert(credit).values(consumedCredit),
-    ],
+    steps: (q) => applySpend(q, consumedCredit, consumedItems),
   };
 }
 
@@ -294,13 +500,7 @@ export async function planDeductForRefund(params: {
     );
 
   let remainingToDeduct = amount;
-  const consumedItems: {
-    creditId: string;
-    transactionNo: string;
-    creditsConsumed: number;
-    creditsBefore: number;
-    creditsAfter: number;
-  }[] = [];
+  const consumedItems: ConsumedItem[] = [];
   for (const item of grants) {
     if (remainingToDeduct <= 0) break;
     const toDeduct = Math.min(remainingToDeduct, item.remainingCredits);
@@ -329,7 +529,7 @@ export async function planDeductForRefund(params: {
           .where(eq(credit.id, item.creditId))
       ),
       ...grantsStayNonNegative(consumedItems.map((i) => i.creditId)),
-      q.insert(credit).values({
+      ...receiptSteps(q, {
         id: getUuid(),
         userId,
         userEmail: userEmail || '',
@@ -382,9 +582,12 @@ export async function planRevoke(
   }
   if (!consumeRecord || !consumeRecord.consumedDetail) return;
 
-  const items: { creditId: string; creditsConsumed: number }[] = JSON.parse(
-    consumeRecord.consumedDetail
-  );
+  const items = await receiptItems(consumeRecord);
+  if (items.length > spendGrantBudget) throw new CreditSpendBudgetError();
+  const restores = new Map<string, number>();
+  for (const { creditId, creditsConsumed } of items) {
+    restores.set(creditId, (restores.get(creditId) ?? 0) + creditsConsumed);
+  }
 
   return {
     steps: (q: any): AtomicStep[] => [
@@ -413,15 +616,25 @@ export async function planRevoke(
         .update(credit)
         .set({ status: CreditStatus.DELETED })
         .where(eq(credit.id, consumeCreditId)),
-      // Atomic increment per source grant — no read-modify-write race.
-      ...items.map((item) =>
-        q
+      // Relative increments preserve concurrent changes and fit large receipts
+      // in one batch while respecting D1's per-statement parameter limit.
+      ...grantChunks([...restores], grantAmountChunkSize).map((chunk) => {
+        return q
           .update(credit)
           .set({
-            remainingCredits: sql`${credit.remainingCredits} + ${item.creditsConsumed}`,
+            remainingCredits: sql`${credit.remainingCredits} + ${grantAmounts(chunk)}`,
           })
-          .where(eq(credit.id, item.creditId))
-      ),
+          .where(
+            and(
+              eq(credit.userId, consumeRecord.userId),
+              eq(credit.transactionType, CreditTransactionType.GRANT),
+              inArray(
+                credit.id,
+                chunk.map(([id]) => id)
+              )
+            )
+          );
+      }),
     ],
   };
 }
@@ -457,7 +670,9 @@ export async function grantForNewUser(params: {
     creditsValidDays: validDays,
   });
 
-  return grant({
+  // A retried registration hook must not mint a second signup gift.
+  const { newCredit } = planGrant({
+    transactionNo: `signup_${userId}`,
     userId,
     userEmail,
     credits,
@@ -465,6 +680,36 @@ export async function grantForNewUser(params: {
     scene: CreditTransactionScene.GIFT,
     expiresAt,
   });
+  if (envConfigs.database_provider === 'mysql') {
+    // MySQL has no RETURNING. A duplicate is a retry only if this user's
+    // deterministic signup transaction exists. Propagate all other failures.
+    const database = db();
+    try {
+      await database.insert(credit).values(newCredit);
+      return newCredit;
+    } catch (error) {
+      const cause = error instanceof Error ? (error.cause ?? error) : error;
+      if ((cause as { code?: string })?.code !== 'ER_DUP_ENTRY') throw error;
+      const [existing] = await database
+        .select({ id: credit.id })
+        .from(credit)
+        .where(
+          and(
+            eq(credit.transactionNo, newCredit.transactionNo),
+            eq(credit.userId, userId)
+          )
+        )
+        .limit(1);
+      if (!existing) throw error;
+      return;
+    }
+  }
+  const [created] = await db()
+    .insert(credit)
+    .values(newCredit)
+    .onConflictDoNothing({ target: credit.transactionNo })
+    .returning({ id: credit.id });
+  return created ? newCredit : undefined;
 }
 
 // --- History ---

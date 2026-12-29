@@ -1,9 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { eq } from 'drizzle-orm';
 
 import { getAuth } from '@/core/auth';
-import { db } from '@/core/db';
-import { user } from '@/config/db/schema';
+import { isUserEmailVerified } from '@/modules/user/profile';
 import { enforceMinIntervalRateLimit } from '@/lib/rate-limit';
 import { respData, respErr } from '@/lib/resp';
 
@@ -15,10 +13,11 @@ import { respData, respErr } from '@/lib/resp';
  * this prevents the endpoint from being used as a user-enumeration oracle.
  */
 async function POST({ request }: { request: Request }) {
-  const limited = enforceMinIntervalRateLimit(request, {
+  const throttle = {
     intervalMs: 1000,
     keyPrefix: 'is-email-verified',
-  });
+  };
+  const limited = enforceMinIntervalRateLimit(request, throttle);
   if (limited) return limited;
 
   try {
@@ -27,16 +26,15 @@ async function POST({ request }: { request: Request }) {
     if (!session?.user) {
       return respErr('Unauthorized');
     }
+    const userLimited = enforceMinIntervalRateLimit(request, {
+      ...throttle,
+      extraKey: session.user.id,
+    });
+    if (userLimited) return userLimited;
 
-    const [row] = await db()
-      .select({ emailVerified: user.emailVerified })
-      .from(user)
-      .where(eq(user.id, session.user.id))
-      .limit(1);
-
-    return respData({ emailVerified: !!row?.emailVerified });
-  } catch (e) {
-    console.log('check email verified failed:', e);
+    const emailVerified = await isUserEmailVerified(session.user.id);
+    return respData({ emailVerified });
+  } catch {
     return respErr('check email verified failed');
   }
 }

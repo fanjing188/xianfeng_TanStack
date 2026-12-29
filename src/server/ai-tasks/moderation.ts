@@ -28,13 +28,14 @@ import {
   MODERATED_AI_TASK_SCENE,
   moderatedTaskFailures,
   needsCostReview,
+  planTaskCharge,
   reviewFailures,
   type AITask,
   type ModeratedTaskFailure,
   type TaskModerationPolicy,
 } from '@/modules/ai-tasks/service';
 import { getModerationRuntimeConfigs } from '@/modules/config/service';
-import { planConsume, planRevoke } from '@/modules/credits/service';
+import { planRevoke } from '@/modules/credits/service';
 import {
   reviewInput,
   reviewOutput,
@@ -163,7 +164,7 @@ export async function submitModeratedTask(
       throw Error('Invalid guest offer');
     reservationId = getUuid();
     const charge = input.guest.paid
-      ? await planConsume({
+      ? await planTaskCharge(request, {
           userId: input.userId,
           credits: input.costCredits!,
           scene: 'ai_task',

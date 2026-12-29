@@ -96,7 +96,7 @@ const { atomic, AtomicGuardError, guard, setAtomicModeForTests } =
 const schema = await import('@/config/db/schema');
 const { settleCheckoutOrder, handleSubscriptionRenewal } =
   await import('../src/modules/payment/service');
-const { consume, revoke, getBalance, planDeductForRefund } =
+const { grantForNewUser, consume, revoke, getBalance, planDeductForRefund } =
   await import('../src/modules/credits/service');
 const {
   getAdminConfigs,
@@ -1432,4 +1432,95 @@ test('rewards: verified owners, 100 concurrent retries, cap race and reversible 
   assert.equal((await history('reward0'))[0].remaining, 1);
   await change(id, 4, 'end');
   await assert.rejects(claimReward(id, 'reward1'));
+});
+
+test('signup retries share a unique grant without suppressing unrelated credits', async () => {
+  const userId = id('new-user');
+  await db()
+    .insert(schema.user)
+    .values({ id: userId, name: 'Signup', email: userId + '@example.test' });
+  await grantCredits(userId, 3);
+  const configs = {
+    initial_credits_enabled: 'true',
+    initial_credits_amount: '7',
+    initial_credits_valid_days: '15',
+  };
+  const attempts = await Promise.all(
+    Array.from({ length: 12 }, () => grantForNewUser({ userId, configs }))
+  );
+  assert.equal(attempts.filter(Boolean).length, 1);
+  assert.equal(await getBalance(userId), 10);
+});
+
+test(
+  'ticket header and messages roll back together on a later write failure',
+  { skip: !!pgServer || useD1 },
+  async () => {
+    const { createTicket, addMessage, getTicketMessages } =
+      await import('../src/modules/tickets/service');
+    const input = { userId: 'u39', title: 'fixture', content: 'first' };
+    const client = db().$client;
+    await client.execute(
+      "create trigger reject_message before insert on ticket_message begin select raise(abort,'fixture message failure'); end"
+    );
+    await assert.rejects(createTicket(input));
+    assert.deepEqual(
+      await db()
+        .select()
+        .from(schema.ticket)
+        .where(eq(schema.ticket.userId, input.userId)),
+      []
+    );
+    await client.execute('drop trigger reject_message');
+    const ticket = await createTicket(input);
+    await client.execute(
+      "create trigger reject_reply before update on ticket begin select raise(abort,'fixture reply failure'); end"
+    );
+    const reply = {
+      ticketId: ticket.id,
+      userId: 'u38',
+      role: 'admin' as const,
+      content: 'response',
+    };
+    await assert.rejects(addMessage(reply));
+    assert.equal((await getTicketMessages(ticket.id)).length, 1);
+    await client.execute('drop trigger reject_reply');
+    await addMessage(reply);
+    assert.equal((await getTicketMessages(ticket.id)).length, 2);
+  }
+);
+
+test('owner notices tolerate malformed JSON and match numeric top-level markers only', async () => {
+  const { ownerTaskRows, readTaskNotice } =
+    await import('../src/modules/ai-tasks/service');
+  const userId = id('notice-user');
+  await db()
+    .insert(schema.user)
+    .values({ id: userId, name: 'Notice', email: userId + '@example.test' });
+  for (const [taskInfo, expected] of [
+    ['{"taskNotice":1,', false],
+    ['null', false],
+    ['{"nested":{"taskNotice":1}}', false],
+    ['{"taskNotice":true}', false],
+    ['{"taskNotice":"1"}', false],
+    ['{ "taskNotice" : 1 }', true],
+  ] as const) {
+    const task = await createTask({
+      userId,
+      mediaType: 'image',
+      model: 'fixture',
+      provider: 'fixture',
+      prompt: 'fixture',
+      moderated: true,
+    });
+    await db()
+      .update(schema.aiTask)
+      .set({ status: 'success', taskInfo })
+      .where(eq(schema.aiTask.id, task.id));
+    const inbox = await ownerTaskRows(userId, 'inbox');
+    assert.equal(inbox.length, Number(expected));
+    assert(!JSON.stringify(inbox).includes('taskInfo'));
+    assert.equal(await readTaskNotice(userId, task.id), true);
+    assert.equal((await ownerTaskRows(userId, 'inbox')).length, 0);
+  }
 });

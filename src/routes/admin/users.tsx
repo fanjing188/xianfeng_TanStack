@@ -9,6 +9,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { Coins, Eye, KeyRound, MoreHorizontal, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { useSession } from '@/core/auth/client';
 import { adminErrorMessage } from '@/lib/admin-error-message';
 import { adminRbacLabel } from '@/lib/admin-rbac-label';
 import {
@@ -67,7 +68,7 @@ interface User {
   email: string;
   image: string | null;
   createdAt: string;
-  credits: number;
+  credits?: number;
   source: string;
   utmSource: string;
   utmMedium: string;
@@ -92,6 +93,10 @@ interface UserRoleInfo {
 const PAGE_SIZE = 20;
 
 function UsersPage() {
+  const scope = JSON.stringify([
+    useSession().data?.user.id,
+    Route.useRouteContext().sections,
+  ]);
   const queryClient = useQueryClient();
   const {
     search: initialSearch = '',
@@ -134,7 +139,7 @@ function UsersPage() {
   }, [debouncedSearch, sourceFilter, role]);
 
   const listQuery = useQuery({
-    queryKey: ['admin-users', page, debouncedSearch, sourceFilter, role],
+    queryKey: ['admin-users', scope, page, debouncedSearch, sourceFilter, role],
     queryFn: () => {
       const params = new URLSearchParams({
         page: String(page),
@@ -151,7 +156,8 @@ function UsersPage() {
         `/api/admin/users?${params}`
       );
     },
-    placeholderData: keepPreviousData,
+    placeholderData: (data, previous) =>
+      previous?.queryKey[1] === scope ? keepPreviousData(data) : undefined,
   });
 
   const sourcesQuery = useQuery({
@@ -372,7 +378,7 @@ function UsersPage() {
       className: 'w-[120px]',
       cell: (u) => (
         <span className="font-medium tabular-nums">
-          {u.credits.toLocaleString('zh-CN')}
+          {u.credits?.toLocaleString('zh-CN') ?? '—'}
         </span>
       ),
     },
@@ -437,13 +443,17 @@ function UsersPage() {
         <CardContent>
           <DataTable
             columns={columns}
-            data={listQuery.data?.items ?? []}
-            total={listQuery.data?.total ?? 0}
+            data={listQuery.isError ? [] : (listQuery.data?.items ?? [])}
+            total={listQuery.isError ? 0 : (listQuery.data?.total ?? 0)}
             page={page}
             pageSize={PAGE_SIZE}
             onPageChange={setPage}
             rowKey={(u) => u.id}
-            emptyText={m['admin.users.no_users']()}
+            emptyText={
+              listQuery.isError
+                ? adminErrorMessage(listQuery.error)
+                : m['admin.users.no_users']()
+            }
             search={search}
             onSearchChange={setSearch}
             searchPlaceholder={m['admin.users.search_placeholder']()}
@@ -618,7 +628,8 @@ function UsersPage() {
               {creditsUser
                 ? m['admin.users.manage_credits_for']({
                     name: creditsUser.name || creditsUser.email,
-                    balance: creditsUser.credits.toLocaleString('zh-CN'),
+                    balance:
+                      creditsUser.credits?.toLocaleString('zh-CN') ?? '—',
                   })
                 : ''}
             </DialogDescription>

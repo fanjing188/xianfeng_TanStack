@@ -7,9 +7,9 @@ import {
   inArray,
   isNotNull,
   isNull,
-  like,
   ne,
   or,
+  sql,
 } from 'drizzle-orm';
 
 import type { ProviderDiagnostics } from '@/core/ai/provider-diagnostics';
@@ -24,6 +24,7 @@ import {
   planTaskTransition,
   rejectTaskRequest,
 } from '@/core/tasks';
+import { envConfigs } from '@/config';
 import {
   aiTask,
   credit,
@@ -32,7 +33,11 @@ import {
 } from '@/config/db/schema';
 import type { ModerationPlan } from '@/config/moderation';
 import { getTaskType, validProviderTaskId } from '@/config/tasks';
-import { planConsume, planRevoke } from '@/modules/credits/service';
+import {
+  CreditSpendBudgetError,
+  planConsume,
+  planRevoke,
+} from '@/modules/credits/service';
 import { getUuid } from '@/lib/hash';
 
 export enum AITaskStatus {
@@ -69,6 +74,22 @@ export const reviewFailures = [
 ] as const;
 
 export type TaskModerationPolicy = ModerationPlan | 'off';
+
+export async function planTaskCharge(
+  request: ReturnType<typeof beginTaskRequest>,
+  params: Parameters<typeof planConsume>[0]
+) {
+  try {
+    return await planConsume(params);
+  } catch (error) {
+    if (error instanceof CreditSpendBudgetError)
+      await rejectTaskRequest(request, {
+        stage: 'credits',
+        reason: error.code,
+      }).catch(() => {});
+    throw error;
+  }
+}
 
 /**
  * Create an AI task with optional credit consumption.
@@ -155,7 +176,7 @@ export async function createTask(params: {
     // atomic step (D1-safe) — never a task without its charge or vice versa.
     const plan =
       !params.reservedCreditId && costCredits && costCredits > 0
-        ? await planConsume({
+        ? await planTaskCharge(request, {
             userId,
             credits: costCredits,
             scene: 'ai_task',
@@ -566,6 +587,60 @@ export async function processingModeratedReceipts(
     .limit(50);
 }
 
+const finishedStatuses = ['success', 'failed', 'canceled'];
+
+// Moderated task metadata is written by this service as JSON text. Match a
+// top-level numeric marker so key order, whitespace and nested values do not
+// affect which notices are shown.
+function unreadNotice() {
+  const info = aiTask.taskInfo;
+  const flag = ['d1', 'sqlite', 'turso'].includes(envConfigs.database_provider)
+    ? sql`case when json_valid(${info})
+        then json_type(${info}, '$.taskNotice') in ('integer', 'real')
+          and json_extract(${info}, '$.taskNotice') = 1
+        else false end`
+    : envConfigs.database_provider === 'mysql'
+      ? sql`case when json_valid(${info})
+        then json_type(json_extract(${info}, '$.taskNotice')) in ('INTEGER','DOUBLE')
+          and json_extract(${info}, '$.taskNotice') = 1
+        else false end`
+      : sql`case when pg_catalog.pg_input_is_valid(${info}, 'jsonb')
+        then (${info}::jsonb -> 'taskNotice') = '1'::jsonb
+        else false end`;
+  return sql`case when ${and(
+    eq(aiTask.scene, MODERATED_AI_TASK_SCENE),
+    inArray(aiTask.status, finishedStatuses)
+  )} then ${flag} else false end`;
+}
+
+function unreadTaskInfo(task: Pick<AITask, 'status' | 'taskInfo'>) {
+  if (!task.taskInfo || !finishedStatuses.includes(task.status)) return;
+  try {
+    const info: Record<string, unknown> | null = JSON.parse(task.taskInfo);
+    if (info?.taskNotice === 1) return info;
+  } catch {
+    // Legacy malformed metadata carries no readable notice.
+  }
+}
+
+export function hasUnreadTaskNotice(task: Pick<AITask, 'status' | 'taskInfo'>) {
+  return unreadTaskInfo(task) !== undefined;
+}
+
+// Older PostgreSQL releases cannot safely cast arbitrary text to JSONB.
+// Cache the capability on this DB handle only, never across databases.
+const pgNoticeValidation = new WeakMap<object, boolean>();
+async function needsNoticeScan(q: ReturnType<typeof db>) {
+  if (envConfigs.database_provider !== 'postgresql') return false;
+  const cached = pgNoticeValidation.get(q);
+  if (cached !== undefined) return !cached;
+  const [row] = await q.execute(
+    sql`select to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') is not null as supported`
+  );
+  pgNoticeValidation.set(q, row.supported);
+  return !row.supported;
+}
+
 /**
  * Get tasks for a user.
  */
@@ -584,8 +659,11 @@ export async function ownerTaskRows(
   >
 > {
   const active = inArray(aiTask.status, ['processing', 'pending']);
-  const query = db()
+  const q = db();
+  const scan = filter === 'inbox' && (await needsNoticeScan(q));
+  const query = q
     .select({
+      ...(scan ? { taskInfo: aiTask.taskInfo } : {}),
       id: aiTask.id,
       status: aiTask.status,
       mediaType: aiTask.mediaType,
@@ -609,7 +687,9 @@ export async function ownerTaskRows(
         isNull(taskRun.deletedAt),
         id ? eq(aiTask.id, id) : undefined,
         filter === 'inbox'
-          ? or(active, like(aiTask.taskInfo, '%"taskNotice":1,%'))
+          ? scan
+            ? undefined
+            : or(active, unreadNotice())
           : filter === 'active'
             ? active
             : filter === 'completed'
@@ -618,6 +698,17 @@ export async function ownerTaskRows(
       )
     )
     .orderBy(desc(aiTask.createdAt), desc(aiTask.id));
+  if (scan) {
+    const rows: (Pick<AITask, 'taskInfo' | 'status'> &
+      Awaited<ReturnType<typeof ownerTaskRows>>[number])[] = await query;
+    return rows
+      .filter(
+        (row) =>
+          ['processing', 'pending'].includes(row.status) ||
+          hasUnreadTaskNotice(row)
+      )
+      .map(({ taskInfo, ...row }) => row);
+  }
   return filter === 'inbox' ? query : query.limit(21).offset((page - 1) * 20);
 }
 
@@ -629,8 +720,8 @@ export async function readTaskNotice(userId: string, id: string) {
     !['success', 'failed', 'canceled'].includes(task.status)
   )
     return true;
-  const info = JSON.parse(task.taskInfo);
-  if (info.taskNotice === 1)
+  const info = unreadTaskInfo(task);
+  if (info)
     await db()
       .update(aiTask)
       .set({

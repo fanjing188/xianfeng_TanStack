@@ -10,6 +10,7 @@ import {
   lte,
   ne,
   or,
+  sql,
 } from 'drizzle-orm';
 
 import { db } from '@/core/db';
@@ -27,6 +28,7 @@ import {
 import { respData, respErr } from '@/lib/resp';
 
 import { canOperate } from '../auth';
+import { userRecordAccess } from '../operation-access';
 import { customTimelineSources } from '../timeline-sources';
 import type { AdminHandlerContext } from '../types';
 
@@ -66,7 +68,10 @@ export interface TimelineEvent {
   /** Plain-data detail; the UI formats it. */
   detail: Record<string, string | number | boolean | null>;
   /** Admin page to open for this record, when there is one. */
-  ref?: { type: 'order' | 'subscription' | 'credit' | 'ticket'; id: string };
+  ref?: {
+    type: 'order' | 'subscription' | 'credit' | 'ticket' | 'task';
+    id: string;
+  };
   /** Internal admin path (custom sources). */
   href?: string;
 }
@@ -127,10 +132,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
     const notBefore = (at: unknown, floor: unknown) =>
       at && floor && toDate(floor) > toDate(at) ? floor : at;
     const by = (col: any) => (ascending ? asc(col) : desc(col));
-    const showCredits = canOperate(actor, 'admin.credits.read');
-    const showAi =
-      canOperate(actor, 'admin.tasks.read') ||
-      canOperate(actor, 'admin.ai-tasks.read');
+    const access = userRecordAccess(actor);
     const visibleAi = and(
       isNull(aiTask.deletedAt),
       isNull(taskRun.deletedAt),
@@ -166,117 +168,129 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         .from(user)
         .where(and(eq(user.id, userId), from(user.createdAt)))
         .limit(1),
-      db()
-        .select({
-          id: order.id,
-          orderNo: order.orderNo,
-          at: order.createdAt,
-          amount: order.amount,
-          currency: order.currency,
-          provider: order.paymentProvider,
-          product: order.productName,
-          plan: order.planName,
-          paymentType: order.paymentType,
-        })
-        .from(order)
-        .where(and(eq(order.userId, userId), from(order.createdAt)))
-        .orderBy(by(order.createdAt))
-        .limit(limit),
-      db()
-        .select({
-          id: order.id,
-          orderNo: order.orderNo,
-          at: order.paidAt,
-          createdAt: order.createdAt,
-          amount: order.paymentAmount,
-          orderAmount: order.amount,
-          currency: order.paymentCurrency,
-          orderCurrency: order.currency,
-          provider: order.paymentProvider,
-          product: order.productName,
-        })
-        .from(order)
-        .where(
-          and(
-            eq(order.userId, userId),
-            isNotNull(order.paidAt),
-            from(order.paidAt)
-          )
-        )
-        .orderBy(by(order.paidAt))
-        .limit(limit),
-      db()
-        .select({
-          id: order.id,
-          orderNo: order.orderNo,
-          at: order.updatedAt,
-          product: order.productName,
-        })
-        .from(order)
-        .where(
-          and(
-            eq(order.userId, userId),
-            eq(order.status, 'failed'),
-            from(order.updatedAt)
-          )
-        )
-        .orderBy(by(order.updatedAt))
-        .limit(limit),
-      db()
-        .select({
-          id: order.id,
-          orderNo: order.orderNo,
-          at: order.refundedAt,
-          createdAt: order.createdAt,
-          amount: order.refundAmount,
-          currency: order.currency,
-        })
-        .from(order)
-        .where(
-          and(
-            eq(order.userId, userId),
-            isNotNull(order.refundedAt),
-            from(order.refundedAt)
-          )
-        )
-        .orderBy(by(order.refundedAt))
-        .limit(limit),
-      db()
-        .select({
-          id: subscription.id,
-          subscriptionNo: subscription.subscriptionNo,
-          at: subscription.createdAt,
-          plan: subscription.planName,
-          product: subscription.productName,
-          interval: subscription.interval,
-          amount: subscription.amount,
-          currency: subscription.currency,
-        })
-        .from(subscription)
-        .where(
-          and(eq(subscription.userId, userId), from(subscription.createdAt))
-        )
-        .orderBy(by(subscription.createdAt))
-        .limit(limit),
-      db()
-        .select({
-          id: subscription.id,
-          subscriptionNo: subscription.subscriptionNo,
-          at: subscription.canceledAt,
-          plan: subscription.planName,
-          reason: subscription.canceledReason,
-        })
-        .from(subscription)
-        .where(
-          and(
-            eq(subscription.userId, userId),
-            isNotNull(subscription.canceledAt),
-            from(subscription.canceledAt)
-          )
-        )
-        .orderBy(by(subscription.canceledAt))
-        .limit(limit),
-      showCredits
+      access.orders
+        ? db()
+            .select({
+              id: order.id,
+              orderNo: order.orderNo,
+              at: order.createdAt,
+              amount: order.amount,
+              currency: order.currency,
+              provider: order.paymentProvider,
+              product: order.productName,
+              plan: order.planName,
+              paymentType: order.paymentType,
+            })
+            .from(order)
+            .where(and(eq(order.userId, userId), from(order.createdAt)))
+            .orderBy(by(order.createdAt))
+            .limit(limit)
+        : [],
+      access.orders
+        ? db()
+            .select({
+              id: order.id,
+              orderNo: order.orderNo,
+              at: order.paidAt,
+              createdAt: order.createdAt,
+              amount: order.paymentAmount,
+              orderAmount: order.amount,
+              currency: order.paymentCurrency,
+              orderCurrency: order.currency,
+              provider: order.paymentProvider,
+              product: order.productName,
+            })
+            .from(order)
+            .where(
+              and(
+                eq(order.userId, userId),
+                isNotNull(order.paidAt),
+                from(order.paidAt)
+              )
+            )
+            .orderBy(by(order.paidAt))
+            .limit(limit)
+        : [],
+      access.orders
+        ? db()
+            .select({
+              id: order.id,
+              orderNo: order.orderNo,
+              at: order.updatedAt,
+              product: order.productName,
+            })
+            .from(order)
+            .where(
+              and(
+                eq(order.userId, userId),
+                eq(order.status, 'failed'),
+                from(order.updatedAt)
+              )
+            )
+            .orderBy(by(order.updatedAt))
+            .limit(limit)
+        : [],
+      access.orders
+        ? db()
+            .select({
+              id: order.id,
+              orderNo: order.orderNo,
+              at: order.refundedAt,
+              createdAt: order.createdAt,
+              amount: order.refundAmount,
+              currency: order.currency,
+            })
+            .from(order)
+            .where(
+              and(
+                eq(order.userId, userId),
+                isNotNull(order.refundedAt),
+                from(order.refundedAt)
+              )
+            )
+            .orderBy(by(order.refundedAt))
+            .limit(limit)
+        : [],
+      access.subscriptions
+        ? db()
+            .select({
+              id: subscription.id,
+              subscriptionNo: subscription.subscriptionNo,
+              at: subscription.createdAt,
+              plan: subscription.planName,
+              product: subscription.productName,
+              interval: subscription.interval,
+              amount: subscription.amount,
+              currency: subscription.currency,
+            })
+            .from(subscription)
+            .where(
+              and(eq(subscription.userId, userId), from(subscription.createdAt))
+            )
+            .orderBy(by(subscription.createdAt))
+            .limit(limit)
+        : [],
+      access.subscriptions
+        ? db()
+            .select({
+              id: subscription.id,
+              subscriptionNo: subscription.subscriptionNo,
+              at: subscription.canceledAt,
+              plan: subscription.planName,
+              reason: subscription.canceledReason,
+            })
+            .from(subscription)
+            .where(
+              and(
+                eq(subscription.userId, userId),
+                isNotNull(subscription.canceledAt),
+                from(subscription.canceledAt)
+              )
+            )
+            .orderBy(by(subscription.canceledAt))
+            .limit(limit)
+        : [],
+      access.credits
         ? db()
             .select({
               id: credit.id,
@@ -286,7 +300,11 @@ export async function GET({ request, actor }: AdminHandlerContext) {
               scene: credit.transactionScene,
               credits: credit.credits,
               description: credit.description,
-              orderNo: credit.orderNo,
+              ...(access.orders
+                ? { orderNo: credit.orderNo }
+                : {
+                    orderLinked: sql<boolean>`coalesce(${credit.orderNo}, '') <> ''`,
+                  }),
             })
             .from(credit)
             .where(
@@ -299,14 +317,14 @@ export async function GET({ request, actor }: AdminHandlerContext) {
             .orderBy(by(credit.createdAt))
             .limit(limit)
         : [],
-      showAi
+      access.tasks
         ? db()
             .select({
               id: aiTask.id,
               at: aiTask.createdAt,
               mediaType: aiTask.mediaType,
               model: aiTask.model,
-              ...(showCredits ? { cost: aiTask.costCredits } : {}),
+              ...(access.credits ? { cost: aiTask.costCredits } : {}),
             })
             .from(aiTask)
             .leftJoin(taskRun, eq(taskRun.id, aiTask.id))
@@ -316,7 +334,7 @@ export async function GET({ request, actor }: AdminHandlerContext) {
             .orderBy(by(aiTask.createdAt))
             .limit(limit)
         : [],
-      showAi
+      access.tasks
         ? db()
             .select({
               id: aiTask.id,
@@ -338,12 +356,18 @@ export async function GET({ request, actor }: AdminHandlerContext) {
             .orderBy(by(aiTask.updatedAt))
             .limit(limit)
         : [],
-      db()
-        .select({ id: ticket.id, at: ticket.createdAt, title: ticket.title })
-        .from(ticket)
-        .where(and(eq(ticket.userId, userId), from(ticket.createdAt)))
-        .orderBy(by(ticket.createdAt))
-        .limit(limit),
+      access.tickets
+        ? db()
+            .select({
+              id: ticket.id,
+              at: ticket.createdAt,
+              title: ticket.title,
+            })
+            .from(ticket)
+            .where(and(eq(ticket.userId, userId), from(ticket.createdAt)))
+            .orderBy(by(ticket.createdAt))
+            .limit(limit)
+        : [],
       db()
         .select({
           id: userEvent.id,
@@ -455,7 +479,13 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         { product: s.plan || null, reason: s.reason || null },
         { type: 'subscription', id: s.subscriptionNo }
       );
-    for (const c of credits)
+    for (const c of credits) {
+      // Grants and refunds can encode the order number in a link or description.
+      const hideOrderDetails =
+        !access.orders &&
+        (c.orderLinked ||
+          c.transactionNo.startsWith('grant_') ||
+          c.scene === 'refund');
       push(
         c.type === 'consume' ? 'credits_consumed' : 'credits_granted',
         c.id,
@@ -463,23 +493,31 @@ export async function GET({ request, actor }: AdminHandlerContext) {
         {
           credits: Math.abs(c.credits),
           scene: c.scene || null,
-          description: c.description || null,
-          orderNo: c.orderNo || null,
+          ...(!hideOrderDetails && { description: c.description || null }),
+          ...(access.orders ? { orderNo: c.orderNo || null } : {}),
         },
-        { type: 'credit', id: c.transactionNo }
+        hideOrderDetails ? undefined : { type: 'credit', id: c.transactionNo }
       );
+    }
     for (const t of tasksCreated)
-      push('task_created', t.id, t.at, {
-        mediaType: t.mediaType,
-        model: t.model,
-        ...(showCredits ? { cost: t.cost } : {}),
-      });
+      push(
+        'task_created',
+        t.id,
+        t.at,
+        {
+          mediaType: t.mediaType,
+          model: t.model,
+          ...(access.credits ? { cost: t.cost } : {}),
+        },
+        { type: 'task', id: t.id }
+      );
     for (const t of tasksFinished)
       push(
         t.status === 'success' ? 'task_succeeded' : 'task_failed',
         t.id,
         t.at,
-        { mediaType: t.mediaType, model: t.model, status: t.status }
+        { mediaType: t.mediaType, model: t.model, status: t.status },
+        { type: 'task', id: t.id }
       );
     for (const t of tickets)
       push(

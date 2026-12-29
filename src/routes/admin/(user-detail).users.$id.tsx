@@ -4,6 +4,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { ArrowLeft, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { useSession } from '@/core/auth/client';
 import { tDynamic } from '@/core/i18n/dynamic';
 import { adminErrorMessage } from '@/lib/admin-error-message';
 import { adminPaymentProvider, adminStatusLabel } from '@/lib/admin-labels';
@@ -65,13 +66,13 @@ interface UserDetail {
   };
   roles: { roleId: string; roleName: string; roleTitle: string }[];
   stats: {
-    creditBalance: number;
-    creditsGranted: number;
-    creditsConsumed: number;
-    orderCount: number;
-    lastOrderAt: string | null;
-    paidOrderCount: number;
-    paidAmounts: { currency: string; amount: number }[];
+    creditBalance?: number;
+    creditsGranted?: number;
+    creditsConsumed?: number;
+    orderCount?: number;
+    lastOrderAt?: string | null;
+    paidOrderCount?: number;
+    paidAmounts?: { currency: string; amount: number }[];
   };
 }
 
@@ -90,13 +91,13 @@ interface Order {
 
 interface Credit {
   id: string;
-  transactionNo: string;
+  transactionNo?: string;
   transactionType: string;
   transactionScene: string | null;
   feature?: CreditFeature | null;
   credits: number;
   remainingCredits: number;
-  description: string | null;
+  description?: string | null;
   expiresAt: string | null;
   status: string;
   createdAt: string;
@@ -160,7 +161,9 @@ function Stat({
     <Card>
       <CardContent className="space-y-1">
         <p className="text-muted-foreground text-sm">{label}</p>
-        <p className="text-2xl font-semibold tabular-nums">{value}</p>
+        <p className="text-xl font-semibold wrap-anywhere tabular-nums sm:text-2xl">
+          {value}
+        </p>
         {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
       </CardContent>
     </Card>
@@ -169,16 +172,19 @@ function Stat({
 
 function UserDetailPage() {
   const { id } = Route.useParams();
+  const { sections } = Route.useRouteContext();
+  const viewer = useSession().data?.user.id;
+  const scope = JSON.stringify([viewer, sections]);
 
   const detailQuery = useQuery({
-    queryKey: ['admin-user', id],
+    queryKey: ['admin-user', id, scope],
     queryFn: () =>
       apiGet<UserDetail>(`/api/admin/users/${encodeURIComponent(id)}`),
   });
 
   if (detailQuery.isPending) {
     return (
-      <div className="space-y-6 p-6">
+      <div className="space-y-6 p-4 sm:p-6">
         <Skeleton className="h-16 w-72" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
@@ -195,16 +201,38 @@ function UserDetailPage() {
       <div className="space-y-4 p-6">
         <BackLink />
         <p className="text-muted-foreground">
-          {adminErrorMessage(
-            detailQuery.error,
-            m['admin.user_detail.not_found']()
-          )}
+          {adminErrorMessage(detailQuery.error)}
         </p>
+        <Button
+          variant="outline"
+          disabled={detailQuery.isFetching}
+          onClick={() => detailQuery.refetch()}
+        >
+          {m['common.error.retry']()}
+        </Button>
       </div>
     );
   }
 
   const { user, roles, stats } = detailQuery.data;
+  const {
+    creditBalance,
+    creditsGranted,
+    creditsConsumed,
+    paidAmounts,
+    paidOrderCount,
+    orderCount,
+  } = stats;
+  const showCredits =
+    sections.includes('/credits') &&
+    creditBalance !== undefined &&
+    creditsGranted !== undefined &&
+    creditsConsumed !== undefined;
+  const showOrders =
+    sections.includes('/payments') &&
+    paidAmounts !== undefined &&
+    paidOrderCount !== undefined &&
+    orderCount !== undefined;
   const guest = user.userType === 'guest';
   const email = guest
     ? guestDisplayEmail(user.guestEmail, user.email)
@@ -230,11 +258,11 @@ function UserDetailPage() {
   ] as const;
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 p-4 sm:p-6">
       <BackLink />
 
-      <div className="flex flex-wrap items-center gap-4">
-        <Avatar className="size-14">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+        <Avatar className="size-12 sm:size-14">
           <AvatarImage src={user.image || undefined} />
           <AvatarFallback>
             {(name || email || (guest ? m['admin.identity.guest']() : '?'))
@@ -244,14 +272,14 @@ function UserDetailPage() {
         </Avatar>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-2xl font-bold">
+            <h1 className="text-xl font-bold wrap-anywhere sm:text-2xl">
               {name ||
                 (guest ? <GuestBadge className="px-2 py-1 text-base" /> : '—')}
             </h1>
             {(!guest || name) && roleBadges()}
           </div>
           <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm">
-            <span className="truncate">
+            <span className="min-w-0 wrap-anywhere">
               {email || (guest ? m['admin.identity.unbound_email']() : '—')}
             </span>
             {!guest && (
@@ -272,6 +300,7 @@ function UserDetailPage() {
           <Button
             variant="outline"
             size="sm"
+            className="col-start-2 justify-self-start sm:col-start-3"
             onClick={() => {
               navigator.clipboard
                 .writeText(email)
@@ -284,34 +313,48 @@ function UserDetailPage() {
         )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat
-          label={m['admin.user_detail.stat_balance']()}
-          value={stats.creditBalance.toLocaleString('zh-CN')}
-        />
-        <Stat
-          label={m['admin.user_detail.stat_granted']()}
-          value={stats.creditsGranted.toLocaleString('zh-CN')}
-        />
-        <Stat
-          label={m['admin.user_detail.stat_consumed']()}
-          value={stats.creditsConsumed.toLocaleString('zh-CN')}
-        />
-        <Stat
-          label={m['admin.user_detail.stat_paid']()}
-          value={
-            stats.paidAmounts.length > 0
-              ? stats.paidAmounts
-                  .map((p) => formatAmount(p.amount, p.currency))
-                  .join(' + ')
-              : formatAmount(0, 'USD')
-          }
-          hint={m['admin.user_detail.stat_orders']({
-            paid: stats.paidOrderCount,
-            total: stats.orderCount,
-          })}
-        />
-      </div>
+      {(showCredits || showOrders) && (
+        <div
+          className={cn(
+            'grid gap-4',
+            showCredits &&
+              (showOrders ? 'grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3')
+          )}
+        >
+          {showCredits && (
+            <>
+              <Stat
+                label={m['admin.user_detail.stat_balance']()}
+                value={creditBalance.toLocaleString('zh-CN')}
+              />
+              <Stat
+                label={m['admin.user_detail.stat_granted']()}
+                value={creditsGranted.toLocaleString('zh-CN')}
+              />
+              <Stat
+                label={m['admin.user_detail.stat_consumed']()}
+                value={creditsConsumed.toLocaleString('zh-CN')}
+              />
+            </>
+          )}
+          {showOrders && (
+            <Stat
+              label={m['admin.user_detail.stat_paid']()}
+              value={
+                paidAmounts.length > 0
+                  ? paidAmounts
+                      .map((p) => formatAmount(p.amount, p.currency))
+                      .join(' + ')
+                  : formatAmount(0, 'USD')
+              }
+              hint={m['admin.user_detail.stat_orders']({
+                paid: paidOrderCount,
+                total: orderCount,
+              })}
+            />
+          )}
+        </div>
+      )}
 
       <Card>
         <CardHeader>
@@ -380,9 +423,17 @@ function UserDetailPage() {
         </CardContent>
       </Card>
 
-      <UserTimeline userId={user.id} />
-      <UserOrders userId={user.id} />
-      <UserCredits userId={user.id} />
+      <UserTimeline scope={scope} key={user.id} userId={user.id} />
+      {showOrders && (
+        <UserOrders scope={scope} key={'orders-' + user.id} userId={user.id} />
+      )}
+      {showCredits && (
+        <UserCredits
+          scope={scope}
+          key={'credits-' + user.id}
+          userId={user.id}
+        />
+      )}
     </div>
   );
 }
@@ -399,7 +450,7 @@ function BackLink() {
   );
 }
 
-function UserOrders({ userId }: { userId: string }) {
+function UserOrders({ userId, scope }: { userId: string; scope: string }) {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('all');
   const [paymentType, setPaymentType] = useState('all');
@@ -419,6 +470,7 @@ function UserOrders({ userId }: { userId: string }) {
     queryKey: [
       'admin-user-orders',
       userId,
+      scope,
       page,
       status,
       paymentType,
@@ -435,7 +487,8 @@ function UserOrders({ userId }: { userId: string }) {
       if (debouncedSearch) params.set('search', debouncedSearch);
       return apiGet<PageResult<Order>>(`/api/admin/orders?${params}`);
     },
-    placeholderData: keepPreviousData,
+    placeholderData: (data, previous) =>
+      previous?.queryKey[2] === scope ? keepPreviousData(data) : undefined,
   });
 
   const columns: Column<Order>[] = [
@@ -494,23 +547,30 @@ function UserOrders({ userId }: { userId: string }) {
       <CardContent>
         <DataTable
           columns={columns}
-          data={query.data?.items ?? []}
-          total={query.data?.total ?? 0}
+          data={query.isError ? [] : (query.data?.items ?? [])}
+          total={query.isError ? 0 : (query.data?.total ?? 0)}
           page={page}
           pageSize={PAGE_SIZE}
           onPageChange={setPage}
           rowKey={(o) => o.id}
-          emptyText={m['admin.payments.no_payments']()}
+          emptyText={
+            query.isError
+              ? adminErrorMessage(query.error)
+              : m['admin.payments.no_payments']()
+          }
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder={m['admin.user_detail.order_search']()}
           toolbar={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Select
                 value={status}
                 onValueChange={(value) => setStatus(value || 'all')}
               >
-                <SelectTrigger className="h-8 w-[130px]">
+                <SelectTrigger
+                  className="w-40"
+                  aria-label={m['admin.payments.status']()}
+                >
                   <SelectValue>
                     {(value: string) =>
                       value === 'all'
@@ -534,7 +594,10 @@ function UserOrders({ userId }: { userId: string }) {
                 value={paymentType}
                 onValueChange={(value) => setPaymentType(value || 'all')}
               >
-                <SelectTrigger className="h-8 w-[130px]">
+                <SelectTrigger
+                  className="w-40"
+                  aria-label={m['admin.payments.type']()}
+                >
                   <SelectValue>
                     {(value: string) => {
                       const type = ORDER_TYPES.find(([v]) => v === value);
@@ -565,7 +628,7 @@ function UserOrders({ userId }: { userId: string }) {
   );
 }
 
-function UserCredits({ userId }: { userId: string }) {
+function UserCredits({ userId, scope }: { userId: string; scope: string }) {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('all');
   const [transactionType, setTransactionType] = useState('all');
@@ -585,6 +648,7 @@ function UserCredits({ userId }: { userId: string }) {
     queryKey: [
       'admin-user-credits',
       userId,
+      scope,
       page,
       status,
       transactionType,
@@ -603,13 +667,16 @@ function UserCredits({ userId }: { userId: string }) {
       if (debouncedSearch) params.set('search', debouncedSearch);
       return apiGet<PageResult<Credit>>(`/api/admin/credits?${params}`);
     },
-    placeholderData: keepPreviousData,
+    placeholderData: (data, previous) =>
+      previous?.queryKey[2] === scope ? keepPreviousData(data) : undefined,
   });
 
   const columns: Column<Credit>[] = [
     {
       header: m['admin.credits.transaction_no'](),
-      cell: (c) => <span className="font-mono text-xs">{c.transactionNo}</span>,
+      cell: (c) => (
+        <span className="font-mono text-xs">{c.transactionNo ?? '—'}</span>
+      ),
     },
     {
       header: m['admin.credits.amount'](),
@@ -683,23 +750,30 @@ function UserCredits({ userId }: { userId: string }) {
       <CardContent>
         <DataTable
           columns={columns}
-          data={query.data?.items ?? []}
-          total={query.data?.total ?? 0}
+          data={query.isError ? [] : (query.data?.items ?? [])}
+          total={query.isError ? 0 : (query.data?.total ?? 0)}
           page={page}
           pageSize={PAGE_SIZE}
           onPageChange={setPage}
           rowKey={(c) => c.id}
-          emptyText={m['admin.credits.no_credits']()}
+          emptyText={
+            query.isError
+              ? adminErrorMessage(query.error)
+              : m['admin.credits.no_credits']()
+          }
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder={m['admin.user_detail.credit_search']()}
           toolbar={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Select
                 value={status}
                 onValueChange={(value) => setStatus(value || 'all')}
               >
-                <SelectTrigger className="h-8 w-[130px]">
+                <SelectTrigger
+                  className="w-40"
+                  aria-label={m['admin.payments.status']()}
+                >
                   <SelectValue>
                     {(value: string) =>
                       value === 'all'
@@ -723,7 +797,10 @@ function UserCredits({ userId }: { userId: string }) {
                 value={transactionType}
                 onValueChange={(value) => setTransactionType(value || 'all')}
               >
-                <SelectTrigger className="h-8 w-[130px]">
+                <SelectTrigger
+                  className="w-40"
+                  aria-label={m['admin.credits.type']()}
+                >
                   <SelectValue>
                     {(value: string) =>
                       value === 'all'
@@ -753,6 +830,6 @@ function UserCredits({ userId }: { userId: string }) {
   );
 }
 
-export const Route = createFileRoute('/admin/users_/$id')({
+export const Route = createFileRoute('/admin/(user-detail)/users/$id')({
   component: UserDetailPage,
 });

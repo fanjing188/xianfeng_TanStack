@@ -14,23 +14,13 @@ export interface ArchViolation {
 }
 
 // Legacy allowlists are frozen (shrink-only): new files must follow the layer contract.
-const LEGACY_API_DB_ALLOWLIST = new Set([
-  'src/routes/api/user/credits.ts',
-  'src/routes/api/user/is-email-verified.ts',
-  'src/routes/api/user/orders.ts',
-  'src/routes/api/user/profile.ts',
-  'src/routes/api/user/subscriptions/index.ts',
-]);
+const LEGACY_API_DB_ALLOWLIST = new Set<string>();
 
 const LEGACY_UI_FETCH_ALLOWLIST = new Set([
   'src/routes/(auth)/redeem-invite.tsx',
 ]);
 
-const LEGACY_TRANSACTION_ALLOWLIST = new Set([
-  'src/core/db/atomic.ts',
-  'src/modules/tickets/service.ts',
-  'src/modules/config/service.ts',
-]);
+const LEGACY_TRANSACTION_ALLOWLIST = new Set(['src/core/db/atomic.ts']);
 
 const CLIENT_SAFE_MODULE_IMPORTS = new Set([
   '@/modules/config/settings',
