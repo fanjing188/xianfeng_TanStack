@@ -698,42 +698,6 @@ export const adminOperations: AdminOperation[] = [
       .strict()
   ),
   op(
-    'ai_tasks_list',
-    'List AI tasks and filtered usage totals. Dates are UTC milliseconds, until exclusive.',
-    'ai-tasks.read',
-    'GET',
-    'ai-tasks',
-    z
-      .object({
-        ...search,
-        userType: adminUserType.optional(),
-        provider: id.optional(),
-        model: id.optional(),
-        mediaType: id.optional(),
-        status: z
-          .enum([
-            'pending',
-            'processing',
-            'success',
-            'failed',
-            'canceled',
-            'stale',
-          ])
-          .optional(),
-        from: z.coerce.number().int().min(0).max(8640000000000000).optional(),
-        until: z.coerce.number().int().min(0).max(8640000000000000).optional(),
-      })
-      .strict()
-  ),
-  op(
-    'ai_tasks_get',
-    'Inspect one AI task and its settlement. A browser session with tasks.content can view private content.',
-    'ai-tasks.read',
-    'GET',
-    'ai-tasks/{id}',
-    z.object({ id }).strict()
-  ),
-  op(
     'logs_list',
     'Read system logs. Administrative writes require admin.logs.audit.read and a browser session.',
     'logs.read',
@@ -755,7 +719,7 @@ export const adminOperations: AdminOperation[] = [
   ),
   op(
     'tasks_list',
-    'List task runs with filtered totals. Dates are UTC milliseconds, until exclusive.',
+    'List user and guest tasks including anomalies. Use anomaly=any for the subset requiring attention. Dates are UTC milliseconds, until exclusive.',
     'tasks.read',
     'GET',
     'tasks',
@@ -780,6 +744,7 @@ export const adminOperations: AdminOperation[] = [
             'success',
             'failed',
             'canceled',
+            'running',
             'stale',
           ])
           .optional(),

@@ -587,7 +587,8 @@ for (const mode of MODES) {
       costCredits: 10,
     });
     assert.equal(task.userId, u);
-    assert.ok(JSON.parse(task.taskInfo!).creditId);
+    assert.ok(task.creditId);
+    assert.equal(task.taskInfo, null);
     assert.equal(await getBalance(u), 0);
     const tasks = await db()
       .select()

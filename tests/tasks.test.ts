@@ -7,6 +7,11 @@ import { after, test } from 'node:test';
 import { eq } from 'drizzle-orm';
 
 import { defineTaskType, taskTypes, type TaskType } from '../src/config/tasks';
+import {
+  groupTimeline,
+  stepOutcome,
+  type StepOutcome,
+} from '../src/lib/task-timeline';
 
 const dir = await mkdtemp(join(tmpdir(), 'task-center-'));
 Object.assign(process.env, {
@@ -71,6 +76,144 @@ const admin = async (
   assert.equal(response.status, 200, body.message);
   return body.data;
 };
+test('task titles distinguish the output and the run without replacing registered product names', async () => {
+  const { taskTitle, taskTypeLabel } = await import('../src/lib/task-labels');
+  const { getLocale, overwriteGetLocale } =
+    await import('../src/paraglide/runtime.js');
+  const first = 'item-a1234567';
+  assert.equal(taskTitle(first, 'ai', 'image'), 'Image generation · #a1234567');
+  assert.equal(taskTitle(first, type.key, 'image'), 'Test · #a1234567');
+  assert.notEqual(
+    taskTitle(first, 'ai', 'image'),
+    taskTitle('item-b1234567', 'ai', 'image')
+  );
+  overwriteGetLocale(() => 'zh');
+  try {
+    assert.equal(taskTypeLabel('ai'), '生成任务');
+    assert.equal(taskTypeLabel('ai', 'text'), '文本生成');
+    assert.equal(taskTypeLabel('ai', 'speech'), '语音合成');
+    assert.equal(taskTypeLabel('ai', 'video'), '视频生成');
+    assert.equal(taskTypeLabel('ai', 'music'), '音乐生成');
+    assert.equal(taskTypeLabel('ai', 'audio'), '音频生成');
+    assert.equal(taskTitle(first, 'ai', 'image'), '图片生成 · #a1234567');
+    assert.equal(taskTypeLabel('traffic_google_sync'), 'Google 流量同步');
+  } finally {
+    overwriteGetLocale(getLocale);
+  }
+});
+
+test('timeline separates the outcome of a step from the run status', () => {
+  const cases: [
+    string,
+    string,
+    Record<string, string | number>,
+    StepOutcome,
+  ][] = [
+    ['created', 'pending', {}, 'passed'],
+    ['received', 'accepted', {}, 'passed'],
+    ['input_review', 'accepted', { review: 'allow' }, 'passed'],
+    ['input_review', 'accepted', { review: 'disabled' }, 'skipped'],
+    ['input_review', 'accepted', {}, 'recorded'],
+    ['charged', 'accepted', {}, 'passed'],
+    ['provider_accepted', 'waiting', {}, 'passed'],
+    [
+      'submission_unknown',
+      'waiting',
+      { httpStatus: 503, errorCode: 'receipt_http' },
+      'unconfirmed',
+    ],
+    ['cost_review', 'waiting', {}, 'unconfirmed'],
+    ['callback_received', 'processing', {}, 'passed'],
+    ['result_received', 'processing', {}, 'passed'],
+    ['review_started', 'processing', {}, 'started'],
+    ['review_passed', 'processing', {}, 'passed'],
+    ['storage_started', 'processing', {}, 'started'],
+    ['storage_saved', 'processing', {}, 'passed'],
+    ['delivered', 'success', {}, 'passed'],
+    [
+      'poll_error',
+      'waiting',
+      { providerStatus: 'unknown', httpStatus: 502 },
+      'failed',
+    ],
+    ['failed', 'failed', { review: 'review_pending' }, 'failed'],
+    ['failed', 'failed', { review: 'block' }, 'failed'],
+    [
+      'poll',
+      'processing',
+      { httpStatus: 200, providerStatus: 'processing' },
+      'processing',
+    ],
+    ['poll', 'waiting', { httpStatus: 500 }, 'failed'],
+    ['poll', 'processing', { providerStatus: 'unknown' }, 'unconfirmed'],
+    ['progress', 'processing', { progress: 100 }, 'processing'],
+    ['custom_event', 'processing', {}, 'recorded'],
+    ['custom_event', 'processing', { errorCode: 'bad_input' }, 'failed'],
+    ['custom_event', 'processing', { httpStatus: 502 }, 'failed'],
+    ['custom_event', 'canceled', {}, 'canceled'],
+    ['custom_event', 'failed', {}, 'failed'],
+  ];
+  for (const [kind, status, detail, expected] of cases)
+    assert.equal(
+      stepOutcome({ kind, stage: 'generation', status }, detail),
+      expected,
+      kind
+    );
+});
+
+test('only equivalent consecutive polls collapse, without losing failures or first and last times', () => {
+  const events = [
+    { httpStatus: 200, attempt: 7, durationMs: 15, token: 'private' },
+    { httpStatus: 200, attempt: 6, durationMs: 22 },
+    { httpStatus: 503, reason: 'provider_error' },
+    { httpStatus: 503, reason: 'rate_limited' },
+    { httpStatus: 429, reason: 'rate_limited' },
+    { httpStatus: 200, providerStatus: 'processing' },
+    { httpStatus: 200, providerStatus: 'waiting' },
+  ].map((detail, i) => ({
+    id: 'id' + i,
+    kind: 'poll',
+    stage: 'poll',
+    status: 'processing',
+    detail,
+    createdAt: new Date(7000 - i * 1000).toISOString(),
+  }));
+  const groups = groupTimeline(events);
+  assert.deepEqual(
+    groups.map((g) => [g.count, g.outcome]),
+    [
+      [2, 'passed'],
+      [1, 'failed'],
+      [1, 'failed'],
+      [1, 'failed'],
+      [1, 'processing'],
+      [1, 'waiting'],
+    ]
+  );
+  assert.equal(groups[0].latest.createdAt, events[0].createdAt);
+  assert.equal(groups[0].firstAt, events[1].createdAt);
+  assert.equal(groups[0].detail.attempt, 7);
+  assert.ok(!('token' in groups[0].detail));
+  assert.doesNotMatch(JSON.stringify(groups), /private/);
+  const poll = { ...events[0], detail: null };
+  assert.equal(
+    groupTimeline([poll], { moderation: { input: 'allow' } })[0].outcome,
+    'passed'
+  );
+  assert.notEqual(groupTimeline([poll])[0].outcome, 'passed');
+  const failed = { ...poll, kind: 'failed', status: 'failed' };
+  assert.equal(
+    groupTimeline([failed], { errorCode: 'generation_failed' })[0].detail
+      .errorCode,
+    'generation_failed'
+  );
+  assert.equal(
+    groupTimeline([failed], { errorCode: 'https://private.invalid' })[0].detail
+      .errorCode,
+    undefined
+  );
+});
+
 test('generic lifecycle, safe fields, version guard, terminal idempotence and logs', async () => {
   assert.throws(() => defineTaskType({ ...type, parameterFields: ['apiKey'] }));
   assert.throws(() => tasks.beginTaskRequest({ typeKey: 'missing' }));
@@ -105,6 +248,10 @@ test('generic lifecycle, safe fields, version guard, terminal idempotence and lo
   await assert.rejects(tasks.failTask(run.id, 'failure'));
   const log = await admin('tasks_logs', { id: run.id });
   assert.equal(log.total, 5);
+  assert.deepEqual(
+    groupTimeline(log.items).map((group) => group.outcome),
+    ['passed', 'passed', 'processing', 'processing', 'passed']
+  );
   assert.doesNotMatch(JSON.stringify(log), /private/);
   assert.equal(
     log.items.find((e: any) => e.kind === 'poll').detail.httpStatus,
@@ -175,6 +322,14 @@ test('submitted AI tasks distinguish rejection, unknown submission and private c
     (await tasks.findTaskRun(unknown.taskId))?.anomaly,
     'submission_unknown'
   );
+  const unknownSteps = await ai.ownerTaskSteps(userId, unknown.taskId);
+  assert.deepEqual(
+    unknownSteps.map((item) => [item.step, item.outcome]),
+    [
+      ['submission', 'unconfirmed'],
+      ['acceptance', 'passed'],
+    ]
+  );
   const done = await submitModeratedTask(deps, {
     ...input,
     generate: async () => ({
@@ -183,8 +338,37 @@ test('submitted AI tasks distinguish rejection, unknown submission and private c
     }),
   });
   assert.equal(done.code, 'accepted');
+  const steps = await ai.ownerTaskSteps(userId, done.taskId);
+  assert.deepEqual(
+    steps.map((item) => [item.step, item.outcome]),
+    [
+      ['delivery', 'passed'],
+      ['output_review', 'passed'],
+      ['generation', 'passed'],
+      ['acceptance', 'passed'],
+    ]
+  );
+  for (const step of steps) {
+    assert.deepEqual(Object.keys(step).sort(), [
+      'createdAt',
+      'outcome',
+      'step',
+    ]);
+    assert.ok(Number.isFinite(Date.parse(step.createdAt)));
+  }
+  assert.deepEqual(await ai.ownerTaskSteps('another-owner', done.taskId), []);
   const data = await admin('tasks_get', { id: done.taskId });
   assert.equal(data.result.texts[0], 'private result');
+  assert.equal(data.legacy, undefined);
+  const byCode = await admin('tasks_list', {
+    search: '#' + done.taskId.slice(-8).toUpperCase(),
+  });
+  assert.deepEqual(
+    byCode.items.map((row: { id: string }) => row.id),
+    [done.taskId]
+  );
+  assert.equal(byCode.items[0].mediaType, 'text');
+  assert.equal((await admin('tasks_list', { search: '#________' })).total, 0);
   assert.deepEqual(data.parameters, { quality: 'high' });
   const limited = await admin('tasks_get', { id: done.taskId }, [
     'admin.tasks.read',
@@ -200,13 +384,12 @@ test('submitted AI tasks distinguish rejection, unknown submission and private c
     admin('tasks_logs', { id: done.taskId }, ['admin.tasks.read']),
     /Forbidden/
   );
-  const legacy = await admin('ai_tasks_list', {}, ['admin.ai-tasks.read']);
-  assert.equal(legacy.total, 2);
   assert.equal((await admin('tasks_list', { category: 'ai' })).total, 2);
   await db()
     .update(schema.aiTask)
     .set({ deletedAt: new Date() })
     .where(eq(schema.aiTask.id, done.taskId));
+  assert.deepEqual(await ai.ownerTaskSteps(userId, done.taskId), []);
   assert.equal((await admin('tasks_list', { category: 'ai' })).total, 1);
   await assert.rejects(
     admin('tasks_get', { id: done.taskId }),
@@ -264,32 +447,63 @@ test('AI reversals verify task ownership, preserve terminal state and settle onc
   );
   const logs = await admin('tasks_logs', { id: second.id });
   assert.equal(logs.items.filter((e: any) => e.kind === 'reversal').length, 1);
+  const limited = await admin('tasks_logs', { id: second.id }, [
+    'admin.tasks.logs',
+  ]);
+  const refund = groupTimeline(limited.items).find(
+    (g) => g.latest.kind === 'reversal'
+  );
+  assert.equal(refund?.latest.status, 'failed');
+  assert.equal(refund?.outcome, 'passed');
+  assert.equal(refund?.detail.credits, undefined);
+  assert.deepEqual(await ai.ownerTaskSteps(userId, second.id), []);
   await assert.rejects(
     ai.updateTask({ taskId: second.id, status: ai.AITaskStatus.SUCCESS })
   );
 });
-test('legacy tasks appear once with no invented event history and preserve AI-only access', async () => {
+test('only registered task operations and linked runs can be read or updated', async () => {
+  for (const name of ['ai_tasks_list', 'ai_tasks_get'])
+    assert.throws(() => findOperation(name), { status: 404 });
+  const id = 'detached-ai';
   await db().insert(schema.aiTask).values({
-    id: 'archived-ai',
+    id,
     userId,
     mediaType: 'text',
-    provider: 'old',
-    model: 'model',
+    provider: 'test',
+    model: 'fixture',
     prompt: 'private',
-    status: 'success',
+    status: 'processing',
+    scene: 'simple',
   });
-  const found = await admin('tasks_list', { search: 'archived-ai' });
-  assert.equal(found.total, 1);
-  assert.equal(found.items[0].legacy, true);
-  assert.equal((await admin('tasks_logs', { id: 'archived-ai' })).total, 0);
-  const old = await admin('ai_tasks_get', { id: 'archived-ai' }, [
-    'admin.ai-tasks.read',
-  ]);
-  assert.equal(old.prompt, undefined);
+  assert.equal((await admin('tasks_list', { search: id })).total, 0);
+  for (const operation of ['tasks_get', 'tasks_logs']) {
+    await assert.rejects(admin(operation, { id }), /Task not found/);
+  }
   await assert.rejects(
-    admin('ai_tasks_get', { id: 'archived-ai' }, ['admin.tasks.read']),
-    /Forbidden/
+    ai.updateTask({ taskId: id, status: ai.AITaskStatus.FAILED }),
+    /Missing task run/
   );
+  assert.equal(await ai.findTask(id, userId), undefined);
+  assert.equal(
+    (await ai.getTasks({ userId })).some((t) => t.id === id),
+    false
+  );
+  const task = await ai.findTask(id);
+  assert.equal(task?.status, 'processing');
+  assert.ok(task);
+  await assert.rejects(
+    ai.bindModeratedProviderTask(task, 'new-receipt'),
+    /Missing task run/
+  );
+  await assert.rejects(
+    ai.finishModeratedTask(task, {
+      failure: 'generation_failed',
+      stage: 'generation',
+    }),
+    /Missing task run/
+  );
+  assert.equal((await ai.findTask(id))?.status, 'processing');
+  assert.deepEqual(await ai.ownerTaskSteps(userId, id), []);
 });
 
 const adapter = {
@@ -404,7 +618,7 @@ test('background checks survive disconnect, retry a failed read, and share owner
     )
   );
   assert.equal(
-    (await ai.ownerTaskRows(userId, 'completed', 1, result.taskId)).length,
+    (await ai.ownerTaskRows(userId, 'success', 1, result.taskId)).length,
     1
   );
   assert.equal(submissions, 1);
@@ -606,6 +820,13 @@ test('provider rejection and generation safety failures retain only stable diagn
     const run = await tasks.findTaskRun(result.taskId);
     assert.equal(run?.errorCode, 'provider_' + stage + '_blocked');
     assert.equal(run?.stage, stage);
+    const steps = await ai.ownerTaskSteps(userId, result.taskId);
+    assert.equal(steps[0].step, stage);
+    assert.equal(steps[0].outcome, 'failed');
+    assert.doesNotMatch(
+      JSON.stringify(steps),
+      /private|policy|diagnostics|provider/i
+    );
     const events = await db()
       .select()
       .from(schema.taskEvent)
@@ -614,4 +835,271 @@ test('provider rejection and generation safety failures retain only stable diagn
     assert.match(summary, /content_policy/);
     assert.doesNotMatch(summary, /private-user-payload|private prompt/);
   }
+});
+
+test('failure checkpoints keep their real stage when a best-effort start event could not be recorded', async (t) => {
+  // A failed trace must never relabel a storage failure as a review failure.
+  await db().$client.execute(
+    "CREATE TRIGGER skip_trace BEFORE INSERT ON task_event WHEN NEW.kind IN ('result_received', 'storage_started') BEGIN SELECT RAISE(ABORT, 'missing trace'); END"
+  );
+  t.after(async () => {
+    await db().$client.execute('DROP TRIGGER skip_trace');
+  });
+  const stages = [];
+  for (const store of [false, true]) {
+    const result = await submitModeratedTask(
+      {
+        ...adapter,
+        storage: {
+          ...adapter.storage,
+          async putPrivate() {
+            throw new Error('fixture storage unavailable');
+          },
+        },
+      },
+      {
+        ...processing('fixture-stage'),
+        generate: async () => ({
+          status: 'success',
+          content: {
+            texts: [],
+            images: store
+              ? [{ mimeType: 'image/png', bytes: new Uint8Array([1]) }]
+              : [],
+          },
+        }),
+      }
+    );
+    assert.equal(result.code, 'accepted');
+    const log = await admin('tasks_logs', { id: result.taskId });
+    const [last] = groupTimeline(log.items);
+    assert.equal(last.outcome, 'failed');
+    assert.equal(last.detail.errorCode, 'result_unavailable');
+    const steps = await ai.ownerTaskSteps(userId, result.taskId);
+    assert.equal(steps[0].outcome, 'failed');
+    assert.equal(steps[0].step, last.latest.stage);
+    stages.push(last.latest.stage);
+  }
+  assert.deepEqual(stages, ['generation', 'storage']);
+});
+
+test('accepted user tasks include anomalies exactly once and never expose system or service jobs', async () => {
+  const key = 'poster_job';
+  const registered = taskTypes as TaskType[];
+  registered.push(defineTaskType({ key, category: 'design', name: 'Poster' }));
+  try {
+    const guest = 'poster-guest';
+    const service = 'poster-service';
+    await db()
+      .insert(schema.user)
+      .values([
+        {
+          id: guest,
+          type: 'guest',
+          email: 'guest@example.test',
+          name: 'Guest',
+        },
+        {
+          id: service,
+          type: 'api',
+          email: 'agent@example.test',
+          name: 'Agent',
+        },
+      ]);
+    const create = (userId?: string) =>
+      tasks.createTaskRun({ typeKey: key, userId, source: 'api' });
+    const succeeded = await create(userId);
+    const failed = await create(guest);
+    const waiting = await create(userId);
+    const overdue = await create(guest);
+    const canceled = await create(userId);
+    await tasks.completeTask(succeeded.id);
+    await tasks.failTask(failed.id, 'generation_failed');
+    await tasks.transitionTask(waiting.id, {
+      status: 'waiting',
+      anomaly: 'submission_unknown',
+    });
+    await db()
+      .update(schema.taskRun)
+      .set({ deadlineAt: new Date(0) })
+      .where(eq(schema.taskRun.id, overdue.id));
+    await tasks.cancelTask(canceled.id);
+
+    const internal = await tasks.createTaskRun({
+      typeKey: 'traffic_google_sync',
+      userId,
+      source: 'admin',
+    });
+    const scheduled = await tasks.createTaskRun({
+      typeKey: 'traffic_google_sync',
+      source: 'scheduler',
+    });
+    const unregistered = await create(userId);
+    const mismatch = await create(userId);
+    await db()
+      .update(schema.taskRun)
+      .set({ typeKey: 'unregistered' })
+      .where(eq(schema.taskRun.id, unregistered.id));
+    await db()
+      .update(schema.taskRun)
+      .set({ category: 'other' })
+      .where(eq(schema.taskRun.id, mismatch.id));
+    const hidden = [
+      internal,
+      scheduled,
+      unregistered,
+      mismatch,
+      await create(service),
+      await create(),
+    ];
+    for (const job of hidden) {
+      await tasks.failTask(job.id, 'task_failed');
+      assert.equal((await admin('tasks_list', { search: job.id })).total, 0);
+      for (const op of ['tasks_get', 'tasks_logs'])
+        await assert.rejects(admin(op, { id: job.id }), /Task not found/);
+    }
+    for (const owner of [userId, service])
+      await tasks.rejectTaskRequest(
+        tasks.beginTaskRequest({ typeKey: key, userId: owner }),
+        { stage: 'validation', reason: 'invalid_input' }
+      );
+    assert.equal(
+      (await admin('tasks_rejections', { typeKey: key })).occurrences,
+      1
+    );
+
+    const list = (input = {}) =>
+      admin('tasks_list', { typeKey: key, ...input });
+    const all = await list();
+    const items = (result: typeof all) =>
+      result.items.map((row: { id: string }) => row.id).sort();
+    const flagged = [failed.id, waiting.id, overdue.id].sort();
+    assert.deepEqual(
+      items(all),
+      [...flagged, canceled.id, succeeded.id].sort()
+    );
+    assert.deepEqual(
+      [
+        all.total,
+        all.success,
+        all.failed,
+        all.running,
+        all.canceled,
+        all.stale,
+        all.anomalous,
+      ],
+      [5, 1, 1, 2, 1, 1, 3]
+    );
+    assert.equal(all.groups.length, 1);
+    assert.equal(all.groups[0].total, all.total);
+    assert.equal(all.groups[0].anomalous, all.anomalous);
+    assert.deepEqual(items(await list({ anomaly: 'any' })), flagged);
+    assert.deepEqual(items(await list({ status: 'failed' })), [failed.id]);
+    assert.deepEqual(
+      items(await list({ status: 'running' })),
+      [waiting.id, overdue.id].sort()
+    );
+    assert.deepEqual(items(await list({ status: 'stale' })), [overdue.id]);
+    assert.deepEqual(
+      items(await list({ userType: 'guest' })),
+      [failed.id, overdue.id].sort()
+    );
+    assert.deepEqual(items(await list({ userType: 'user', anomaly: 'any' })), [
+      waiting.id,
+    ]);
+    assert.deepEqual(items(await list({ anomaly: 'submission_unknown' })), [
+      waiting.id,
+    ]);
+    assert.equal((await list({ page: 2, pageSize: 2 })).total, 5);
+  } finally {
+    registered.pop();
+  }
+});
+
+test('a system job with an AI result and a real owner cannot enter user history, previews or notices', async () => {
+  const registry = taskTypes as TaskType[];
+  const typeKey = 'scheduled_analysis';
+  registry.push(
+    defineTaskType({
+      key: typeKey,
+      category: 'ai',
+      name: 'Scheduled analysis',
+      logCategory: 'scheduled',
+    })
+  );
+  try {
+    const task = await ai.createTask({
+      userId,
+      typeKey,
+      mediaType: 'text',
+      model: 'fixture',
+      provider: 'test',
+      prompt: 'internal',
+      moderated: true,
+      moderationPolicy: 'off',
+    });
+    assert.equal((await admin('tasks_list', { search: task.id })).total, 0);
+    for (const filter of ['inbox', 'all', 'active'] as const)
+      assert.deepEqual(await ai.ownerTaskRows(userId, filter, 1, task.id), []);
+    assert.deepEqual(await ai.ownerTaskSteps(userId, task.id), []);
+    assert.equal(await ai.findTask(task.id, userId), undefined);
+    assert.equal(await ai.readTaskNotice(userId, task.id), false);
+    assert.equal(
+      (await admin('logs_list', { category: 'scheduled', q: task.id })).total,
+      1
+    );
+  } finally {
+    registry.pop();
+  }
+});
+
+test('submission pages are limited to same-origin registered paths and cannot be injected through options', async () => {
+  const { toolTaskEntry } = await import('../src/server/task-entry');
+  const path = '/events/winter-poster';
+  const entry = (referer?: string) =>
+    toolTaskEntry(
+      new Request('https://site.example/api/tools/poster', {
+        headers: referer ? { referer } : {},
+      }),
+      'winter-poster',
+      [path]
+    );
+  const accepted = entry(
+    'https://site.example' + path + '?token=hidden#private'
+  );
+  assert.equal(accepted.tool, 'winter-poster');
+  assert.equal(accepted.page, path);
+  for (const raw of [
+    undefined,
+    'malformed',
+    'https://other.example' + path,
+    'https://site.example/settings/profile',
+    'https://site.example' + path + '-copy',
+    'https://site.example/secret/abc',
+  ]) {
+    assert.equal(entry(raw).page, undefined);
+  }
+  const run = await tasks.createTaskRun({
+    id: 'event:poster.1_2',
+    typeKey: type.key,
+    userId,
+    entry: accepted,
+    source: 'tool',
+    parameters: { entry: { tool: 'spoof', page: '/secret' }, size: 'small' },
+  });
+  const list = await admin('tasks_list', { search: run.id });
+  const { taskReference } = await import('../src/lib/task-labels');
+  const byReference = await admin('tasks_list', {
+    search: taskReference(run.id),
+  });
+  assert.equal(byReference.items[0]?.id, run.id);
+  assert.deepEqual(list.items[0].entry, accepted);
+  assert.equal(list.items[0].parameters, undefined);
+  const detail = await admin('tasks_get', { id: run.id });
+  assert.deepEqual(detail.entry, accepted);
+  assert.deepEqual(detail.parameters, { size: 'small' });
+  assert.doesNotMatch(
+    JSON.stringify([list, detail, run]),
+    /spoof|secret|hidden|token=|#private/
+  );
 });

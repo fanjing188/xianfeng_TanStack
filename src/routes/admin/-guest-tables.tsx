@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useRouteContext } from '@tanstack/react-router';
 import { Ellipsis, Search } from 'lucide-react';
 
 import { useCurrentLocale } from '@/core/i18n/navigation';
+import { taskReferencePattern } from '@/config/tasks';
 import { localizeBilingualText } from '@/lib/activity-admin';
+import { taskReference } from '@/lib/task-labels';
 import { formatDateTime } from '@/lib/time';
 import { m } from '@/paraglide/messages.js';
 import { Badge } from '@/components/ui/badge';
@@ -139,10 +141,12 @@ export function AttemptsTable({
   busy: boolean;
 }) {
   const locale = useCurrentLocale();
+  const { sections } = useRouteContext({ from: '/admin' });
+  const canReadTasks = sections.includes('/tasks');
   const [status, setStatus] = useState('');
 
   const [search, setSearch] = useState('');
-  const query = search.trim().toLowerCase();
+  const query = search.trim().toLowerCase().replace(taskReferencePattern, '$1');
   const rows = data.attempts.filter(
     (row) =>
       (!status || row.state === status) &&
@@ -244,6 +248,7 @@ export function AttemptsTable({
       >
         {rows.map((row) => {
           const state = statuses[row.state as keyof typeof statuses];
+          const canOpenTask = canReadTasks && !!row.taskStatus;
           return (
             <TableRow key={row.id}>
               <TableCell>{formatDateTime(row.created)}</TableCell>
@@ -273,17 +278,18 @@ export function AttemptsTable({
                   </div>
                 )}
                 <div className="flex items-center">
-                  {row.taskStatus ? (
+                  {canOpenTask ? (
                     <Link
-                      to="/admin/ai-tasks"
+                      to="/admin/tasks"
+                      search={{ taskId: row.id }}
                       className="text-muted-foreground font-mono text-xs underline-offset-4 hover:underline"
                       title={row.id}
                     >
-                      {short(row.id)}
+                      {taskReference(row.id)}
                     </Link>
                   ) : (
                     <code className="text-muted-foreground text-xs">
-                      {short(row.id)}
+                      {row.taskStatus ? taskReference(row.id) : short(row.id)}
                     </code>
                   )}
                   <CopyButton value={row.id} />
@@ -313,7 +319,7 @@ export function AttemptsTable({
                 )}
               </TableCell>
               <TableCell>
-                {(row.taskStatus || row.keys.length > 0) && (
+                {(canOpenTask || row.keys.length > 0) && (
                   <DropdownMenu>
                     <DropdownMenuTrigger
                       render={
@@ -327,10 +333,15 @@ export function AttemptsTable({
                       <Ellipsis />
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      {row.taskStatus && (
+                      {canOpenTask && (
                         <DropdownMenuItem
                           nativeButton={false}
-                          render={<Link to="/admin/ai-tasks" />}
+                          render={
+                            <Link
+                              to="/admin/tasks"
+                              search={{ taskId: row.id }}
+                            />
+                          }
                         >
                           {m['guest.admin.view_tasks']()}
                         </DropdownMenuItem>

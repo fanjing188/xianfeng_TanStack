@@ -26,7 +26,10 @@ interface TimelineEvent {
   at: string;
   kind: string;
   detail: Detail;
-  ref?: { type: 'order' | 'subscription' | 'credit' | 'ticket'; id: string };
+  ref?: {
+    type: 'order' | 'subscription' | 'credit' | 'ticket' | 'task';
+    id: string;
+  };
   href?: string;
 }
 
@@ -302,6 +305,17 @@ function EventRow({
         <Link
           to="/admin/credits"
           search={{ search: eventRef.id }}
+          target="_blank"
+          className={className}
+        >
+          {children}
+        </Link>
+      );
+    case 'task':
+      return (
+        <Link
+          to="/admin/tasks"
+          search={{ taskId: eventRef.id }}
           target="_blank"
           className={className}
         >

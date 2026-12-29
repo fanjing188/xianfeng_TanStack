@@ -39,7 +39,7 @@ after(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-test('guest overview preserves legacy data and joins daily quotas, tasks, and verified emails', async () => {
+test('guest overview joins daily quotas, task origins and verified emails by owner', async () => {
   const date = new Date();
   const utcDate = date.toISOString().slice(0, 10);
   const zone =
@@ -236,10 +236,33 @@ test('guest overview preserves legacy data and joins daily quotas, tasks, and ve
         ...task,
         id: 'task-complete',
         status: 'success',
-        options: '{"tool":"fixture-tool","private":"private input"}',
+        options: '{"tool":"untrusted-option","private":"private input"}',
       },
       { ...task, id: 'task-paid', status: 'pending', options: '{malformed' },
     ]);
+
+  await db()
+    .insert(schema.taskRun)
+    .values(
+      ['task-complete', 'task-paid'].map((id) => ({
+        id,
+        userId: 'guest-bound',
+        requestId: 'req-' + id,
+        category: 'ai',
+        typeKey: 'ai',
+        status: id === 'task-complete' ? 'success' : 'pending',
+        stage: 'submission',
+        createdAt: new Date(created),
+        updatedAt: new Date(created),
+        version: 0,
+        parameters:
+          id === 'task-complete'
+            ? JSON.stringify({
+                entry: { tool: 'fixture-tool', page: '/tools/fixture' },
+              })
+            : '{malformed',
+      }))
+    );
 
   const request = (bearer?: string) =>
     new Request('http://localhost:3000/api/admin/guest', {

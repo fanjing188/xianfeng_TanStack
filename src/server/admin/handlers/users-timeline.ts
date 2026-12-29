@@ -9,11 +9,11 @@ import {
   isNull,
   lte,
   ne,
-  or,
   sql,
 } from 'drizzle-orm';
 
 import { db } from '@/core/db';
+import { visibleUserRun } from '@/core/tasks/visibility';
 import { getAdminPanelPath } from '@/config/admin-panel';
 import {
   aiTask,
@@ -135,11 +135,9 @@ export async function GET({ request, actor }: AdminHandlerContext) {
     const access = userRecordAccess(actor);
     const visibleAi = and(
       isNull(aiTask.deletedAt),
-      isNull(taskRun.deletedAt),
-      or(
-        isNull(taskRun.id),
-        and(eq(taskRun.category, 'ai'), eq(taskRun.userId, aiTask.userId))
-      )
+      visibleUserRun(),
+      eq(taskRun.category, 'ai'),
+      eq(taskRun.userId, aiTask.userId)
     );
 
     const [
@@ -327,7 +325,8 @@ export async function GET({ request, actor }: AdminHandlerContext) {
               ...(access.credits ? { cost: aiTask.costCredits } : {}),
             })
             .from(aiTask)
-            .leftJoin(taskRun, eq(taskRun.id, aiTask.id))
+            .innerJoin(taskRun, eq(taskRun.id, aiTask.id))
+            .innerJoin(user, eq(taskRun.userId, user.id))
             .where(
               and(eq(aiTask.userId, userId), visibleAi, from(aiTask.createdAt))
             )
@@ -344,7 +343,8 @@ export async function GET({ request, actor }: AdminHandlerContext) {
               model: aiTask.model,
             })
             .from(aiTask)
-            .leftJoin(taskRun, eq(taskRun.id, aiTask.id))
+            .innerJoin(taskRun, eq(taskRun.id, aiTask.id))
+            .innerJoin(user, eq(taskRun.userId, user.id))
             .where(
               and(
                 eq(aiTask.userId, userId),

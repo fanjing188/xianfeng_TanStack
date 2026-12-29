@@ -99,7 +99,7 @@ function classifyPath(
       const rules: [boolean, string[]][] = [
         [enabled.trafficAnalytics, ['/api/admin/analytics/traffic']],
         [enabled.googleTrafficSync, ['/api/admin/analytics/traffic/google']],
-        [enabled.ai, ['/api/admin/ai-tasks']],
+        [false, ['/api/admin/ai-tasks']],
         [enabled.tasks, ['/api/admin/tasks']],
         [billing, ['/api/admin/orders', '/api/admin/subscriptions']],
         [billing && credits, ['/api/admin/pack-promos']],
@@ -149,7 +149,7 @@ function classifyPath(
     );
     const sections: [boolean, string[]][] = [
       [enabled.trafficAnalytics, ['/traffic']],
-      [enabled.tasks || enabled.ai, ['/ai-tasks']],
+      [false, ['/ai-tasks']],
       [enabled.tasks, ['/tasks']],
       [tickets, ['/tickets']],
       [credits, ['/credits', '/rewards']],

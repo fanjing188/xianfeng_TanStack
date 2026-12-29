@@ -29,7 +29,7 @@ const adminSections = [
   ['', ['payments.read']],
   ['/activities', []],
   ['/traffic', ['analytics.traffic.read']],
-  ['/ai-tasks', ['tasks.read']],
+  ['/tasks', ['tasks.read']],
   ['/users', ['users.read']],
   ['/invite-codes', ['invite_codes.read']],
   ['/roles', ['roles.read']],
@@ -57,7 +57,6 @@ function allowedAdminSections(
     .filter(
       ([path, permissions]) =>
         sitePathAccess(panel + path, capabilities, panel) === 'allowed' &&
-        (path !== '/ai-tasks' || capabilities.tasks) &&
         (path === '/activities'
           ? activity.some((key) => key.endsWith('.read'))
           : matchAnyPermission(
@@ -114,6 +113,20 @@ export async function resolveAdminPage(request: Request, pathname: string) {
       deleteCategories:
         sections.includes('/categories') &&
         matchPermission('admin.categories.delete', codes),
+    },
+    taskAccess: {
+      scope: [
+        'users.read',
+        'guest.read',
+        'credits.read',
+        'tasks.content',
+        'tasks.logs',
+        'tasks.rejections',
+      ]
+        .map((code) => Number(matchPermission('admin.' + code, codes)))
+        .join(''),
+      logs: matchPermission('admin.tasks.logs', codes),
+      rejections: matchPermission('admin.tasks.rejections', codes),
     },
   };
 }

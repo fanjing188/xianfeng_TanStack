@@ -1,19 +1,20 @@
 import { tDynamic } from '@/core/i18n/dynamic';
-import { getTaskType } from '@/config/tasks';
+import { localizeBilingualText } from '@/lib/activity-admin';
+import type { TaskEntry } from '@/lib/task-entry';
 import { formatDateTime } from '@/lib/time';
-import { getLocale } from '@/paraglide/runtime.js';
+import { getLocale as getUiLocale } from '@/paraglide/runtime.js';
+
+export { taskTypeLabel } from '@/lib/task-labels';
 
 export const taskLabel = (key: string) => tDynamic('admin.tasks.' + key);
+
+export const campaignLabel = (name: string) =>
+  localizeBilingualText(name, getUiLocale());
 
 export function taskCodeLabel(code: string | null | undefined) {
   if (!code) return '—';
   const label = taskLabel(code);
   return label === 'admin.tasks.' + code ? code : label;
-}
-
-export function taskTypeLabel(key: string) {
-  const type = getTaskType(key);
-  return type?.names?.[getLocale()] ?? type?.name ?? key;
 }
 
 export function taskDate(date: string | null | undefined) {
@@ -42,6 +43,8 @@ export type TaskRow = {
   name?: string | null;
   typeKey: string;
   category: string;
+  source: string | null;
+  entry?: TaskEntry;
   providerTaskId: string | null;
   provider: string | null;
   model: string | null;
@@ -80,7 +83,7 @@ const STATUS_STYLES: Record<TaskStatus, string> = {
   processing: 'bg-blue-500/12 text-blue-800 dark:text-blue-300',
   waiting: 'bg-blue-500/12 text-blue-800 dark:text-blue-300',
   success: 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300',
-  failed: 'bg-destructive/10 text-destructive',
+  failed: 'bg-destructive/10 text-destructive dark:text-red-300',
   canceled: 'bg-muted text-muted-foreground',
 };
 

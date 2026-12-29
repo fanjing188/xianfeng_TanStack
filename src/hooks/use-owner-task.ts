@@ -1,8 +1,10 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 
 import { useSession } from '@/core/auth/client';
-import { getTaskType } from '@/config/tasks';
 import { apiGet } from '@/lib/api-client';
+import type { PublicTaskEntry } from '@/lib/task-entry';
+import { taskTitle } from '@/lib/task-labels';
+import type { OwnerTaskStep } from '@/lib/task-timeline';
 import { m } from '@/paraglide/messages.js';
 import { useVisitor } from '@/hooks/use-visitor';
 
@@ -13,9 +15,12 @@ export type OwnerTask = {
   progress?: number;
   receiptPending?: boolean;
   typeKey?: string;
+  mediaType?: string;
+  entry?: PublicTaskEntry;
   createdAt?: string;
   finishedAt?: string;
   result?: { texts?: string[]; images: { url: string; mimeType?: string }[] };
+  steps?: OwnerTaskStep[];
   failure?: string;
   failureMessage?: string;
 };
@@ -29,7 +34,7 @@ export function useTaskIdentity() {
   return session?.user?.id ?? (visitor.data?.active ? 'guest' : undefined);
 }
 export function taskLabel(task: OwnerTask) {
-  return getTaskType(task.typeKey ?? 'ai')?.name ?? m['jobs.details']();
+  return taskTitle(task.taskId, task.typeKey, task.mediaType);
 }
 export function taskPhase(task: OwnerTask) {
   if (task.receiptPending) return m['jobs.pending']();

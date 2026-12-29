@@ -126,6 +126,22 @@ await db()
     }))
   );
 await db()
+  .insert(schema.taskRun)
+  .values(
+    owners.map((userId) => ({
+      id: 'ai-' + userId,
+      requestId: 'run-' + userId,
+      userId,
+      typeKey: 'ai',
+      category: 'ai',
+      stage: 'delivery',
+      status: 'success',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      version: 1,
+    }))
+  );
+await db()
   .insert(schema.subscription)
   .values(
     owners.map((userId) => ({
@@ -249,7 +265,6 @@ test('order lists, task lists and rejections distinguish registered and guest ow
     'subscriptions_list',
     'tickets_list',
     'tasks_list',
-    'ai_tasks_list',
     'tasks_rejections',
   ]) {
     const guests = await admin(operation, { userType: 'guest' });
@@ -341,19 +356,17 @@ test('guest identity is available in user, ticket and task details', async () =>
   const { ticket } = await admin('tickets_get', { id: 'ticket-guest-owner' });
   assert.equal(ticket.userType, 'guest');
   assert.equal(ticket.guestEmail, guestEmail);
-  for (const operation of ['tasks_get', 'ai_tasks_get']) {
-    const task = await admin(operation, { id: 'ai-guest-owner' });
-    assert.equal(task.userType, 'guest');
-    assert.equal(task.guestEmail, guestEmail);
-    assert.equal(task.email, guestEmail);
+  const task = await admin('tasks_get', { id: 'ai-guest-owner' });
+  assert.equal(task.userType, 'guest');
+  assert.equal(task.guestEmail, guestEmail);
+  assert.equal(task.email, guestEmail);
 
-    const limited = await admin(operation, { id: 'ai-guest-owner' }, [
-      operation === 'ai_tasks_get' ? 'admin.ai-tasks.read' : 'admin.tasks.read',
-    ]);
-    assert.equal(limited.userType, 'guest');
-    assert.equal(limited.guestEmail, undefined);
-    assert.equal(limited.email, undefined);
-  }
+  const limited = await admin('tasks_get', { id: 'ai-guest-owner' }, [
+    'admin.tasks.read',
+  ]);
+  assert.equal(limited.userType, 'guest');
+  assert.equal(limited.guestEmail, undefined);
+  assert.equal(limited.email, undefined);
 });
 
 test('user list, totals and timeline respect separate read grants and revocation', async () => {

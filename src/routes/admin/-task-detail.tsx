@@ -1,11 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ChevronRight, Copy } from 'lucide-react';
+import { useRouteContext } from '@tanstack/react-router';
+import { Copy } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { getTaskType } from '@/config/tasks';
 import { apiGet, type PageResult } from '@/lib/api-client';
 import { safeTaskFields } from '@/lib/task-fields';
+import { taskEntryLabel, taskTitle } from '@/lib/task-labels';
+import { groupTimeline, type TaskLogEvent } from '@/lib/task-timeline';
 import { m } from '@/paraglide/messages.js';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,7 +21,9 @@ import {
 import { GuestBadge, UserCell } from '@/components/user-cell';
 
 import { CopyButton } from './-copy-button';
+import { TaskEventRow } from './-task-event';
 import {
+  campaignLabel,
   taskCodeLabel,
   taskDate,
   taskDuration,
@@ -26,12 +31,10 @@ import {
   TaskStatusBadge,
   taskTypeLabel,
   type TaskRow,
-  type TaskStatus,
 } from './-task-shared';
 
 type TaskDetail = TaskRow & {
   businessId: string | null;
-  source: string | null;
   startedAt: string | null;
   finishedAt: string | null;
   deadlineAt: string | null;
@@ -42,50 +45,23 @@ type TaskDetail = TaskRow & {
   netCredits?: number | null;
   prompt?: string;
   result?: { texts: string[]; images: { url: string; mimeType: string }[] };
-  legacy?: boolean;
 };
-
-type TaskEvent = {
-  id: string;
-  kind: string;
-  stage: string;
-  status: TaskStatus;
-  detail: Record<string, unknown> | null;
-  createdAt: string;
-};
-
-type EventGroup = { latest: TaskEvent; firstAt: string; count: number };
-
-function groupTimeline(events: TaskEvent[]) {
-  const groups: EventGroup[] = [];
-  for (const event of events) {
-    const prior = groups.at(-1);
-    if (
-      prior &&
-      (event.kind === 'poll' || event.kind.startsWith('poll_')) &&
-      event.kind === prior.latest.kind &&
-      event.stage === prior.latest.stage &&
-      event.status === prior.latest.status
-    ) {
-      prior.firstAt = event.createdAt;
-      prior.count += 1;
-    } else {
-      groups.push({ latest: event, firstAt: event.createdAt, count: 1 });
-    }
-  }
-  return groups;
-}
 
 function DetailSection({
   title,
+  aside,
   children,
 }: {
   title: string;
+  aside?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="min-w-0 space-y-3 rounded-xl border p-4">
-      <h3 className="font-semibold">{title}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">{title}</h3>
+        {aside}
+      </div>
       {children}
     </section>
   );
@@ -116,19 +92,20 @@ function IdField({ title, value }: { title: string; value?: string | null }) {
 }
 
 function TaskTimeline({
-  id,
+  task,
   viewer,
   refreshMs,
 }: {
-  id: string;
+  task: TaskDetail;
   viewer: string;
   refreshMs: number | false;
 }) {
+  const { id } = task;
   const query = useInfiniteQuery({
     queryKey: ['admin-task-logs', viewer, id],
     initialPageParam: 1,
     queryFn: ({ pageParam, signal }) =>
-      apiGet<PageResult<TaskEvent> & { legacy?: boolean }>(
+      apiGet<PageResult<TaskLogEvent>>(
         '/api/admin/tasks/' +
           encodeURIComponent(id) +
           '/logs?page=' +
@@ -150,11 +127,23 @@ function TaskTimeline({
       )
     ).values()
   );
-  const groups = groupTimeline(events);
-  const legacy = query.data?.pages[0]?.legacy;
+  const groups = query.isSuccess ? groupTimeline(events, task) : [];
 
   return (
-    <DetailSection title={m['admin.tasks.timeline']()}>
+    <DetailSection
+      title={m['admin.tasks.timeline']()}
+      aside={
+        <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+          {m['admin.tasks.run_status']()}
+          <TaskStatusBadge status={task.status} />
+        </span>
+      }
+    >
+      {task.status === 'waiting' && task.stage === 'callback' && (
+        <p className="text-muted-foreground text-sm">
+          {m['admin.tasks.callback']()}
+        </p>
+      )}
       {query.isPending && <p role="status">{m['admin.tasks.loading']()}</p>}
       {query.isError && (
         <div className="space-y-2">
@@ -167,89 +156,14 @@ function TaskTimeline({
         </div>
       )}
       {query.isSuccess && !events.length && (
-        <p className="text-muted-foreground">
-          {legacy
-            ? m['admin.tasks.timeline_legacy']()
-            : m['admin.tasks.no_logs']()}
-        </p>
+        <p className="text-muted-foreground">{m['admin.tasks.no_logs']()}</p>
       )}
-      <ol className="ml-1.5 space-y-4 border-s pl-4 empty:hidden">
-        {groups.map(({ latest: event, firstAt, count }) => {
-          const detail = safeTaskFields(event.detail);
-          return (
-            <li
-              key={event.id}
-              className="before:bg-muted-foreground relative [overflow-wrap:anywhere] before:absolute before:top-2 before:-left-[21px] before:size-2 before:rounded-full"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-medium">
-                  {['created', 'charged', 'progress'].includes(event.kind)
-                    ? taskLabel('event_' + event.kind)
-                    : taskCodeLabel(event.kind)}
-                </p>
-                {['success', 'failed', 'canceled'].includes(event.status) && (
-                  <TaskStatusBadge status={event.status} />
-                )}
-              </div>
-              <p className="text-muted-foreground mt-1 text-xs">
-                {taskCodeLabel(event.stage)} ·{' '}
-                {count > 1
-                  ? m['admin.tasks.occurrences']() + ' ' + count
-                  : taskDate(event.createdAt)}
-              </p>
-              {count > 1 && (
-                <p className="text-muted-foreground mt-1 flex flex-wrap gap-x-3 text-xs">
-                  <span>
-                    {m['admin.tasks.first_event']()} {taskDate(firstAt)}
-                  </span>
-                  <span>
-                    {m['admin.tasks.last_event']()} {taskDate(event.createdAt)}
-                  </span>
-                </p>
-              )}
-              <details
-                className="group mt-2"
-                open={
-                  event.kind === 'failed' || event.kind === 'submission_unknown'
-                }
-              >
-                <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-xs font-medium hover:underline [&::-webkit-details-marker]:hidden">
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="size-3.5 group-open:rotate-90"
-                  />
-                  {count > 1
-                    ? m['admin.tasks.latest_fields']()
-                    : m['admin.tasks.technical_fields']()}
-                </summary>
-                <dl className="bg-muted mt-2 space-y-2 rounded-md p-3">
-                  <Field title={m['admin.tasks.status_at_event']()}>
-                    {taskCodeLabel(event.status)}
-                  </Field>
-                  {Object.entries(detail).map(([key, value]) => (
-                    <Field
-                      key={key}
-                      title={taskCodeLabel(
-                        key === 'reason' ? 'failure_reason' : key
-                      )}
-                    >
-                      <code>
-                        {typeof value === 'string' &&
-                        ['reason', 'source', 'review', 'errorCode'].includes(
-                          key
-                        )
-                          ? taskCodeLabel(value)
-                          : String(value)}
-                      </code>
-                    </Field>
-                  ))}
-                </dl>
-              </details>
-            </li>
-          );
-        })}
+      <ol aria-label={m['admin.tasks.timeline']()} className="empty:hidden">
+        {groups.map((group) => (
+          <TaskEventRow key={group.latest.id} group={group} />
+        ))}
       </ol>
-      {query.hasNextPage && (
+      {query.isSuccess && query.hasNextPage && (
         <Button
           size="sm"
           variant="outline"
@@ -395,7 +309,7 @@ function RunDetails({ data }: { data: TaskDetail }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4 md:col-start-1 md:row-start-1">
       <DetailSection title={m['admin.tasks.info']()}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
@@ -414,7 +328,7 @@ function RunDetails({ data }: { data: TaskDetail }) {
             value={data.requestId}
           />
           <Field title={m['admin.tasks.typeKey']()}>
-            {taskTypeLabel(data.typeKey)}
+            {taskTypeLabel(data.typeKey, data.mediaType)}
           </Field>
           <Field title={m['admin.tasks.category']()}>
             {taskCodeLabel(data.category)}
@@ -435,8 +349,28 @@ function RunDetails({ data }: { data: TaskDetail }) {
             )}
           </Field>
           <Field title={m['admin.tasks.source']()}>
-            {taskCodeLabel(data.source)}
+            {data.entry
+              ? taskEntryLabel(data.entry)
+              : data.source
+                ? taskCodeLabel(data.source)
+                : m['admin.tasks.entry_unknown']()}
           </Field>
+          {data.entry && (
+            <Field title={m['admin.tasks.submitted_from']()}>
+              {data.entry.page ?? m['admin.tasks.page_unknown']()}
+            </Field>
+          )}
+          {data.entry?.campaign && (
+            <>
+              <Field title={m['admin.tasks.campaign']()}>
+                {campaignLabel(data.entry.campaign.name)}
+              </Field>
+              <IdField
+                title={m['admin.tasks.campaign_id']()}
+                value={data.entry.campaign.id}
+              />
+            </>
+          )}
           <IdField
             title={m['admin.tasks.business_id']()}
             value={data.businessId}
@@ -518,18 +452,19 @@ function RunDetails({ data }: { data: TaskDetail }) {
 }
 
 function TaskDetailContent({
-  task,
+  taskId,
   viewer,
   refreshMs,
 }: {
-  task: TaskRow;
+  taskId: string;
   viewer: string;
   refreshMs: number | false;
 }) {
+  const { taskAccess } = useRouteContext({ from: '/admin/tasks' });
   const query = useQuery({
-    queryKey: ['admin-task', viewer, task.id],
+    queryKey: ['admin-task', viewer, taskId],
     queryFn: ({ signal }) =>
-      apiGet<TaskDetail>('/api/admin/tasks/' + encodeURIComponent(task.id), {
+      apiGet<TaskDetail>('/api/admin/tasks/' + encodeURIComponent(taskId), {
         signal,
       }),
     refetchInterval: refreshMs,
@@ -537,75 +472,81 @@ function TaskDetailContent({
     gcTime: 0,
     retry: false,
   });
-  const data = query.data;
-  if (query.isError) {
-    return (
-      <div className="space-y-2 px-4 sm:px-6">
-        <p role="alert" className="text-destructive">
-          {m['admin.tasks.error']()}
-        </p>
-        <Button size="sm" variant="outline" onClick={() => query.refetch()}>
-          {m['admin.tasks.refresh']()}
-        </Button>
-      </div>
-    );
-  }
-  if (!data)
-    return (
-      <p role="status" className="px-4 sm:px-6">
-        {m['admin.tasks.loading']()}
-      </p>
-    );
+  const data = query.isError ? undefined : query.data;
   return (
-    <div className="grid min-h-0 gap-4 overflow-y-auto px-4 pb-6 sm:px-6 md:grid-cols-2">
-      <RunDetails data={data} />
-      <div className="min-w-0 space-y-4">
-        <TaskTimeline id={data.id} viewer={viewer} refreshMs={refreshMs} />
-        {data.category === 'ai' && <AiDetails data={data} />}
-      </div>
-    </div>
+    <>
+      <SheetHeader className="shrink-0 border-b pr-14 sm:px-6">
+        <SheetTitle className="text-lg font-semibold wrap-anywhere">
+          {data
+            ? taskTitle(data.id, data.typeKey, data.mediaType)
+            : m['admin.tasks.detail']()}
+        </SheetTitle>
+        <SheetDescription className="[overflow-wrap:anywhere]">
+          {data &&
+            [m['admin.tasks.detail'](), data.provider, data.model]
+              .filter(Boolean)
+              .join(' · ')}
+        </SheetDescription>
+      </SheetHeader>
+      {query.isError ? (
+        <div className="space-y-2 px-4 sm:px-6">
+          <p role="alert" className="text-destructive">
+            {m['admin.tasks.error']()}
+          </p>
+          <Button size="sm" variant="outline" onClick={() => query.refetch()}>
+            {m['admin.tasks.refresh']()}
+          </Button>
+        </div>
+      ) : !data ? (
+        <p role="status" className="px-4 sm:px-6">
+          {m['admin.tasks.loading']()}
+        </p>
+      ) : (
+        <div className="grid min-h-0 gap-4 overflow-y-auto px-4 pb-6 sm:px-6 md:grid-cols-2">
+          <div className="contents min-w-0 md:col-start-2 md:row-start-1 md:block md:space-y-4">
+            {taskAccess.logs ? (
+              <TaskTimeline task={data} viewer={viewer} refreshMs={refreshMs} />
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                {m['admin.tasks.logs_restricted']()}
+              </p>
+            )}
+            {data.category === 'ai' && (
+              <div className="order-last min-w-0 space-y-4">
+                <AiDetails data={data} />
+              </div>
+            )}
+          </div>
+          <RunDetails data={data} />
+        </div>
+      )}
+    </>
   );
 }
 
 export function TaskDetailSheet({
-  task,
+  taskId,
   viewer,
   refreshMs,
   onClose,
 }: {
-  task?: TaskRow;
+  taskId?: string;
   viewer?: string;
   refreshMs: number | false;
   onClose: () => void;
 }) {
   return (
     <Sheet
-      open={!!task && !!viewer}
+      open={!!taskId && !!viewer}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
     >
       <SheetContent className="data-[side=right]:w-full data-[side=right]:sm:max-w-3xl data-[side=right]:lg:max-w-4xl">
-        <SheetHeader className="shrink-0 border-b pr-14 sm:px-6">
-          <SheetTitle className="text-lg font-semibold">
-            {m['admin.tasks.detail']()}
-          </SheetTitle>
-          <SheetDescription className="[overflow-wrap:anywhere]">
-            {task &&
-              [
-                taskTypeLabel(task.typeKey),
-                task.provider,
-                task.model,
-                task.mediaType,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-          </SheetDescription>
-        </SheetHeader>
-        {task && viewer && (
+        {taskId && viewer && (
           <TaskDetailContent
-            key={task.id}
-            task={task}
+            key={taskId}
+            taskId={taskId}
             viewer={viewer}
             refreshMs={refreshMs}
           />

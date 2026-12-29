@@ -9,6 +9,7 @@ import {
   eq,
   gte,
   inArray,
+  isNull,
   like,
   lt,
   lte,
@@ -30,6 +31,7 @@ import { getEmailProvider } from '@/core/auth';
 import { db } from '@/core/db';
 import { atomic, AtomicGuardError, guard } from '@/core/db/atomic';
 import { row } from '@/core/guest-ledger';
+import { visibleUserRun } from '@/core/tasks/visibility';
 import {
   aiTask,
   guestIdentity,
@@ -40,6 +42,7 @@ import {
   promotionReservation as res,
   riskEvent,
   riskRule,
+  taskRun,
   user,
 } from '@/config/db/schema';
 import { getAllConfigs } from '@/modules/config/service';
@@ -50,20 +53,9 @@ import {
   policySchema,
 } from '@/lib/guest-policy';
 import { respData, respErr } from '@/lib/resp';
+import { readTaskEntry } from '@/lib/task-entry';
 
 import type { AdminHandlerContext } from '../types';
-
-function taskTool(options: string | null): string | null {
-  if (!options) return null;
-  try {
-    const tool: unknown = JSON.parse(options)?.tool;
-    return typeof tool === 'string' && /^[a-z0-9_-]{1,96}$/i.test(tool)
-      ? tool
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 async function dailyCampaignUsage(ids: string[], today: string) {
   const budgets = new Map<string, typeof promotionBudget.$inferSelect>();
@@ -230,7 +222,7 @@ export async function GET() {
     .where(and(eq(order.status, 'paid'), eq(user.type, 'guest')));
   type Recent = {
     reservation: typeof res.$inferSelect;
-    options: string | null;
+    parameters: string | null;
     model: string | null;
     taskStatus: string | null;
     guestEmail: string | null;
@@ -238,18 +230,35 @@ export async function GET() {
   const recent = await db()
     .select({
       reservation: res,
-      options: aiTask.options,
+      parameters: taskRun.parameters,
       model: aiTask.model,
       taskStatus: aiTask.status,
       guestEmail: guestIdentity.email,
     })
     .from(res)
-    .leftJoin(aiTask, eq(res.id, aiTask.id))
+    .leftJoin(user, eq(res.owner, user.id))
+    .leftJoin(
+      taskRun,
+      and(
+        eq(res.id, taskRun.id),
+        eq(res.owner, taskRun.userId),
+        eq(taskRun.category, 'ai'),
+        visibleUserRun()
+      )
+    )
+    .leftJoin(
+      aiTask,
+      and(
+        eq(taskRun.id, aiTask.id),
+        eq(taskRun.userId, aiTask.userId),
+        isNull(aiTask.deletedAt)
+      )
+    )
     .leftJoin(guestIdentity, eq(res.owner, guestIdentity.id))
     .orderBy(desc(res.created))
     .limit(50);
   const attempts = recent.map(
-    ({ reservation: r, options, model, taskStatus, guestEmail }: Recent) => {
+    ({ reservation: r, parameters, model, taskStatus, guestEmail }: Recent) => {
       const keys = JSON.parse(r.data)
         .counters.map(
           ([key]: [string]) => key.match(/(?:ip|device):[a-f0-9-]+$/)?.[0]
@@ -263,7 +272,7 @@ export async function GET() {
         cost: r.cost,
         campaign: r.campaign,
         keys,
-        tool: taskTool(options),
+        tool: readTaskEntry(parameters)?.tool ?? null,
         model,
         taskStatus,
         guestEmail,

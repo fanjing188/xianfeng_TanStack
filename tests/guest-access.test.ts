@@ -40,6 +40,10 @@ const { submitModeratedTask, SubmissionUnknownError } =
   await import('../src/server/ai-tasks/moderation');
 const { findTask, finishModeratedTask } =
   await import('../src/modules/ai-tasks/service');
+const { executeAdmin, findOperation } =
+  await import('../src/server/admin/execute');
+const { toolTaskEntry } = await import('../src/server/task-entry');
+const { readTaskEntry } = await import('../src/lib/task-entry');
 const {
   riskRule,
   promotionBudget,
@@ -277,6 +281,11 @@ test('IP and device quotas survive clearing cookies and moving networks; paid pa
 });
 test('async unknown retains hold, terminal failure restores trial once, owner-only retrieval', async () => {
   const guest = await attempt('192.0.2.9');
+  const landing = '/events/guest-week';
+  guest.request.headers.set(
+    'referer',
+    'http://localhost:3000' + landing + '?token=discarded#personal'
+  );
   const result = await submitModeratedTask(
     {
       storage: {
@@ -293,6 +302,7 @@ test('async unknown retains hold, terminal failure restores trial once, owner-on
     },
     {
       guest,
+      entry: toolTaskEntry(guest.request, guest.offer.tool, [landing]),
       userId: guest.visitor.owner,
       model: 'fixture',
       provider: 'mock',
@@ -311,6 +321,47 @@ test('async unknown retains hold, terminal failure restores trial once, owner-on
   assert.equal(task.costCredits, 0);
   assert.equal(await findTask(result.taskId, 'other'), undefined);
   assert.equal((await row(promotionReservation, task.id)).state, 'held');
+  const parameters = (await row(schema.taskRun, task.id)).parameters;
+  const publicEntry = { tool: 'ai', page: landing, guest: 'trial' };
+  assert.deepEqual(readTaskEntry(parameters), publicEntry);
+  assert.doesNotMatch(
+    parameters,
+    /discarded|personal|ip:|device:|budget|siteKey/
+  );
+  const selected = { id: 'trial', name: campaign.name };
+  assert.deepEqual(readTaskEntry(parameters, true), {
+    ...publicEntry,
+    campaign: selected,
+  });
+  for (const canSeeCampaign of [false, true, false]) {
+    const actor = {
+      userId: guest.visitor.owner,
+      permissions: [
+        'admin.tasks.read',
+        ...(canSeeCampaign ? ['admin.guest.read'] : []),
+      ],
+    };
+    for (const list of [true, false]) {
+      const response = await executeAdmin(
+        findOperation(list ? 'tasks_list' : 'tasks_get'),
+        list ? { search: task.id } : { id: task.id },
+        actor
+      );
+      assert.equal(response.status, 200);
+      const { data } = await response.json();
+      const result = list ? data.items[0] : data;
+      assert.deepEqual(
+        result.entry,
+        canSeeCampaign ? { ...publicEntry, campaign: selected } : publicEntry
+      );
+      if (!canSeeCampaign)
+        assert.doesNotMatch(JSON.stringify(result), /"campaign"/);
+      assert.doesNotMatch(
+        JSON.stringify(result),
+        /discarded|personal|counters|siteKey|device:|ip:/
+      );
+    }
+  }
   await finishModeratedTask(task, { failure: 'generation_failed' });
   await finishModeratedTask(task, { failure: 'generation_failed' });
   assert.equal((await quote(guest)).remaining, 1);
@@ -677,6 +728,13 @@ test('paid guest settles positive supplier invoices and refunds failed generatio
   assert(result.code === 'accepted');
   assert.equal((await findTask(result.taskId))?.status, 'success');
   assert.equal((await row(promotionReservation, result.taskId)).cost, 0);
+  assert.deepEqual(
+    readTaskEntry((await row(schema.taskRun, result.taskId)).parameters, true),
+    {
+      tool: offer.tool,
+      guest: 'paid',
+    }
+  );
   const failed = await submitModeratedTask(deps, {
     ...input,
     generate: async () => ({ status: 'failed', actualCost: 3 }),
