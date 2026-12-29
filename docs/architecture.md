@@ -2,6 +2,8 @@
 
 ## Engine overview
 
+Node.js runs as a persistent server, directly or in Docker. `src/lib/capability-dependencies.mjs` resolves site flags for both the CLI and application. `src/lib/site-access.ts` applies path gates before dispatch.
+
 This is a **headless SaaS & tool-site engine** — pre-wired business logic (payments, credits, subscriptions, auth, RBAC, shared tasks, AI moderation/polling, guest access, tool workspace) with minimal UI. Products build their own pages, tools, and branding on top of it.
 
 ## Tech Stack
@@ -13,7 +15,7 @@ This is a **headless SaaS & tool-site engine** — pre-wired business logic (pay
 - **Tables:** `@/components/data-table` (backed by `@tanstack/react-table`, manual pagination).
 - **i18n:** Paraglide JS (`@inlang/paraglide-js` 2.x) — compiled message functions, flat dot-keyed JSON.
 - **Auth:** better-auth with Drizzle adapter
-- **Database:** Drizzle ORM — supports PostgreSQL, MySQL, SQLite, Turso, Cloudflare D1
+- **Database:** Drizzle ORM — supports PostgreSQL, MySQL, SQLite, Turso
 - **All code is self-contained** — no external packages for business logic. Payment, email, storage, AI, moderation, notify, auth, and utils are inlined in `src/core/` and `src/lib/`.
 
 ## Architecture
@@ -73,9 +75,13 @@ src/
 │   └── user-features.ts         # userFeatureEnabled() server-side feature gate
 │
 ├── product/                     # Site-specific product layer (preserved across template upgrades)
-│   ├── site.json                # Preset (legacy | saas | server | light), examples, overrides
-│   ├── capabilities.ts          # Capability flags & dependency validation
-│   ├── access.ts                # sitePathAccess() — route & /api/* allowlist gate for non-legacy sites
+│   ├── site.json                # Explicit use or compatible preset + overrides, optional examples
+│   ├── capabilities.ts          # Compatibility exports from src/lib/capabilities.ts
+│   ├── access.ts                # productPathAllowed() can further restrict engine access
+│   ├── pricing.ts               # Site catalog and server-side terms
+│   ├── tasks.ts                 # Site task declarations
+│   ├── events.ts                # Site event declarations
+│   ├── ai.ts                    # Image tools and model defaults
 │   ├── tools.ts                 # productTools registry, validation, bilingual tool metadata
 │   ├── head.ts                  # toolHead(id) — SEO meta, canonical, hreflang, JSON-LD
 │   ├── navigation.ts            # Product navigation entries

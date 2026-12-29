@@ -318,7 +318,7 @@ export function checkApiAccessCoverage(apiFiles: string[]): ArchViolation[] {
       violations.push({
         rule: 'api-access-gate-coverage',
         file: rel,
-        message: `API path "${probePath}" is blocked (404) by sitePathAccess() on non-legacy sites; move tool APIs under /api/tools/* or register the route rule in src/product/access.ts.`,
+        message: `API path "${probePath}" is blocked (404) by sitePathAccess() on non-legacy sites; move tool APIs under /api/tools/* or register the route rule in src/lib/site-access.ts.`,
       });
     }
   }

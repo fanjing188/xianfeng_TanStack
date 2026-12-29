@@ -73,10 +73,13 @@ storage (R2/S3), AI (Replicate/Gemini/Fal/Kie/APIMart), content moderation, bot 
 — same-named env vars still work as fallbacks, but database values win.
 Keep `.env.example` minimal; don't add provider keys to it.
 
-**Database backends on Cloudflare Workers** (chosen by `wrangler.jsonc` `vars.DATABASE_PROVIDER`):
+## 自部署与本地检查
 
-- **D1** (`d1`, default) — zero external infra; binding `DB` in `d1_databases`
-- **Postgres via Hyperdrive** (`postgresql`) — binding `HYPERDRIVE` in `hyperdrive`; `src/core/db/postgres.ts` reads `connectionString` from the Workers env stashed on `globalThis.__CF_ENV__` by `src/server.ts`. `vite.config.ts` reads `vars.DATABASE_PROVIDER` at build time and keeps the matching driver in the Worker bundle (the others are stubbed). Schema/RBAC/admin scripts talk to the real Postgres directly (`DATABASE_URL`), never through Hyperdrive. Setup: `npx wrangler hyperdrive create <name> --connection-string="postgres://..."`, then fill the binding in `wrangler.jsonc` (template comments show the exact shape).
+使用 Node.js 常驻进程或[容器](container-build.md)。按[数据库说明](database.md)选择 SQLite、Turso、PostgreSQL 或 MySQL，保留已有工作 schema。R2 的 S3 接口、Cloudflare Email API、Turnstile 和[边缘流量头](cloudflare-traffic-headers.md)可独立使用。
+
+- `pnpm site:info --summary` 显示创建时模板提交和有效能力。`pnpm site:doctor --summary` 同时检查本地依赖、工作 schema 等条件，失败返回 1。两者支持 `--dir <绝对路径>`，省略摘要参数时仍输出 JSON。检查不会迁移数据库或验证线上服务。
+- 子站先运行 `pnpm template:status` 和 `pnpm template:diff --ref <SHA>`。再用 `pnpm template:preflight --ref <SHA>` 对照第一父链的 Template-sync 与可信本地提交，检查本地声明和旧导入。退出码 0 表示未发现专项迁移问题，1 表示无法完成比较，2 表示需要人工处理。命令只读，不拉取或合并。通过后仍须审查其他冲突。
+- `pnpm template:report` 只在本地生成[问题清单](../CONTRIBUTING.md)。提交前自行补全复现步骤并复核脱敏。
 
 ## Cloud Sandbox Notes (e2b)
 

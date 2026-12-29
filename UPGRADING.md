@@ -91,9 +91,9 @@
 4. **核对工作 schema 和迁移。** `src/config/db/schema.ts` 是被 Git 忽略的站点工作副本。对比基线至目标的 `schema.<dialect>.ts`，手工移植所需表和列，保留定制。需要改库时先核对实际连接、备份、索引和回退计划。
    - 获准的可丢弃开发库可运行 `pnpm db:push`。
    - 生产按站点迁移链使用 `pnpm db:generate` 生成可审查的 SQL，或按条目纳入独立增量 SQL。审阅与隔离演练通过后，经授权才运行 `pnpm db:migrate` 或执行对应增量脚本。已有表和迁移先核对，避免重复应用。
-   - D1 按 [Cloudflare 流程](.claude/skills/deploy-cloudflare/SKILL.md)第四阶段生成和审阅迁移，经授权再应用到目标环境。
-5. **补登记权限并验收。** 获准后对目标库运行 `pnpm admin:token sync-permissions` 补缺失的操作权限定义。保留现有角色分配，按实际职责另行授予，核对专用权限及通配边界。已有库只按差异补权限，不重置角色。D1 按 Cloudflare 流程 4.5 核对目标，仅在获准的全新空库初始化。涉及专用权限的条目按各自授权步骤执行。
-6. **验证与记录。** 按锁文件准备依赖，保留站点工作 schema，执行 `pnpm build`、类型检查及[适用的专项测试](docs/README.md#最短验证路径)，Workers 加跑 `pnpm cf:build`。实际同步后在该提交尾部写 `Template-sync: <模板提交 SHA>`，并在[项目进度](docs/PROGRESS.md)记录对应验证和未验证项。
+   - 自部署环境按[数据库说明](docs/database.md)核对 SQLite、Turso、PostgreSQL 或 MySQL 的方言和迁移记录。
+5. **补登记权限并验收。** 获准后对目标库运行 `pnpm admin:token sync-permissions` 补缺失的操作权限定义。保留现有角色分配，按实际职责另行授予，核对专用权限及通配边界。已有库只按差异补权限，不重置角色。仅在获准的全新空库初始化。涉及专用权限的条目按各自授权步骤执行。
+6. **验证与记录。** 按锁文件准备依赖，保留站点工作 schema，执行 `pnpm build`、类型检查及[适用的专项测试](docs/README.md#最短验证路径)。实际同步后在该提交尾部写 `Template-sync: <模板提交 SHA>`，并在[项目进度](docs/PROGRESS.md)记录对应验证和未验证项。
 7. **交付与回退。** 按范围分别记录源码、权限、数据、配置、真实联调与生产状态。列出需要站长操作的环境和配置项，包括来自站点实值的非敏感示例（如 `PLAUSIBLE_SCRIPT_HOSTS=stats.example.com`），敏感值通过受控渠道录入。回退方案覆盖兼容的代码和配置，按各条目保护已经产生的订单、权益和历史数据。生产迁移、敏感配置、实际外部测试、付费和发布均需独立授权。
 
 When you change the template itself, add an entry here for anything an

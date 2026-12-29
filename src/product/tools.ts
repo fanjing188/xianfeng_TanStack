@@ -131,7 +131,7 @@ export function validateTools(tools: Tool[], flags = capabilities) {
 }
 export const tools = validateTools([
   ...productTools,
-  ...site.examples.map((id: string) => {
+  ...((site as { examples?: string[] }).examples ?? []).map((id: string) => {
     const tool = examples.find((t) => t.id === id);
     if (!tool) throw new Error('Unknown example: ' + id);
     return tool;

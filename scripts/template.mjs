@@ -1,7 +1,12 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+
+import { resolveCapabilities } from '../src/lib/capability-dependencies.mjs';
+import { reportTemplateChanges } from './template-boundary.mjs';
+import { migrationWarnings } from './template-migration.mjs';
 
 const usage =
-  '用法: node scripts/template.mjs status|diff [--ref <本地 Git 引用>]';
+  '用法: node scripts/template.mjs status|diff|preflight [--ref <本地 Git 引用>] 或 report';
 
 function git(args, { optional = false } = {}) {
   const result = spawnSync(
@@ -62,6 +67,70 @@ function findBaseline() {
       };
 }
 
+const bugForm =
+  'https://github.com/fanjing188/xianfeng_TanStack/issues/new?template=engine-bug.md';
+
+function declaredCapabilities() {
+  try {
+    const flags = resolveCapabilities(
+      JSON.parse(readFileSync('src/product/site.json', 'utf8'))
+    );
+    return JSON.stringify(
+      Object.keys(flags)
+        .filter((key) => key !== 'legacy' && flags[key])
+        .sort()
+    );
+  } catch {
+    return 'UNKNOWN';
+  }
+}
+
+function bugReport() {
+  // Do not include site HEAD, remotes, paths, environment dumps or raw errors.
+  let baseline = 'UNKNOWN';
+  try {
+    baseline = findBaseline().commit ?? baseline;
+  } catch {
+    // An exported project may have no Git history.
+  }
+  const values = {
+    baseline,
+    capabilities: declaredCapabilities(),
+    node: process.versions.node,
+    pnpm:
+      process.env.npm_config_user_agent?.match(
+        /^pnpm\/(\d+\.\d+\.\d+)(?:\s|$)/
+      )?.[1] ?? 'UNKNOWN',
+    system: process.platform + ' ' + process.arch,
+  };
+  const source = new URL(
+    '../.github/ISSUE_TEMPLATE/engine-bug.md',
+    import.meta.url
+  );
+  let template;
+  try {
+    template = readFileSync(source, 'utf8');
+  } catch {
+    throw new Error(
+      '本地未找到问题清单。请直接填写仓库中的表单，安全问题请私下联系维护者。\n' +
+        bugForm
+    );
+  }
+  const draft = template
+    .replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')
+    .replace(
+      /<!-- (\w+) -->`UNKNOWN`/g,
+      (_, key) => '`' + (values[key] ?? 'UNKNOWN') + '`'
+    )
+    .replace(/<!--[^]*?-->\s*/g, '')
+    .trim();
+  console.log(draft);
+  console.error(
+    '清单仅在本地生成。请先搜索已有问题，补全并脱敏后再提交。安全问题请私下联系维护者。\n' +
+      bugForm
+  );
+}
+
 function changedPaths(from, to) {
   return git([
     'diff',
@@ -110,8 +179,9 @@ const review = [
 
 function run(args) {
   const [command, option, providedRef] = args;
+  if (command === 'report' && args.length === 1) return bugReport();
   if (
-    !['status', 'diff'].includes(command) ||
+    !['status', 'diff', 'preflight'].includes(command) ||
     (args.length !== 1 &&
       (args.length !== 3 || option !== '--ref' || !providedRef?.trim()))
   ) {
@@ -164,7 +234,7 @@ function run(args) {
     );
   }
   if (!ancestor) {
-    if (command === 'diff') process.exitCode = 1;
+    if (command !== 'status') process.exitCode = 1;
     return;
   }
 
@@ -182,6 +252,33 @@ function run(args) {
     ...changedPaths(baseline, head),
     ...dirty.map((entry) => entry.slice(3)),
   ]);
+  if (command === 'preflight') {
+    reportTemplateChanges(
+      [...sitePaths].filter((path) => path !== '.site-template.json')
+    );
+    const warnings = migrationWarnings(
+      git,
+      baseline,
+      target,
+      incoming,
+      sitePaths
+    );
+    if (
+      existsSync('src/product/site.json') &&
+      declaredCapabilities() === 'UNKNOWN'
+    )
+      warnings.push(
+        '请检查 src/product/site.json 的 use 或 preset/overrides 及能力依赖。'
+      );
+    console.log(
+      warnings.length
+        ? '产品迁移预检 WARNING，保留本站声明并逐项核对。'
+        : '产品迁移预检 PASS，仍需核对其他冲突和实际功能。'
+    );
+    for (const warning of warnings) console.log(warning);
+    if (warnings.length) process.exitCode = 2;
+    return;
+  }
   console.log(`\n模板变更路径 (${incoming.length})`);
   for (const path of incoming) console.log(JSON.stringify(path));
 

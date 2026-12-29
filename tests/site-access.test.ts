@@ -286,3 +286,35 @@ test('Agent, MCP and HTTP share the same feature gates before privileged work', 
     )
   );
 });
+
+test('remote MCP is independent of admin and expands dependencies only when requested', () => {
+  const off = resolveCapabilities({ use: ['admin'] });
+  const on = resolveCapabilities({ use: ['adminMcp'] });
+  assert(on.admin && on.auth && on.serverApi && on.database && !on.billing);
+  assert.equal(sitePathAccess('/api/admin/users', off), 'allowed');
+  for (const path of [
+    '/api/admin/agent/mcp',
+    '/zh/API/admin/agent/%6dcp/',
+    '/api/admin//agent/mcp',
+  ]) {
+    assert.equal(sitePathAccess(path, off), 'api');
+    assert.equal(sitePathAccess(path, on), 'allowed');
+    assert.equal(
+      sitePathAccess(
+        path,
+        resolveCapabilities({
+          preset: 'legacy',
+          overrides: { adminMcp: false },
+        })
+      ),
+      'api'
+    );
+  }
+  assert(legacy.adminMcp && saas.adminMcp);
+  assert.equal(resolveCapabilities({ use: [] }).legacy, false);
+  assert.throws(() => resolveCapabilities({ use: ['constructor'] }));
+  assert.throws(() => resolveCapabilities({ use: [], preset: 'legacy' }));
+  assert.throws(() =>
+    resolveCapabilities({ preset: 'light', overrides: { adminMcp: true } })
+  );
+});

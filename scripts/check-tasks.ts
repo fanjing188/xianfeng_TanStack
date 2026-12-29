@@ -12,7 +12,7 @@ for (const tool of productTools) {
       imageTools.byId.has(tool.id),
       'Missing image generation registration for ' +
         tool.id +
-        ' in src/config/ai-tools.ts'
+        ' in src/product/ai.ts'
     );
   }
 }

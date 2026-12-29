@@ -339,3 +339,22 @@ test('full gates cover all default suites and keep D1 and PostgreSQL opt-in', ()
   assert.ok(!commands.includes('test:atomic:d1'));
   assert.ok(!commands.includes('test:atomic:pg'));
 });
+
+test('server build retains all database drivers and local D1 test tooling', () => {
+  const { scripts, devDependencies } = JSON.parse(
+    readFileSync('package.json', 'utf8')
+  );
+  for (const key of ['precf:build', 'cf:build', 'cf:deploy'])
+    assert(!Object.hasOwn(scripts, key));
+  assert(devDependencies.wrangler && scripts['test:atomic:d1']);
+  assert.doesNotMatch(
+    readFileSync('vite.config.ts', 'utf8'),
+    /driver-stub|isCloudflareBuild/
+  );
+  for (const command of [
+    'template:preflight',
+    'template:report',
+    'verify:performance',
+  ])
+    assert(scripts[command]);
+});

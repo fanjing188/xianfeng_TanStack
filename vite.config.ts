@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
@@ -17,40 +16,9 @@ import { loadEnvFiles } from './src/lib/env';
 // from the actual host/container environment.
 loadEnvFiles();
 
-// Cloudflare Workers build (pnpm cf:build / cf:deploy): stub out unused DB
-// drivers — mysql2 crashes workerd at module evaluation (node:net,
-// node:process requires); postgres.js runs fine under nodejs_compat but is
-// dead weight when the backend is D1. Which driver the bundle keeps follows
-// wrangler.jsonc `vars.DATABASE_PROVIDER` (the runtime truth on workerd) —
-// d1 stubs both, postgresql keeps postgres.js for the Hyperdrive binding.
-const isCloudflareBuild = (process.env.NITRO_PRESET || '').includes(
-  'cloudflare'
-);
-const driverStub = new URL('./src/core/db/driver-stub.ts', import.meta.url)
-  .pathname;
-
-// Prefer wrangler.jsonc over the build-time env, which can be polluted by
-// .env.local (e.g. DATABASE_PROVIDER=sqlite for local dev).
-function workersDbProvider(): string {
-  try {
-    const raw = readFileSync(
-      new URL('./wrangler.jsonc', import.meta.url),
-      'utf8'
-    );
-    const m = raw.match(/"DATABASE_PROVIDER"\s*:\s*"([^"]+)"/);
-    if (m) return m[1];
-  } catch {
-    // no wrangler.jsonc yet (fresh clone) — fall through
-  }
-  return process.env.DATABASE_PROVIDER || 'd1';
-}
-
 const reviewWasm = fileURLToPath(
   new URL('./src/core/moderation/codec/webp-review.wasm', import.meta.url)
 );
-
-const workersDb = isCloudflareBuild ? workersDbProvider() : '';
-const keepPostgres = workersDb === 'postgresql' || workersDb === 'postgres';
 
 function nitroWithVersionedAssets(): PluginOption {
   const assets = new Set<string>();
@@ -101,7 +69,7 @@ function nitroWithVersionedAssets(): PluginOption {
 
 export default defineConfig(({ command }) => ({
   define: {
-    __MODERATION_WORKER_BUILD__: JSON.stringify(isCloudflareBuild),
+    __MODERATION_WORKER_BUILD__: 'false',
     __BUNDLED_WEBP_REVIEW__: JSON.stringify(command === 'build'),
   },
   optimizeDeps: { exclude: ['moderation-review:webp.wasm?module'] },
@@ -114,16 +82,10 @@ export default defineConfig(({ command }) => ({
   },
   resolve: {
     tsconfigPaths: true,
-    alias: isCloudflareBuild
-      ? {
-          mysql2: driverStub,
-          ...(keepPostgres ? {} : { postgres: driverStub }),
-        }
-      : {},
   },
   plugins: [
     {
-      // Nitro emits a precompiled WASM module for Workers and embeds it in Node.
+      // Nitro embeds the review codec in the Node bundle.
       name: 'moderation-review-wasm',
       enforce: 'pre',
       apply: 'build',
@@ -151,22 +113,18 @@ export default defineConfig(({ command }) => ({
       srcDirectory: 'src',
     }),
     viteReact(),
-    command === 'build' && !isCloudflareBuild
+    command === 'build'
       ? nitroWithVersionedAssets()
-      : nitro(
-          command === 'serve'
-            ? {
-                routeRules: { '/**': { headers: { connection: 'close' } } },
-                handlers: [
-                  {
-                    route: '/api/**',
-                    handler: fileURLToPath(
-                      new URL('./src/core/runtime/dev-api.ts', import.meta.url)
-                    ),
-                  },
-                ],
-              }
-            : {}
-        ),
+      : nitro({
+          routeRules: { '/**': { headers: { connection: 'close' } } },
+          handlers: [
+            {
+              route: '/api/**',
+              handler: fileURLToPath(
+                new URL('./src/core/runtime/dev-api.ts', import.meta.url)
+              ),
+            },
+          ],
+        }),
   ],
 }));

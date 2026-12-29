@@ -27,6 +27,11 @@ function fixture(t: TestContext) {
   const bin = join(root, 'bin');
   mkdirSync(join(source, 'scripts'), { recursive: true });
   mkdirSync(bin);
+  mkdirSync(join(source, 'src/lib'), { recursive: true });
+  copyFileSync(
+    'src/lib/capability-dependencies.mjs',
+    join(source, 'src/lib/capability-dependencies.mjs')
+  );
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const file of [
     'site.mjs',
@@ -549,4 +554,20 @@ test('doctor identifies missing guest tables independently of task tables', (t) 
     f.success('doctor', '--dir', target).checks.missingGuestSchemaExports,
     []
   );
+});
+
+test('summary accepts explicit use without examples and hides paths and private fields', (t) => {
+  const f = fixture(t);
+  const target = join(f.root, 'private-draft');
+  mkdirSync(join(target, 'src/product'), { recursive: true });
+  const file = join(target, 'src/product/site.json');
+  const original = JSON.stringify({ use: ['adminMcp'], name: 'PRIVATE_NAME' });
+  writeFileSync(file, original);
+  for (const command of ['info', 'doctor']) {
+    const result = f.run(command, '--summary', '--dir', target);
+    assert.equal(result.status, command === 'doctor' ? 1 : 0, result.stderr);
+    assert.match(result.stdout, /adminMcp/);
+    assert.doesNotMatch(result.stdout, /PRIVATE_NAME|private-draft/);
+  }
+  assert.equal(readFileSync(file, 'utf8'), original);
 });

@@ -8,6 +8,8 @@
 
 ## 按目标选入口
 
+本模板使用常驻 Node.js 服务或 Docker 自部署。查看[本地摘要](setup.md)，反馈引擎问题时按[脱敏清单](../CONTRIBUTING.md)操作。
+
 | 目标                                 | 必读入口                                                                                                                                                                                                                                            | 交付重点                                                                                   |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | 从需求创建新站                       | [quick-start](../.claude/skills/quick-start/SKILL.md)、[五阶段流程](tool-development.md)、[能力矩阵](product-capabilities.md)                                                                                                                       | 选最小预设，light 与 server 默认免数据库和登录                                             |
@@ -28,8 +30,8 @@
 | 流量或上线后复盘                     | [站点运营](site-operations.md)、[traffic-review](../.claude/skills/traffic-review/SKILL.md)，涉及爬虫另读[边缘请求头](cloudflare-traffic-headers.md)和 [GEO](geo-analytics.md)                                                                      | 用有权读取的数据核对口径，区分缺失与零值，记录可验证的调整                                 |
 | 环境、服务配置、排错或续办           | [本地环境](setup.md)、[自主配置](agent-configuration.md)、[服务字段](provider-setup.md)、[状态记录](configuration-guide.md)                                                                                                                         | 先核对环境、授权和现有资源，按需配置与联调，必要时接管后继续                               |
 | 数据库与迁移                         | [数据库](database.md)、[升级说明](../UPGRADING.md)                                                                                                                                                                                                  | 三方言模板同改，保护站点工作 schema，区分 SQL 审阅和经授权执行，分运行时验证               |
-| 派生站同步模板                       | [升级说明](../UPGRADING.md#how-to-upgrade-every-time)                                                                                                                                                                                               | 找可证实的提交基线，预览路径交集，保护产品定制，分开处理代码、数据与发布                   |
-| 验收、上线或回退                     | [launch-audit](../.claude/skills/launch-audit/SKILL.md)、[容器构建](container-build.md)或 [deploy-cloudflare](../.claude/skills/deploy-cloudflare/SKILL.md)                                                                                         | 选择适用验收模式。分别记录本地实测、迁移、外部联调、上线与回退准备，按授权操作             |
+| 派生站同步模板                       | [升级说明](../UPGRADING.md#how-to-upgrade-every-time)                                                                                                                                                                                               | 运行 `pnpm template:preflight`，核对基线和迁移提示，保护产品定制，分开处理代码、数据与发布 |
+| 验收、上线或回退                     | [launch-audit](../.claude/skills/launch-audit/SKILL.md)、[容器构建](container-build.md)                                                                                                                                                             | 选择适用验收模式。分别记录本地实测、迁移、外部联调、上线与回退准备，按授权操作             |
 | 提交与整合                           | [安全扫描](../.claude/skills/security-scan/SKILL.md)、[提交门禁](#提交门禁)、[项目进度](PROGRESS.md)                                                                                                                                                | 仅暂存本任务文件，报告验证、未验证项和升级影响。中文提交信息及 noreply 身份                |
 
 ## 按需查阅

@@ -8,7 +8,14 @@ import {
 } from './guide-rules.mjs';
 
 const read = (file) => readFileSync(file, 'utf8');
-const files = ['AGENTS.md', 'CLAUDE.md', 'README.md', 'UPGRADING.md'];
+const files = [
+  'AGENTS.md',
+  'CLAUDE.md',
+  'README.md',
+  'UPGRADING.md',
+  'CONTRIBUTING.md',
+  '.github/ISSUE_TEMPLATE/engine-bug.md',
+];
 for (const dir of ['docs', '.claude/skills']) {
   for (const name of readdirSync(dir, { recursive: true })) {
     if (name.endsWith('.md')) files.push(dir + '/' + name);

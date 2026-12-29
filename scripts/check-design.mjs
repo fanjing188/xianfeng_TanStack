@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 import MarkdownIt from 'markdown-it';
 import { format } from 'prettier';
 
+import { resolveCapabilities } from '../src/lib/capability-dependencies.mjs';
+
 const designFile = 'DESIGN.md';
 const tokenFile = 'src/product/design.css';
 const siteFile = 'src/product/site.json';
@@ -224,6 +226,10 @@ export async function checkDesign(root = process.cwd()) {
         throw new Error('必须是 JSON 对象');
       }
       if (Object.hasOwn(site, 'preset')) preset = site.preset;
+      if (Object.hasOwn(site, 'use')) {
+        resolveCapabilities(site);
+        preset = 'light';
+      }
       if (!['legacy', 'light', 'server', 'saas'].includes(preset)) {
         throw new Error('preset 必须为 legacy、light、server 或 saas');
       }

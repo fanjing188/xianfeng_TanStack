@@ -7,7 +7,7 @@ subscriptions, credits, AI tasks and tickets appear automatically. For
 anything else:
 
 - **Nothing records it yet** (paywall hit, plan picked, risk flag): register
-  the kind in `src/config/events.ts`, then record it.
+  the kind in `src/product/events.ts`, then record it.
   - Server: `await recordEvent({ userId, kind, detail })` from
     `@/modules/events/service`. It never throws. Call it from the API route,
     not from another module's service, because modules don't import each

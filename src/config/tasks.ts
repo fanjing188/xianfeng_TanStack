@@ -1,3 +1,5 @@
+import { productTasks } from '@/product/tasks';
+
 export interface TaskType {
   key: string;
   name: string;
@@ -83,7 +85,10 @@ export const taskTypes: readonly TaskType[] = [
       'resolution',
     ],
   }),
+  ...productTasks.map(defineTaskType),
 ];
+if (new Set(taskTypes.map((type) => type.key)).size !== taskTypes.length)
+  throw new Error('Duplicate task type definition');
 export function getTaskType(key: string) {
   return taskTypes.find((t) => t.key === key);
 }

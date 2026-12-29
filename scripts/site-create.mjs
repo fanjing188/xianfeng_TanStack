@@ -27,6 +27,7 @@ import {
 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { resolveCapabilities } from '../src/lib/capability-dependencies.mjs';
 import { createSiteDesign } from './site-design.mjs';
 import {
   appEnv,
@@ -717,7 +718,7 @@ export async function createSite(source, options) {
   };
 }
 
-export async function inspectSite(source, path, command) {
+export async function inspectSite(source, path, command, summary = false) {
   const { target } = canonicalTarget(path ?? source);
   if (!stat(target)?.isDirectory()) throw new Error('站点目录不存在');
   const baseline = readJson(target, baselineFile);
@@ -730,20 +731,19 @@ export async function inspectSite(source, path, command) {
     examples: product?.examples ?? state?.examples ?? [],
     templateCommit: baseline?.templateCommit ?? state?.baseline ?? null,
     completed: state?.completed ?? [],
-    preview: (await localPreview(state?.preview)) ? state.preview : null,
+    preview:
+      !summary && (await localPreview(state?.preview)) ? state.preview : null,
   };
-  const diagnose = join(source, 'scripts/site-diagnose.ts');
-  if (product && stat(diagnose) && stat(join(source, 'node_modules/tsx'))) {
+  if (product) {
     try {
-      info.capabilities = JSON.parse(
-        execFileSync(process.execPath, ['--import', 'tsx', diagnose], {
-          cwd: source,
-          encoding: 'utf8',
-          input: JSON.stringify(product),
-          env: appEnv(),
-          stdio: ['pipe', 'pipe', 'pipe'],
-        })
-      );
+      const flags = resolveCapabilities(product);
+      if (
+        !Array.isArray(info.examples) ||
+        (info.examples.includes('ai') && (!flags.ai || !flags.credits)) ||
+        (info.examples.includes('text') && !flags.serverApi)
+      )
+        throw new Error('Invalid site examples');
+      info.capabilities = flags;
     } catch {
       throw new Error('站点预设或能力依赖无效，请检查 src/product/site.json');
     }

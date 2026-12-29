@@ -116,6 +116,8 @@ const required = {
     /禁止绕过/,
   ],
   14: [
+    /adminMcp/,
+    /productPathAllowed/,
     /productTools/,
     /toolHead/,
     /toolRateLimit/,
@@ -285,7 +287,7 @@ export function checkGuides(sources, scripts) {
   const pages = new Map();
   const skills = [];
   const commands =
-    /\bpnpm\s+(?:run\s+)?((?:check|test|site|verify|template|design|db|rbac|cf|admin):[\w:-]+|build|dev|start)(?=\s|$)/g;
+    /\bpnpm\s+(?:--silent\s+)?(?:run\s+)?((?:check|test|site|verify|template|design|db|rbac|cf|admin):[\w:-]+|build|dev|start)(?=\s|$)/g;
   for (const [file, source] of sources) {
     const tokens = md.parse(source, {});
     const links = [];

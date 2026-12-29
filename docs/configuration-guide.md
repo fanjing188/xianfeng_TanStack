@@ -8,7 +8,7 @@
 - 本地基础参数按[环境指引](setup.md)配置，生产使用部署环境。`VITE_` 会暴露给客户端，修改构建期公开值要重新构建并发布。服务端环境变更按平台重启或重新部署。数据库方言变更还须检查构建和 schema。
 - 后台默认入口为 `/admin/settings`，自定义后台使用实际路径。对[配置服务](../src/modules/config/service.ts)合并的同名项，数据库覆盖环境默认值。受保护项由环境管理，单独读取环境的功能须查实际调用。后台保存后当前实例清缓存，其他实例可能仍有旧值，跨实例复核后再下结论。不要随意替换既有加密密钥。
 
-字段、操作和验收见[域名与登录](provider-setup.md#先确定域名运行环境和身份)、[存储与审核](provider-setup.md#媒体生成与审核)、[支付与权益](provider-setup.md#支付与权益)、[邮件与统计](provider-setup.md#邮件通知与发现)。发布前另核对[容器](container-build.md)或[Cloudflare](../.claude/skills/deploy-cloudflare/SKILL.md)的构建参数、备份与回退版本。
+字段、操作和验收见[域名与登录](provider-setup.md#先确定域名运行环境和身份)、[存储与审核](provider-setup.md#媒体生成与审核)、[支付与权益](provider-setup.md#支付与权益)、[邮件与统计](provider-setup.md#邮件通知与发现)。发布前另核对[容器](container-build.md)的构建参数、备份与回退版本。
 
 ## 一张表贯穿建站和交付
 

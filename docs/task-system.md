@@ -6,7 +6,7 @@ AI 生成先按[AI 产品接入](ai-product.md)核对实际渠道、输入输出
 
 ## 注册任务类型
 
-在 `src/config/tasks.ts` 的 `taskTypes` 数组中通过 `defineTaskType` 注册。`getTaskType(key)` 查询定义，类型未注册时任务服务会拒绝创建。
+在 `src/product/tasks.ts` 的 `productTasks` 数组中注册，引擎统一调用 `defineTaskType` 校验。`getTaskType(key)` 查询定义，类型未注册时任务服务会拒绝创建。
 
 - `key` 用稳定、唯一的机器码，`name` 用后台可读的名称。`category` 用于归类，AI 类型使用 `ai`。需要本地化名称时可用 `names` 按语言提供。
 - `timeoutSeconds` 是诊断期限，默认 1800 秒。按真实执行时长设置。
@@ -56,17 +56,17 @@ AI 生成先按[AI 产品接入](ai-product.md)核对实际渠道、输入输出
 
 ## 一个最小通用示例
 
-下面只演示受理、同步执行和完成。按项目需求把一条定义加入 `src/config/tasks.ts` 的 `taskTypes` 数组，其余代码放在已鉴权、限流的服务端功能入口。示例类型只用于说明接法。
+下面只演示受理、同步执行和完成。按项目需求把一条定义加入 `src/product/tasks.ts` 的 `productTasks` 数组，其余代码放在已鉴权、限流的服务端功能入口。示例类型只用于说明接法。
 
 ```ts
-// src/config/tasks.ts · 在 taskTypes 中加入此项
-  defineTaskType({
+// src/product/tasks.ts · 在 productTasks 中加入此项
+  {
     key: 'example_task',
     name: '示例任务',
     category: 'general',
     timeoutSeconds: 30,
     parameterFields: ['count'],
-  }),
+  },
 ```
 
 ```ts

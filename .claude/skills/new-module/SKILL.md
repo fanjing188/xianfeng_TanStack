@@ -20,14 +20,14 @@ user-invocable: true
 
 - `src/routes/api/<name>.ts` 使用 `createFileRoute` 和 `server.handlers`。动态路径用 `$param.ts` 和 `params.param`，通配路径用 `$.ts`。路由限流、检查能力和授权、校验请求、调用服务并用 `respData` / `respErr` / `respOk` / `respPage` 返回。数据库查询留在模块和编排层。
 - 用户接口先按 IP 限流，通过 `getAuth().api.getSession` 读取会话，再按会话用户限流并执行所需功能和权限检查。所有者 ID 来自 `session.user.id`（访客产品用既有服务端业务会话）。用 Zod 等校验请求体、路径和查询参数，处理无效 JSON。创建和更新时逐项映射通过校验的业务字段，例如 `service.create({ userId: session.user.id, title: input.title })`。禁止展开请求体，也禁止把整个校验对象透传到写入。
-- 在非 `legacy` 预设中，工具接口放在 `/api/tools/*`，其他新顶层前缀在 `src/product/access.ts` 登记路径和能力，否则返回 404。可选用户功能在 API 使用 `userFeatureEnabled()`。
+- 在非 `legacy` 预设中，工具接口放在 `/api/tools/*`，其他新顶层前缀在 `src/lib/site-access.ts` 登记路径和能力，否则返回 404。可选用户功能在 API 使用 `userFeatureEnabled()`。
 - 后台业务路由用 `runAdminRoute('<op>', context)`。在 `src/lib/admin-operations.ts` 登记路径、方法及显式权限 `admin.<resource>.<action>`，接入 `src/server/admin/handlers/<name>.ts` 和 `handlers.ts`，同步权限定义与种子。敏感操作使用专用权限码，角色赋权受调用者权限上限约束。前端可见性由页面权限处理，服务端仍须独立鉴权。
 
 ## Product events
 
 决定后台用户时间线应显示什么。已有业务记录（如订单、订阅、积分、AI 任务、工单）从 `src/server/admin/timeline-sources.ts` 接入，按示例应用 `from`、`by`、`limit`，避免重复记事件。
 
-无业务记录的关键动作在 `src/config/events.ts` 注册种类与 `tone`，在 API 做完决定后调用 `recordEvent`。允许浏览器上报的种类才标 `client: true`，前端用 `track`。钱款、风控和权限事件由服务端记录。每个新种类在双语消息加入 `admin.user_detail.timeline_<kind>`。事件 `detail` 最多 10 个扁平字段，值为不超过 200 字符的字符串、数字或布尔值，排除秘密、邮件和个人数据。Agent 通过 `users_timeline` 读取。首次接入需核实已有库的 `user_event` 表，按[升级说明](../../../UPGRADING.md)处理。
+无业务记录的关键动作在 `src/product/events.ts` 注册种类与 `tone`，在 API 做完决定后调用 `recordEvent`。允许浏览器上报的种类才标 `client: true`，前端用 `track`。钱款、风控和权限事件由服务端记录。每个新种类在双语消息加入 `admin.user_detail.timeline_<kind>`。事件 `detail` 最多 10 个扁平字段，值为不超过 200 字符的字符串、数字或布尔值，排除秘密、邮件和个人数据。Agent 通过 `users_timeline` 读取。首次接入需核实已有库的 `user_event` 表，按[升级说明](../../../UPGRADING.md)处理。
 
 ## 验证与交付
 

@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 import { envConfigs } from '@/config';
+import { capabilities } from '@/lib/capabilities';
 
 import { authenticateAdmin } from './auth';
 import { availableOperations } from './discovery';
@@ -9,6 +10,7 @@ import { adminErrorResponse, executeAdmin } from './execute';
 import { AdminError } from './types';
 
 export async function handleAdminMcp(request: Request) {
+  if (!capabilities.adminMcp) return new Response(null, { status: 404 });
   try {
     // Machine-only endpoint: cookies never authorize MCP calls.
     if (!request.headers.get('authorization'))

@@ -63,6 +63,8 @@ test('end marker, UTF-8 budget and priority order matter', () => {
   );
 });
 for (const [before, after] of [
+  ['adminMcp', 'remote'],
+  ['productPathAllowed', 'siteHook'],
   ['不得覆盖', '允许覆盖'],
   ['权限上限', '相关条件'],
   ['db().transaction()', 'ORM 方法'],
@@ -98,11 +100,13 @@ test('local links, Chinese and repeated anchors, fenced examples and pnpm comman
   check(
     '[一](page.md#站点操作) [二](page.md#hello-world-1)\n\n```md\n[x](bad.md)\n```\n\n`pnpm db:setup`'
   );
+  assert.throws(() => check('`pnpm --silent template:missing`'), /missing/);
   assert.throws(() => check('[失效](page.md#失效)'), /失效/);
   assert.throws(() => check('## Start\n[wrong](#finish)'), /finish/);
   for (const cmd of [
     'db:missing',
     'cf:missing',
+    'template:missing',
     'rbac:missing',
     'verify:missing',
   ]) {

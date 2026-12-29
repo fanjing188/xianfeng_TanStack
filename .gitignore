@@ -17,8 +17,7 @@
 src/routeTree.gen.ts
 src/paraglide/
 
-# cloudflare — wrangler.jsonc is your working copy (real D1 id, URLs);
-# the committed template is wrangler.example.jsonc
+# Preserve private legacy bindings and local D1 test state.
 /.wrangler/
 wrangler.jsonc
 

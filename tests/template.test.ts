@@ -167,3 +167,48 @@ test('reports zero changes at the baseline and rejects malformed arguments', (t)
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /用法/);
 });
+
+test('preflight detects moved declarations and local callers without changing the checkout', (t) => {
+  const { git, write, cli, commit, baseline } = fixture(t);
+  git('switch', '-q', 'template-next');
+  write('src/product/pricing.ts', 'new catalog');
+  write('src/lib/site-access.ts', 'new rules');
+  const target = commit('Move declarations');
+  git('switch', '-q', 'site');
+  write('src/config/pricing.ts', 'PRIVATE_PLAN');
+  commit('site', 'Template-sync: ' + baseline);
+  const run = () => cli('preflight', '--ref', target);
+  write('src/product/custom.ts', "import {sitePathAccess} from './access'");
+  const before = git('status', '--porcelain');
+  const result = run();
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(
+    result.stdout,
+    /src\/config\/pricing.ts → src\/product\/pricing.ts/
+  );
+  assert.match(result.stdout, /旧引用 "src\/product\/custom.ts"/);
+  assert.doesNotMatch(result.stdout, /PRIVATE_PLAN/);
+  assert.equal(before, git('status', '--porcelain'));
+  assert.equal(cli('preflight', '--ref', baseline).status, 0);
+  assert.equal(cli('preflight', '--ref', 'missing').status, 1);
+});
+
+test('report only emits allowlisted environment and resolved flags', (t) => {
+  const { write, cli, commit, baseline } = fixture(t);
+  write(
+    'src/product/site.json',
+    JSON.stringify({ use: ['adminMcp'], name: 'PRIVATE_SITE' })
+  );
+  write('.env', 'PRIVATE_ENV');
+  const head = commit('site', 'Template-sync: ' + baseline);
+  const result = cli('report');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(baseline));
+  assert.match(result.stdout, /adminMcp/);
+  assert.doesNotMatch(
+    result.stdout + result.stderr,
+    new RegExp('PRIVATE_|' + head)
+  );
+  write('src/product/site.json', '{"use":["PRIVATE_SECRET"]}');
+  assert.doesNotMatch(cli('report').stdout, /PRIVATE_SECRET/);
+});

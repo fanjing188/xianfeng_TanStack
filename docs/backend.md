@@ -69,7 +69,7 @@ export const Route = createFileRoute('/api/<feature>')({
 
 Dynamic params: `$provider.ts` → `params.provider`. Catch-all: `$.ts`. better-auth mounts at `src/routes/api/auth/$.ts` via `auth.handler(request)`. `respData`/`respErr`/`respOk`/`respPage` come from `@/lib/resp`.
 
-- **Path access gate (`src/product/access.ts`):** on non-`legacy` sites (`saas`/`server`/`light`), `sitePathAccess()` blocks unregistered top-level `/api/*` prefixes with 404. Put product tool endpoints under `/api/tools/*`, or register any new top-level `/api/<feature>` prefix with its capability gate in `src/product/access.ts`.
+- **Path access gate (`src/lib/site-access.ts`):** on non-`legacy` sites (`saas`/`server`/`light`), `sitePathAccess()` blocks unregistered top-level `/api/*` prefixes with 404. Put product tool endpoints under `/api/tools/*`, or register any new top-level `/api/<feature>` prefix with its capability gate in `src/lib/site-access.ts`.
 - **Admin business routes (`src/routes/api/admin/*`):** use the standard `runAdminRoute('<op>', context)` thin wrapper (see `src/routes/api/admin/tasks.ts`), register path/method/explicit permission in `src/lib/admin-operations.ts`, and implement the handler under `src/server/admin/handlers/` wired in `src/server/admin/handlers.ts` (`pnpm check:contracts` enforces alignment).
 
 上例用占位模块说明身份来源，按实际功能补齐能力、限流和参数校验。只传明确允许的字段，用户资源查询、更新和删除同时限定记录 ID、归属和有效状态。批量写入先读[原子写入](database.md#atomic-writes-money-credits-anything-multi-statement)。
@@ -94,7 +94,7 @@ export const Route = createFileRoute('/api/admin/tasks')({
 1. **Need new DB tables?** Add to `src/config/db/schema.ts` (under the "Custom tables" section; shared template tables update all 3 dialect templates), follow the [schema change workflow](database.md)
 2. **Create module service:** `src/modules/<feature>/service.ts` — pure single-domain business logic
 3. **Need cross-module orchestration?** Put multi-module workflows (credits, tasks, moderation, notifications) in `src/server/<feature>/`
-4. **Create API server route:** `src/routes/api/<feature>.ts` (update `src/product/access.ts` on non-`legacy` sites; for admin routes use `runAdminRoute` + `admin-operations.ts` + `src/server/admin/handlers/`)
+4. **Create API server route:** `src/routes/api/<feature>.ts` (update `src/lib/site-access.ts` on non-`legacy` sites; for admin routes use `runAdminRoute` + `admin-operations.ts` + `src/server/admin/handlers/`)
 5. **Create page:** `src/routes/settings/<feature>.tsx` (or `admin/<feature>.tsx`, or `tools/<id>.tsx` registered in `src/product/tools.ts`) — `useQuery` + `@/lib/api-client` to fetch from the API
 6. **Add translations:** add `settings.<feature>.*` (or `admin.<feature>.*`) keys to **both** `messages/en.json` and `messages/zh.json`
 7. **Add nav entry:** Update the nav array in the layout `src/routes/settings/route.tsx` (or `admin/route.tsx`)

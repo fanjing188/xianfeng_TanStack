@@ -29,7 +29,7 @@
 
 ### RULE-04 分层和依赖
 
-先锋是自包含的 SaaS 与工具站引擎。TanStack Start、Vite 8、Nitro、React 19、TypeScript strict。业务逻辑不引入外部业务包。`src/core/` 放基础设施适配器，`src/lib/` 放公共工具，`src/config/` 放配置与注册，`src/product/` 放本站能力、工具、导航和品牌。不要把子站业务写入通用底座。
+先锋是自包含的 SaaS 与工具站引擎，仅面向 Node.js 常驻进程或 Docker 自部署。TanStack Start、Vite 8、Nitro、React 19、TypeScript strict。业务逻辑不引入外部业务包。`src/core/` 放基础设施适配器，`src/lib/` 放公共工具，`src/config/` 放配置与注册，`src/product/` 放本站能力、工具、导航和品牌。不要把子站业务写入通用底座。
 
 - `src/modules/` 是可独立移除的单领域服务，只依赖 core、config、lib 和 drizzle-orm。只导出纯业务函数，不放 React、路由处理或 `recordEvent`。跨领域流程放 `src/server/`，禁止跨模块私自导入。
 - 现有例外仅限 payment 使用 config、credits、subscriptions、notify、guest-posts 保证结算及退款原子性，ai-tasks 使用 credits 消费及撤销，notify 和 storage 从 config 读取设置。历史白名单只减不增，禁止为通过检查扩大例外。
@@ -40,7 +40,7 @@
 - `src/routes/api/` 只做限流、能力、身份、权限、归属检查，解析和校验参数，调用模块或服务端编排。禁止在路由直接用 `db()` 查询业务数据。标准响应使用 `respData`、`respErr`、`respOk` 或 `respPage`。动态参数用 `$id.ts`，通配用 `$.ts`。
 - better-auth 用 `getAuth().api.getSession` 配合请求头检查真实会话。输入只取已验证字段，身份从服务端确定。读写按资源所有者或授权范围过滤，禁止请求体覆盖用户、角色、金额或状态。
 - 后台业务路由必须按 `runAdminRoute('<op>', context)` 薄封装，在 `src/lib/admin-operations.ts` 登记路径、方法、操作和显式权限 `admin.<resource>.<action>`。实现 `src/server/admin/handlers/<name>.ts` 并经 `handlers.ts` 注册。后台页与操作权限分别验证。
-- 非 legacy 站的 `sitePathAccess` 默认拒绝未登记的顶层 API。工具使用 `/api/tools/*`，其他新增前缀必须在 `src/product/access.ts` 登记能力门控。
+- 非 legacy 站的 `sitePathAccess` 默认拒绝未登记的顶层 API。工具使用 `/api/tools/*`，其他新增前缀必须在 `src/lib/site-access.ts` 登记能力门控。
 - 用户中心开关同时约束导航和组件 `useUserFeatures()`、页面 `FeatureGate`、接口 `userFeatureEnabled`。新增开关同步 `USER_FEATURES`、`modules/config/settings.ts` 的 user 分组和 `/api/config/public`。开关不得绕过站点能力。
 
 ### RULE-06 页面、表单和多语言
@@ -54,7 +54,7 @@
 
 ## Database Schema
 
-使用 Drizzle ORM，支持 SQLite、Turso、Cloudflare D1、PostgreSQL 和 MySQL。共享表同步 `schema.sqlite.ts`、`schema.postgres.ts`、`schema.mysql.ts`。站点自有表按实际方言维护私有工作副本。使用表导出的 `$inferSelect`、`$inferInsert` 类型，不以 any 替代。生产先 `pnpm db:generate`，审查破坏性 SQL 并准备回退，获准后才运行 `pnpm db:migrate`。
+使用 Drizzle ORM，支持 SQLite、Turso、PostgreSQL 和 MySQL。D1 保留本地原子写入兼容测试。共享表同步 `schema.sqlite.ts`、`schema.postgres.ts`、`schema.mysql.ts`。站点自有表按实际方言维护私有工作副本。使用表导出的 `$inferSelect`、`$inferInsert` 类型，不以 any 替代。生产先 `pnpm db:generate`，审查破坏性 SQL 并准备回退，获准后才运行 `pnpm db:migrate`。
 
 ### Atomic writes · RULE-07
 
@@ -66,7 +66,7 @@
 
 ### RULE-08 资金与积分
 
-- 套餐、价格、金额和积分从服务端目录 `src/config/pricing.ts` 查取，禁止信任请求传值。每个渠道按自身币种扣费，不能将 USD 金额直接作 CNY。
+- 商品在 `src/product/pricing.ts` 声明，套餐、价格、金额和积分从服务端目录 `src/config/pricing.ts` 查取，禁止信任请求传值。每个渠道按自身币种扣费，不能将 USD 金额直接作 CNY。
 - 每次发放、扣减、退款和撤销使用 `atomic()` 与领取条件 guard 保证幂等，数据库唯一键（例如 `grant_<orderNo>`）防止状态变动导致重复发放。
 - paid、refunding、refunded 只经支付流程变更，禁止管理编辑接口设置或移出这些订单状态。资金、积分或权限修改必须在 `tests/` 补回归和并发测试。
 
@@ -89,19 +89,19 @@
 
 ### Shared task lifecycle · RULE-12
 
-- 独立生命周期的业务按 [new-task](.claude/skills/new-task/SKILL.md) 和[任务系统](docs/task-system.md)在 `src/config/tasks.ts` 登记。仅登记产品需要的类型，普通 CRUD 使用模块模式。
+- 独立生命周期的业务按 [new-task](.claude/skills/new-task/SKILL.md) 和[任务系统](docs/task-system.md)在 `src/product/tasks.ts` 登记。仅登记产品需要的类型，普通 CRUD 使用模块模式。
 - 受理前失败走 `beginTaskRequest`、`rejectTaskRequest`，拒绝记录不进入执行统计。受理后才创建 `taskRun`。非 AI 业务数据归所属模块，服务端编排调用共享服务。禁止在所属服务外直接写 taskRun、taskEvent、taskRequest 或 aiTask。
 - 诊断只用白名单摘要和稳定代码，禁止写入原请求、提示词、媒体、凭据、签名链接和供应商原始响应。任务读取检查所有者或管理员权限，区分日志、任务和私有结果的访问权。
-- 订单、订阅、积分、AI 任务和工单自动进入用户时间线。有表的业务接入 `src/server/admin/timeline-sources.ts`，避免重复。短暂事件在 `src/config/events.ts` 注册，在 API 调用 `recordEvent`，模块间禁止相互调用记录事件。客户端 `track` 仅用于 `client: true` 的非资金、非风险、非权限事件。时间线补双语 `admin.user_detail.timeline_<kind>`。
+- 订单、订阅、积分、AI 任务和工单自动进入用户时间线。有表的业务接入 `src/server/admin/timeline-sources.ts`，避免重复。短暂事件在 `src/product/events.ts` 注册，在 API 调用 `recordEvent`，模块间禁止相互调用记录事件。客户端 `track` 仅用于 `client: true` 的非资金、非风险、非权限事件。时间线补双语 `admin.user_detail.timeline_<kind>`。
 
 ### RULE-13 AI 与审查
 
-- 复用 `src/server/ai-tasks/`，共享 run 和 aiTask 同 ID。走 `submitModeratedTask`、`moderation.ts`、`private-preview.ts` 和 `polling.ts`，统一审核、积分结算、私有结果和后台轮询。禁止绕过任务工作流直连生成。渠道和模型由产品功能选择，复用现有基础设施。
+- 复用 `src/server/ai-tasks/`，共享 run 和 aiTask 同 ID。走 `submitModeratedTask`、`moderation.ts`、`private-preview.ts` 和 `polling.ts`，统一审核、积分结算、私有结果和后台轮询。禁止绕过任务工作流直连生成。生图工具和模型在 `src/product/ai.ts` 声明，复用现有基础设施。
 - 区分受理前拒绝、供应商提交不确定、生成失败和输出审核，核对幂等与结果归属。公开生图缺少真实审核默认阻塞上线。模拟测试不等于正式验收。
 
 ### RULE-14 产品工具与访客
 
-- `src/product/site.json` 和 `capabilities.ts` 声明能力，修改 overrides 时检查依赖。light 浏览器计算，server 可用工具 API，二者默认无数据库和登录。saas 使用完整商业能力，legacy 保留既有入口。
+- `src/product/site.json` 使用 `use` 自动补全依赖，兼容已有 preset 与 overrides。远程 MCP 由 `adminMcp` 控制。产品只在 `productPathAllowed` 追加限制。light 浏览器计算，server 可用工具 API，二者默认无数据库和登录。saas 使用完整商业能力，legacy 保留既有入口。
 - 每个工具在 `src/product/tools.ts` 的 `productTools` 注册唯一 id、path（`/tools/<id>`）、execution、requires、public、indexable 和 en/zh 文案。`src/routes/tools/<id>.tsx` 使用 `head: () => toolHead('<id>')`。公开可见性不能替代服务端授权。
 - 复用 ToolFrame、ToolWorkspace 和公共状态组件，覆盖空态、处理中、成功、失败、重试。服务端工具使用 `tool-api.server.ts` 的 `toolRateLimit`、`readToolJson`、`toolError`。核对真实产品流程，运行 `pnpm verify:product`。
 - `DESIGN.md` 保持品牌、布局、交互、约束四节，`src/product/design.css` 维护 `:root:not([data-theme])` 和 `.dark:not([data-theme])`。运行 `pnpm design:check`。
@@ -130,7 +130,7 @@
 
 ### RULE-17 升级与兼容
 
-- 同步前用 `pnpm template:status`、`pnpm template:diff` 核对 `Template-sync` 基线及冲突。基线不明先核实，禁止按日期猜测。保留子站定制、现有权限、私有配置和工作副本。
+- 同步前用 `pnpm template:status`、`pnpm template:diff`、`pnpm template:preflight` 核对 `Template-sync` 基线及冲突。基线不明先核实，禁止按日期猜测。保留子站定制、现有权限、私有配置和工作副本。
 - 修改共享能力检查调用方、相关预设和关联模块。现有项目需要行动时在同次改动更新 `UPGRADING.md`，包括 schema、环境、权限码、导出名和可见行为变化。母模板提交、子站同步、推送和生产发布分别判断授权。
 
 ### RULE-18 记录与收尾

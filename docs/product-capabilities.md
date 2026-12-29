@@ -11,7 +11,7 @@
 | 账号、历史、积分、支付或现有 AI 任务 | saas 提供数据库和服务端能力。普通会员产品可直接复用认证及权益，不要求模型服务                    |
 | 已有站                               | 保留原 preset、overrides、定制路由与数据。现有 legacy 走原流程，不重新初始化                     |
 
-按[能力依赖](../src/product/capabilities.ts)与[工具登记](../src/product/tools.ts)交叉检查。saas 和 legacy 默认开启多项能力，实际是否使用取决于具体产品。列出无需使用的模块不代表已关闭。调整 overrides 时检查依赖、页面、API、服务端操作和后台权限。只隐藏入口不能证明访问已被禁止。
+按[能力依赖](../src/lib/capability-dependencies.mjs)与[工具登记](../src/product/tools.ts)交叉检查。saas 和 legacy 默认开启多项能力，实际是否使用取决于具体产品。列出无需使用的模块不代表已关闭。调整 overrides 时检查依赖、页面、API、服务端操作和后台权限。只隐藏入口不能证明访问已被禁止。
 
 ## 由实际行为推导配置
 
@@ -36,3 +36,11 @@
 ## 按需配置
 
 纯本机计算跳过外部配置。其余按[自主配置](agent-configuration.md)判断能否复用，缺少实现写“需开发”，不要让站长查找不存在的开关。结果沿用[配置记录](configuration-guide.md)。
+
+## 显式能力与远程管理
+
+在 `src/product/site.json` 单独写 `{"use":[]}` 可运行纯浏览器工具。写 `{"use":["admin"]}` 会补齐 auth、database 和 serverApi。需要远程 MCP 时声明 `adminMcp`，它依赖 admin。不要混用 use 与 preset 或 overrides。两种模式都支持 examples，省略时为空。
+
+旧站保留预设与 overrides。legacy 和 saas 默认沿用后台远程 MCP，关闭 admin 时一并关闭。可在 overrides 设置 `"adminMcp":false` 单独关闭远程入口，此时 `/api/admin/agent/mcp` 返回 404，本地 `pnpm admin:mcp` 仍按原有权限运行。显式 use 模式仅开启声明及其依赖。
+
+全局访问规则在 [site-access.ts](../src/lib/site-access.ts)。[productPathAllowed](../src/product/access.ts) 返回 false 可进一步限制本站路径，返回 true 仍需通过引擎规则和服务端鉴权。

@@ -21,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 
+import { resolveCapabilities } from '../src/lib/capability-dependencies.mjs';
 import { createSiteDesign } from './site-design.mjs';
 import { appEnv, choosePort, localPreview } from './site-local-dev.mjs';
 import { verifyPublicConfig } from './verify-public-config.mjs';
@@ -560,7 +561,7 @@ export async function verifyBrowser(mode) {
   const profiles = [
     {
       name: 'current',
-      examples: site.examples,
+      examples: site.examples ?? [],
       registered: JSON.parse(
         execFileSync(
           process.execPath,
@@ -574,8 +575,7 @@ export async function verifyBrowser(mode) {
           { encoding: 'utf8', env: appEnv() }
         )
       ),
-      database:
-        site.overrides?.database ?? ['legacy', 'saas'].includes(site.preset),
+      database: resolveCapabilities(site).database,
     },
   ];
   if (site.preset === 'legacy' && mode !== 'product')

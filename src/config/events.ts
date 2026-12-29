@@ -1,10 +1,12 @@
+import { productEvents } from '@/product/events';
+
 /**
  * Product events: things a user did that no other table records — hitting a
  * paywall, picking a plan, being flagged by risk checks. They land in the
  * `user_event` table and show in the admin user timeline (and to agents via
  * `users_timeline`) next to orders, credits and tasks.
  *
- * Register every kind here before using it:
+ * Register site-specific kinds in src/product/events.ts before using it:
  * - `tone`: timeline dot — green (money in), red (failure / risk), amber (the
  *   user moving toward paying), gray (default).
  * - `client: true` lets the browser report it with `track()` from
@@ -27,6 +29,7 @@ export interface EventDefinition {
 }
 
 export const userEvents = {
+  ...productEvents,
   // Reported by PricingTable when a signed-in user clicks a plan's button.
   plan_selected: { tone: 'amber', client: true },
   // Call track('paywall_hit', { feature }) where a feature needs a paid plan

@@ -10,8 +10,8 @@ auth, RBAC, i18n, CMS) with minimal UI — you build your product pages on top.
 需要配置服务时，可直接交代“为当前项目检查并完成必要配置，使用已授权的管理接口和浏览器，只在需要我验证身份、决定方案或补充授权时联系我”。Agent 按[自主配置流程](docs/agent-configuration.md)执行，浏览器操作取决于当前环境可用的工具和权限。
 
 - **创建新站**。提供名称与已有需求，按[五阶段流程](docs/tool-development.md)选择最小预设。在母模板运行 `pnpm site:create --help` 查看参数。示例预览命令为 `pnpm site:create --name tiny-tools --example unit --dry-run`。light 与 server 默认免数据库、免登录。
-- **修改已有站点**。在子站使用 `pnpm site:doctor` 查看工程准备情况。按[任务导航](docs/README.md)直达相关功能。需要接入服务时按[配置引导](docs/configuration-guide.md)补齐并联调。
-- **同步母模板**。在子站运行 `pnpm template:status`，按[升级说明](UPGRADING.md)核对差异及配置。
+- **修改已有站点**。在子站使用 `pnpm site:info --summary` 和 `pnpm site:doctor --summary` 查看工程准备情况。按[任务导航](docs/README.md)直达相关功能。需要接入服务时按[配置引导](docs/configuration-guide.md)补齐并联调。
+- **同步母模板**。在子站运行 `pnpm template:status` 和 `pnpm template:preflight --ref <SHA>`，按[升级说明](UPGRADING.md)核对差异及配置。
 
 手动安装原始 SaaS 演示或初始化新数据库见[本地环境](docs/setup.md)。已有站点保留原配置、角色及工作 schema。
 
@@ -31,8 +31,8 @@ auth, RBAC, i18n, CMS) with minimal UI — you build your product pages on top.
 - **Bot notifications** — Telegram / Feishu / WeCom messages for payments, tickets and guest posts
 - **i18n** — English + Chinese via Paraglide JS, locale-aware routing (`/zh` prefix)
 - **Appearance** — Optional admin-controlled color themes, font, size, sidebar layout and light/dark
-- **Database** — SQLite, PostgreSQL, MySQL, Turso and Cloudflare D1 via Drizzle ORM
-- **Deploy anywhere** — Node server, or Cloudflare Workers with D1 or Postgres via Hyperdrive
+- **Database** — SQLite, PostgreSQL, MySQL and Turso via Drizzle ORM
+- **Self-hosting** — long-running Node.js server or [Docker](docs/container-build.md)
 - **All code self-contained** — no external packages for business logic
 
 ## Tech Stack
@@ -89,20 +89,20 @@ Provider credentials live in admin Settings (encrypted at rest when
 
 ## Commands
 
-| Command            | Description                                            |
-| ------------------ | ------------------------------------------------------ |
-| `pnpm dev`         | Start Vite dev server (port 3000)                      |
-| `pnpm build`       | Production build                                       |
-| `pnpm start`       | Run the production server                              |
-| `pnpm db:setup`    | Overwrite working schema from the selected template    |
-| `pnpm db:push`     | Sync an authorized disposable development database     |
-| `pnpm db:generate` | Generate migration SQL (production)                    |
-| `pnpm db:migrate`  | Run migrations (production)                            |
-| `pnpm db:studio`   | Drizzle Studio GUI                                     |
-| `pnpm rbac:init`   | Seed a fresh authorized database only                  |
-| `pnpm rbac:assign` | Assign role to user                                    |
-| `pnpm admin:token` | Manage agent tokens; `sync-permissions` after upgrades |
-| `pnpm cf:deploy`   | Build and deploy to Cloudflare Workers                 |
+| Command                | Description                                                |
+| ---------------------- | ---------------------------------------------------------- |
+| `pnpm dev`             | Start Vite dev server (port 3000)                          |
+| `pnpm build`           | Production build                                           |
+| `pnpm start`           | Run the production server                                  |
+| `pnpm db:setup`        | Overwrite working schema from the selected template        |
+| `pnpm db:push`         | Sync an authorized disposable development database         |
+| `pnpm db:generate`     | Generate migration SQL (production)                        |
+| `pnpm db:migrate`      | Run migrations (production)                                |
+| `pnpm db:studio`       | Drizzle Studio GUI                                         |
+| `pnpm rbac:init`       | Seed a fresh authorized database only                      |
+| `pnpm rbac:assign`     | Assign role to user                                        |
+| `pnpm admin:token`     | Manage agent tokens; `sync-permissions` after upgrades     |
+| `pnpm template:report` | Generate a [redacted issue draft](CONTRIBUTING.md) locally |
 
 [验证命令与提交门禁](docs/README.md#最短验证路径) · [Docker 镜像构建](docs/container-build.md)
 

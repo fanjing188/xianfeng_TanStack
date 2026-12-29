@@ -6,7 +6,7 @@ Off until an admin turns on Settings → Users → Guest Posts. Outside authors
 write at `/settings/guest-posts` and pay to submit; an admin reviews at
 `/admin/guest-posts` and approves (publishes to `/blog`), requests changes
 (the author resubmits free) or rejects, which refunds the order. `/guest-post` is the public pitch page. Packages and prices
-live in `src/config/pricing.ts` (like the main plans): edit the
+live in `src/product/pricing.ts` (like the main plans): edit the
 `kind: 'guest_post'` entries, or add one in the same shape.
 
 - The article is a `post` row with `type = 'guest'`, kept `draft` until
