@@ -1,4 +1,5 @@
 import type { ComponentType, SVGProps } from 'react';
+import { useHydrated } from '@tanstack/react-router';
 
 import { Link } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
@@ -39,6 +40,7 @@ export function SiteFooter({
   socials?: FooterSocial[];
   copyright?: string;
 }) {
+  const hydrated = useHydrated();
   const year = new Date().getFullYear();
 
   return (
@@ -72,8 +74,9 @@ export function SiteFooter({
                       {link.onClick || !link.href ? (
                         <button
                           type="button"
+                          disabled={!hydrated || !link.onClick}
                           onClick={link.onClick}
-                          className="text-sm text-neutral-400 transition-colors hover:text-neutral-100"
+                          className="text-sm text-neutral-400 transition-colors hover:text-neutral-100 disabled:opacity-50"
                         >
                           {link.label}
                         </button>

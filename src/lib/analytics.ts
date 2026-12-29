@@ -4,6 +4,7 @@ import { markBusinessEngagement } from '@/lib/client-traffic-probe';
 
 import { clarityEvents } from '../config/analytics';
 import { safeEmbedSetting } from './embed-ids';
+import { sendGoogleAnalyticsEvent } from './google-analytics';
 
 type Command = (...args: unknown[]) => void;
 type ClarityWindow = Window & { clarity?: Command & { q?: unknown[][] } };
@@ -45,14 +46,7 @@ export function trackAnalyticsEvent(
   if (typeof window === 'undefined') return false;
   if (capabilities.trafficAnalytics) markBusinessEngagement(name);
   if (activeId && clarityEvents.has(name)) clarityCommand('event', name);
-  const gtag = (window as Window & { gtag?: Command }).gtag;
-  if (typeof gtag !== 'function') return false;
-  try {
-    gtag('event', name, googleParams());
-    return true;
-  } catch {
-    return false;
-  }
+  return sendGoogleAnalyticsEvent(name, googleParams);
 }
 
 export function startClarity(id: string) {

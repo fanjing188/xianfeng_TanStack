@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouterState } from '@tanstack/react-router';
 import { ChevronRight, type LucideIcon } from 'lucide-react';
 
 import { Link, usePathname } from '@/core/i18n/navigation';
@@ -19,6 +20,7 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  useSidebar,
 } from '@/components/ui/sidebar';
 
 export interface NavSubItem {
@@ -63,6 +65,15 @@ export function AppSidebar({
   mobileDescription?: string;
 }) {
   const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
+  const resolvedHref = useRouterState({
+    select: (state) => state.resolvedLocation?.href,
+  });
+  // A blocked navigation or an expanded group should leave the drawer open.
+  useEffect(() => {
+    setOpenMobile(false);
+  }, [resolvedHref, setOpenMobile]);
+
   // A misconfigured logo URL falls back to the text brand, not a broken image.
   const [logoFailed, setLogoFailed] = useState(false);
   const showLogo = !!logo && !logoFailed;

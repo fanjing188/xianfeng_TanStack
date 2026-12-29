@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useHydrated } from '@tanstack/react-router';
 
 import { usePathname } from '@/core/i18n/navigation';
 import {
@@ -26,6 +27,7 @@ export function CookieConsent({
 }) {
   const consent = useCookieConsent(initial, clarity);
   const pathname = usePathname();
+  const ready = useHydrated();
   const [reopened, setReopened] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
@@ -40,7 +42,7 @@ export function CookieConsent({
 
   // Admins run the site; they don't need the visitor-facing banner.
   const isAdmin = pathname === '/admin' || pathname.startsWith('/admin/');
-  if (isAdmin || dismissed || (!reopened && (!autoShow || consent)))
+  if (!ready || isAdmin || dismissed || (!reopened && (!autoShow || consent)))
     return null;
 
   const choose = (value: 'accepted' | 'rejected') => {

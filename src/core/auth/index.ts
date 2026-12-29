@@ -3,6 +3,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { oneTap } from 'better-auth/plugins';
 import { eq } from 'drizzle-orm';
 
+import { authChannels } from '@/core/auth/providers';
 import { db } from '@/core/db';
 import { isCloudflareWorker, TCP_PROVIDERS } from '@/core/db/runtime';
 import type { EmailProvider } from '@/core/email';
@@ -88,41 +89,7 @@ const canCacheAuthInstance = !(
 );
 
 let authInstance: any;
-let socialConfigsSignature = '';
-let emailEnabledLoaded = true;
-let emailVerificationEnabledLoaded = false;
-
-function getSocialProviders(configs: Record<string, string>) {
-  const providers: Record<string, any> = {};
-
-  if (configs.google_client_id && configs.google_client_secret) {
-    providers.google = {
-      clientId: configs.google_client_id,
-      clientSecret: configs.google_client_secret,
-    };
-  }
-
-  if (configs.github_client_id && configs.github_client_secret) {
-    providers.github = {
-      clientId: configs.github_client_id,
-      clientSecret: configs.github_client_secret,
-    };
-  }
-
-  return providers;
-}
-
-function getSocialSignature(configs: Record<string, string>) {
-  return [
-    configs.google_client_id || '',
-    configs.google_client_secret || '',
-    configs.github_client_id || '',
-    configs.github_client_secret || '',
-    // Including the one-tap flag here so toggling it without changing
-    // credentials still rebuilds authInstance (which owns the plugin list).
-    configs.google_one_tap_enabled || '',
-  ].join('|');
-}
+let authSignature = '';
 
 /**
  * Build the configured email provider from admin settings.
@@ -155,65 +122,24 @@ export function getEmailProvider(
   return { provider: new ResendProvider({ apiKey, defaultFrom: from }), from };
 }
 
-/** Check whether email sending is available for the selected provider */
-function isEmailConfigured(configs: Record<string, string>): boolean {
-  return getEmailProvider(configs) !== null;
-}
-
-function getAuthPlugins(configs: Record<string, string> | undefined) {
-  if (!configs) return [];
-  const plugins: any[] = [];
-  if (configs.google_client_id && configs.google_one_tap_enabled === 'true') {
-    plugins.push(oneTap());
-  }
-  return plugins;
-}
-
 export function getAuth(configs?: Record<string, string>) {
   assertProductionAuthSecret();
-  // Rebuild if any social provider credential changed
-  if (configs) {
-    const nextSignature = getSocialSignature(configs);
-    if (nextSignature !== socialConfigsSignature) {
-      authInstance = null;
-      socialConfigsSignature = nextSignature;
-    }
-  }
-
-  // Rebuild if the email-auth flag changed
-  if (configs) {
-    const nextEmailEnabled = configs.email_auth_enabled !== 'false';
-    if (nextEmailEnabled !== emailEnabledLoaded) {
-      authInstance = null;
-      emailEnabledLoaded = nextEmailEnabled;
-    }
-  }
-
-  // Rebuild if the email-verification flag changed
-  if (configs) {
-    const nextVerificationEnabled =
-      configs.email_verification_enabled === 'true' &&
-      isEmailConfigured(configs);
-    if (nextVerificationEnabled !== emailVerificationEnabledLoaded) {
-      authInstance = null;
-      emailVerificationEnabledLoaded = nextVerificationEnabled;
-    }
-  }
-
-  if (authInstance) return authInstance;
-
-  const socialProviders = configs ? getSocialProviders(configs) : {};
-  const emailAndPasswordEnabled = configs
-    ? configs.email_auth_enabled !== 'false'
-    : true;
-  const emailVerificationEnabled = configs
-    ? configs.email_verification_enabled === 'true' &&
-      isEmailConfigured(configs)
-    : false;
+  // Session reads may reuse a configured instance. Never let a default
+  // session reader stand in for a configured sign-in handler.
+  if (!configs && authInstance) return authInstance;
+  const channels = authChannels(configs ?? {});
+  const {
+    socialProviders,
+    oneTapEnabled,
+    emailEnabled: emailAndPasswordEnabled,
+    verificationEnabled: emailVerificationEnabled,
+  } = channels;
   const appName = configs?.app_name || envConfigs.app_name;
   const appUrl = configs?.app_url || envConfigs.app_url;
   const authUrl = configs?.auth_url || envConfigs.auth_url || appUrl;
 
+  const signature = JSON.stringify([channels, appName, appUrl, authUrl]);
+  if (authInstance && signature === authSignature) return authInstance;
   const instance = betterAuth({
     appName,
     baseURL: authUrl,
@@ -250,7 +176,7 @@ export function getAuth(configs?: Record<string, string>) {
       schema,
     }),
     socialProviders,
-    plugins: getAuthPlugins(configs),
+    plugins: oneTapEnabled ? [oneTap()] : [],
     account: {
       accountLinking: {
         // Never attach an OAuth sign-in to a password account whose email was
@@ -497,6 +423,9 @@ export function getAuth(configs?: Record<string, string>) {
     logger: { disabled: true },
   } satisfies BetterAuthOptions);
 
-  if (canCacheAuthInstance) authInstance = instance;
+  if (canCacheAuthInstance) {
+    authInstance = instance;
+    authSignature = signature;
+  }
   return instance;
 }

@@ -1,5 +1,11 @@
 # 项目进度
 
+## 2026-12-29 登录渠道、统计同意与登录导航
+
+- 认证路由和公开登录配置复用有效渠道判断。Google、GitHub 与 One Tap 按开关及凭据生效。邮箱验证支持环境回退和数据库覆盖，认证实例随生效配置刷新。升级检查见 `UPGRADING.md`，无表或权限变化。
+- GA4 等待明确接受并限制在公开页面，撤回停止。页脚 Cookie 设置等待水合及监听就绪，第一方互动不跨页或补记。邮箱登录替换登录历史，移动侧栏在路由确认后收起。
+- 本地 Node 构建、类型、架构与指南检查通过，流量 106/106、门禁 36/36，认证、公开配置、统计和探针专项合计 24/24。隔离 SQLite 与仓库 Playwright 在 375 和 1440 像素下验证登录、查询参数、历史前进后退、侧栏、延迟加载首点及模拟 GA4 同意与撤回。证据位于 `.verify/b3/`。真实第三方服务、其他数据库实机和生产为 UNKNOWN。分支 `cindy/upbeat-mendel` 本地交付，未推送或合并。
+
 ## 2026-12-24 回流 Cloudflare 国家采集边界、Waffo 退款查询与支付门禁预编译
 
 - 第一方流量采集在 `TRAFFIC_EDGE_SECRET` 验证通过后仅读取并校验同一条 Cloudflare 认证代理链提供的 `CF-IPCountry`，通过 `src/lib/cookie.ts` 拆出的 `normalizeCountryCode` 拦截缺失、未知（`XX`/`T1`）以及未由认证链覆写的 Vercel/CloudFront 备用头；保留原多平台 `getCountryFromCtx` 供注册归因使用，补 7 场景采集与多平台回退回归。同步更新 `docs/cloudflare-traffic-headers.md` 与 `UPGRADING.md`。

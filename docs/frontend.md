@@ -1,5 +1,7 @@
 # 页面与国际化
 
+邮箱登录成功后沿用安全回跳校验和完整查询参数，以整页替换刷新会话。验收时检查后退一次能返回登录之前的页面。手机侧栏在路由确认目标后收起，展开分组和取消离开草稿时保持打开，桌面展开状态独立。
+
 ### i18n (translations)
 
 i18n is powered by **Paraglide JS** (`@inlang/paraglide-js`). Messages are compiled into tree-shakeable functions — there is no provider, no `useTranslations` hook, no `useLocale`.

@@ -24,7 +24,9 @@ export function getAuthClient(configs: Record<string, string>) {
   return createAuthClient({
     baseURL,
     plugins:
-      configs.google_client_id && configs.google_one_tap_enabled === 'true'
+      configs.google_auth_enabled === 'true' &&
+      configs.google_client_id &&
+      configs.google_one_tap_enabled === 'true'
         ? [
             oneTapClient({
               clientId: configs.google_client_id,

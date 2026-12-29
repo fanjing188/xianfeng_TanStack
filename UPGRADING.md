@@ -2,6 +2,11 @@
 
 派生站同步母模板时，先核实站点已接收的模板提交和本次目标提交。按实际提交范围、站点能力和已处理记录选取下方条目，再按依赖顺序应用。条目日期用于查阅，升级范围由 Git 提交及站点实际状态决定。
 
+## 2026-12-29 登录渠道与统计同意
+
+- 仅保存 OAuth 凭证的站点需在后台开启对应 Google 或 GitHub 登录，One Tap 另需开启 Google 登录和 One Tap。检查邮箱登录与发件配置，数据库的 `email_verification_enabled` 优先于可选的 `EMAIL_VERIFICATION_ENABLED`，默认关闭。无新增表或权限。
+- GA4 仅在用户接受后加载。核对站点来源、公开页面清单、Cookie 设置入口与手动页面浏览统计，停用重复的自动历史记录跟踪。第一方业务互动不再补记。邮箱登录成功会替换登录历史，移动侧栏在目标导航完成后收起。
+
 ## 2026-12-24 Cloudflare 国家采集边界、Waffo 退款查询与支付门禁预编译
 
 - 第一方流量采集在 `TRAFFIC_EDGE_SECRET` 验证通过后仅读取并校验同一条 Cloudflare 认证代理链提供的 `CF-IPCountry`，不再回退读取 Vercel 或 CloudFront 国家头；缺失或未知（如 `XX`、`T1`）时留空。注册归因继续使用原多平台 `getCountryFromCtx`。按[边缘请求头指南](docs/cloudflare-traffic-headers.md)核对代理链配置，无需新增环境变量、迁移或权限码。
