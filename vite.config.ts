@@ -7,7 +7,7 @@ import viteReact from '@vitejs/plugin-react';
 import { nitro } from 'nitro/vite';
 import { defineConfig, type PluginOption } from 'vite';
 
-import { paraglideOptions } from './paraglide.config';
+import { paraglideOptions, splitMessages } from './paraglide.config';
 import { loadEnvFiles } from './src/lib/env';
 
 // Populate process.env from .env.local / .env.{NODE_ENV} / .env for the
@@ -84,6 +84,7 @@ export default defineConfig(({ command }) => ({
     tsconfigPaths: true,
   },
   plugins: [
+    splitMessages(),
     {
       // Nitro embeds the review codec in the Node bundle.
       name: 'moderation-review-wasm',

@@ -1,6 +1,7 @@
 import { revalidateLogic, useForm } from '@tanstack/react-form';
 import { z } from 'zod';
 
+import { tDynamic } from '@/core/i18n/dynamic';
 import { m } from '@/paraglide/messages.js';
 import { TextField } from '@/components/form-field';
 import { Button } from '@/components/ui/button';
@@ -10,10 +11,10 @@ const levels = ['success', 'warning', 'error', 'pending'] as const;
 export type LogLevel = (typeof levels)[number];
 
 export const levelName = {
-  success: m['admin.logs.level.success'],
-  warning: m['admin.logs.level.warning'],
-  error: m['admin.logs.level.error'],
-  pending: m['admin.logs.level.pending'],
+  success: () => tDynamic('admin.logs.level.success'),
+  warning: () => tDynamic('admin.logs.level.warning'),
+  error: () => tDynamic('admin.logs.level.error'),
+  pending: () => tDynamic('admin.logs.level.pending'),
 };
 
 const day = z.union([z.iso.date(), z.literal('')]);

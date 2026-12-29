@@ -14,7 +14,7 @@ async function GET({ request }: { request: Request }) {
     );
     return new Response(body, {
       headers: {
-        'Cache-Control': 'private,no-store',
+        'Cache-Control': 'private, no-store',
         'Content-Type': type,
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'same-origin',

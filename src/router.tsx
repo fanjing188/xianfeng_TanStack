@@ -1,5 +1,6 @@
 import { createRouter } from '@tanstack/react-router';
 
+import { loadAdminMessages } from '@/core/i18n/admin-messages';
 import {
   installAdminBrowserLocale,
   routerAdminPanelPath,
@@ -15,7 +16,13 @@ import { deLocalizeUrl, localizeUrl } from '@/paraglide/runtime.js';
 
 import { routeTree } from './routeTree.gen';
 
-export function getRouter() {
+export async function getRouter() {
+  if (typeof document !== 'undefined' && routerAdminPanelPath())
+    await loadAdminMessages();
+  return createAppRouter();
+}
+
+function createAppRouter() {
   installAdminBrowserLocale();
   const panelPath = routerAdminPanelPath();
   const router = createRouter({
@@ -49,6 +56,6 @@ export function getRouter() {
 
 declare module '@tanstack/react-router' {
   interface Register {
-    router: ReturnType<typeof getRouter>;
+    router: ReturnType<typeof createAppRouter>;
   }
 }
