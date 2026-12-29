@@ -271,3 +271,36 @@ test('beacon queues JSON and falls back to keepalive when unavailable or refused
   assert.equal(fallback[0].options?.credentials, 'same-origin');
   assert.equal(JSON.parse(fallback[0].options?.body as string).stage, 'engage');
 });
+
+test('tool actions before the consent-gated probe mounts are never replayed', (t) => {
+  const { start, advance, send, window, beacons } = browser(t);
+  markBusinessEngagement('generate_start');
+  assert.equal(getClientTrafficSnapshot().businessAction, undefined);
+  start();
+  advance(1500);
+  send(window, 'pagehide');
+  assert.equal(beacons.length, 1);
+  assert.ok(beacons.every((b) => b.businessAction === undefined));
+});
+
+test('an action during a route transition belongs to neither page', (t) => {
+  const { start, window, advance, beacons } = browser(t);
+  const cleanup = start();
+  advance(1500);
+  window.location.pathname = '/pricing';
+  markBusinessEngagement('generate_start');
+  cleanup();
+  start();
+  advance(1500);
+  assert.deepEqual(
+    beacons.map(({ path, stage, businessAction }) => [
+      path,
+      stage,
+      businessAction,
+    ]),
+    [
+      ['/', 'load', undefined],
+      ['/pricing', 'load', undefined],
+    ]
+  );
+});

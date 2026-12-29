@@ -1,8 +1,3 @@
-// Cookie consent state, shared by the consent banner, the footer "Cookie
-// settings" link and the consent-gated scripts (GA Consent Mode, AdSense).
-// The choice lives in a first-party cookie so the server can read it on SSR
-// and render already-consented scripts straight into the HTML.
-
 import { getCookie, setCookie } from '@/lib/cookie';
 
 export const COOKIE_CONSENT_NAME = 'cookie_consent';
@@ -11,7 +6,6 @@ export const COOKIE_CONSENT_DAYS = 365;
 export type CookieConsent = 'accepted' | 'rejected' | null;
 
 const CHANGE_EVENT = 'cookie-consent-change';
-const OPEN_EVENT = 'cookie-consent-open';
 
 export function parseCookieConsent(
   value: string | undefined,
@@ -27,8 +21,6 @@ export function readCookieConsent(clarity = false): CookieConsent {
   return parseCookieConsent(getCookie(COOKIE_CONSENT_NAME), clarity);
 }
 
-type Gtag = (...args: unknown[]) => void;
-
 export function saveCookieConsent(
   value: 'accepted' | 'rejected',
   clarity = false
@@ -39,32 +31,42 @@ export function saveCookieConsent(
     COOKIE_CONSENT_DAYS
   );
 
-  // GA Consent Mode v2: flip the defaults set by the ga-init script.
-  const gtag = (window as unknown as { gtag?: Gtag }).gtag;
-  if (typeof gtag === 'function') {
-    const state = value === 'accepted' ? 'granted' : 'denied';
-    gtag('consent', 'update', {
-      ad_storage: state,
-      ad_user_data: state,
-      ad_personalization: state,
-      analytics_storage: state,
-    });
-  }
-
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
 }
 
 export function subscribeCookieConsent(callback: () => void) {
-  window.addEventListener(CHANGE_EVENT, callback);
-  return () => window.removeEventListener(CHANGE_EVENT, callback);
+  // A choice may have changed in another tab or during a back/forward restore.
+  const events = [CHANGE_EVENT, 'focus', 'pageshow'];
+  for (const event of events) window.addEventListener(event, callback);
+  return () => {
+    for (const event of events) window.removeEventListener(event, callback);
+  };
 }
 
 /** Re-open the banner so visitors can change (or withdraw) their choice. */
 export function openCookieSettings() {
-  window.dispatchEvent(new CustomEvent(OPEN_EVENT));
+  openHandlers.forEach((handler) => handler());
+}
+
+const openHandlers = new Set<() => void>();
+const readyListeners = new Set<() => void>();
+
+export function cookieSettingsReady() {
+  return openHandlers.size > 0;
+}
+
+export function subscribeCookieSettingsReady(listener: () => void) {
+  readyListeners.add(listener);
+  return () => {
+    readyListeners.delete(listener);
+  };
 }
 
 export function subscribeCookieSettingsOpen(callback: () => void) {
-  window.addEventListener(OPEN_EVENT, callback);
-  return () => window.removeEventListener(OPEN_EVENT, callback);
+  openHandlers.add(callback);
+  readyListeners.forEach((listener) => listener());
+  return () => {
+    openHandlers.delete(callback);
+    readyListeners.forEach((listener) => listener());
+  };
 }

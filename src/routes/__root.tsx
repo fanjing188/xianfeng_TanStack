@@ -19,6 +19,7 @@ import { ThemeProvider } from 'next-themes';
 import { documentAdminPanelPath } from '@/core/i18n/admin-panel';
 import { Link } from '@/core/i18n/navigation';
 import { envConfigs } from '@/config';
+import { googleAnalyticsId } from '@/config/analytics';
 import {
   APPEARANCE_CONFIG_KEYS,
   APPEARANCE_ENABLED_KEY,
@@ -61,6 +62,14 @@ import '@fontsource/libre-baskerville/400-italic.css';
 import '@/styles/globals.css';
 
 import designUrl from '@/product/design.css?url';
+
+function analyticsOrigin(site: string) {
+  try {
+    return new URL(site).origin;
+  } catch {
+    return '';
+  }
+}
 
 // Analytics IDs live in the DB config (1h-cached service). Fetched via a
 // server function so drizzle/db code never reaches the client bundle.
@@ -115,9 +124,9 @@ const getAnalyticsConfigs = createServerFn().handler(async () => {
     userThemeEnabled,
     clarityId,
     cookieConsentEnabled,
-    // The visitor's saved choice, so SSR can render consented scripts.
     cookieConsent: parseCookieConsent(getCookie('cookie_consent'), !!clarityId),
-    gaId: configs.google_analytics_id?.trim() || '',
+    gaId: safeEmbedSetting('google_analytics_id', configs.google_analytics_id),
+    gaOrigin: analyticsOrigin(configs.app_url || envConfigs.app_url),
     plausibleDomain: plausibleOff ? '' : configs.plausible_domain?.trim() || '',
     plausibleSrc,
     adsenseCode: configs.adsense_code?.trim() || '',
@@ -165,7 +174,7 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   const analytics = Route.useLoaderData();
-  const gaId = analytics?.gaId ?? envConfigs.public_tool_analytics_id;
+  const gaId = googleAnalyticsId(analytics?.gaId);
   const consentEnabled =
     !!analytics?.cookieConsentEnabled || (!capabilities.database && !!gaId);
   const consent = useCookieConsent(
@@ -213,16 +222,12 @@ function RootComponent() {
             projectId={isPrivatePage ? '' : (analytics?.clarityId ?? '')}
             consent={consent}
           />
-          {!isPrivatePage && gaId ? (
-            <GoogleAnalytics
-              measurementId={gaId}
-              consentMode={
-                consentEnabled && analytics?.clarityId
-                  ? 'clarity'
-                  : consentEnabled || consent === 'rejected'
-              }
-            />
-          ) : null}
+          <GoogleAnalytics
+            measurementId={isPrivatePage ? '' : gaId}
+            site={analytics?.gaOrigin ?? envConfigs.app_url}
+            consent={consent}
+            clarity={!!analytics?.clarityId}
+          />
           {!isPrivatePage &&
           (analytics?.plausibleDomain || analytics?.plausibleSrc) ? (
             <Plausible
@@ -240,7 +245,7 @@ function RootComponent() {
               tawkWidgetId={analytics?.tawkWidgetId || undefined}
             />
           )}
-          {consentEnabled || analytics?.clarityId ? (
+          {consentEnabled || gaId || analytics?.clarityId ? (
             <CookieConsent
               autoShow={consentEnabled}
               clarity={!!analytics?.clarityId}

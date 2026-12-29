@@ -53,8 +53,7 @@ function SignInPage() {
   const callbackUrl = authSearch?.get('callbackUrl');
   const adminReturnPath = readAdminReturnPath(authSearch);
 
-  // Already signed in (visited /sign-in directly, or a stale callbackUrl looped
-  // back here) → go home. The auth pages never gate themselves, so this can't loop.
+  // A stale sign-in entry must not be pushed back onto the Back stack.
   useEffect(() => {
     if (!authSearch || sessionPending || navigatingRef.current) return;
     if (session?.user) {
@@ -62,7 +61,7 @@ function SignInPage() {
       if (adminReturnPath) {
         window.location.replace(adminReturnPath);
       } else {
-        router.push('/');
+        router.replace('/');
       }
     }
   }, [adminReturnPath, authSearch, sessionPending, session?.user, router]);
@@ -127,11 +126,10 @@ function SignInPage() {
           }
           setError(msg || 'Sign in failed');
         } else {
-          // Hard navigation so the destination reloads with a fresh session
-          // cookie — a client push would let the guard read a stale (logged-out)
-          // session store and bounce straight back to /sign-in.
+          // Reload with the new session cookie and replace the intermediate
+          // sign-in page so Back returns to the page before the guard.
           navigatingRef.current = true;
-          window.location.assign(
+          window.location.replace(
             authReturnHref(afterLoginUrl, adminReturnPath)
           );
         }

@@ -69,7 +69,6 @@ const noInteraction: Interaction = {
 
 let softwareWebgl: boolean | undefined;
 let active: PageProbe | undefined;
-let pendingBusiness: { path: string; action: BusinessAction } | undefined;
 const listeners = new Set<(tier: ClientTrafficTier) => void>();
 let lastTier: ClientTrafficTier | undefined;
 
@@ -165,9 +164,7 @@ export function getClientTrafficSnapshot(): Snapshot {
 function snapshot(probe: PageProbe | undefined, path: string): Snapshot {
   const signals = browserSignals();
   const visible = isVisible();
-  const businessAction =
-    probe?.businessAction ??
-    (pendingBusiness?.path === path ? pendingBusiness.action : undefined);
+  const businessAction = probe?.businessAction;
   const firstInteractionMs = probe?.firstInteractionMs ?? null;
   let tier: ClientTrafficTier = 'suspected_bot';
   if (businessAction) tier = 'human_engaged';
@@ -223,10 +220,9 @@ export function markBusinessEngagement(action: string) {
   if (active?.path === path) {
     active.businessAction ??= accepted;
     active.engage();
-  } else {
-    pendingBusiness = { path, action: accepted };
-    reportTier('human_engaged');
   }
+  // TrafficProbe mounts only after the consent and page checks. Never replay
+  // actions from an earlier page or from before collection was allowed.
 }
 
 function sendTrafficBeacon(payload: TrafficBeaconPayload) {
@@ -277,14 +273,11 @@ export function startPageProbe(
     path: pathname,
     startedAt: performance.now(),
     firstInteractionMs: null,
-    businessAction:
-      pendingBusiness?.path === pathname ? pendingBusiness.action : undefined,
     interaction: { ...noInteraction },
     engage,
     cleanup,
   };
   active = probe;
-  pendingBusiness = undefined;
   let closed = false;
   let loadSent = false;
   let engageSent = false;

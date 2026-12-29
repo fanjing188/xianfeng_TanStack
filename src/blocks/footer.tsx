@@ -1,8 +1,13 @@
-import type { SVGProps } from 'react';
+import { useSyncExternalStore, type SVGProps } from 'react';
 import { getRouteApi } from '@tanstack/react-router';
 import { capabilities } from '@/product/capabilities';
 
-import { openCookieSettings } from '@/lib/cookie-consent';
+import { googleAnalyticsId } from '@/config/analytics';
+import {
+  cookieSettingsReady,
+  openCookieSettings,
+  subscribeCookieSettingsReady,
+} from '@/lib/cookie-consent';
 import { m } from '@/paraglide/messages.js';
 import {
   SiteFooter,
@@ -29,9 +34,16 @@ function XIcon(props: SVGProps<SVGSVGElement>) {
 const rootRoute = getRouteApi('__root__');
 
 export function Footer() {
+  const ready = useSyncExternalStore(
+    subscribeCookieSettingsReady,
+    cookieSettingsReady,
+    () => false
+  );
   const analytics = rootRoute.useLoaderData();
   const cookieSettingsAvailable =
-    !!analytics?.cookieConsentEnabled || !!analytics?.clarityId;
+    !!analytics?.cookieConsentEnabled ||
+    !!analytics?.clarityId ||
+    !!googleAnalyticsId(analytics?.gaId);
   const columns: FooterColumn[] = [
     ...(capabilities.database && capabilities.auth
       ? [
@@ -77,7 +89,7 @@ export function Footer() {
           ? [
               {
                 label: m['landing.footer.cookie_settings'](),
-                onClick: openCookieSettings,
+                onClick: ready ? openCookieSettings : undefined,
               },
             ]
           : []),

@@ -2,6 +2,8 @@
 
 按[自主配置流程](agent-configuration.md)执行。只查命中行，沿用[验证记录](configuration-guide.md#一张表贯穿建站和交付)。下表的名称是模板字段或代码入口。供应商后台路径、当前价格、地区和权限在操作时查官方资料，按项目实际配置复核。若账号、套餐或模板不支持，写明需授权、待决定或需开发。
 
+Google 和 GitHub 登录分别需要开启渠道并填写完整客户端 ID 和密钥。One Tap 还需要开启 Google 登录及 One Tap。邮箱验证要求邮箱登录已开启且选定发件服务配置完整。数据库的 `email_verification_enabled` 覆盖服务端环境变量 `EMAIL_VERIFICATION_ENABLED`，未设置时默认关闭。更改后核对公开配置与实际登录方式。
+
 先从[站点字段](../src/modules/config/settings.ts)、[服务端环境](../src/config/index.ts)及实际读取位置确定参数去向。后台默认路径为 `/admin/settings`，有自定义管理路径时使用实际入口。带密钥、口令、令牌、签名或私有 Webhook 地址的字段仅使用受控传递，不能安全传递时让用户在已定位的目标框中直接填入。已存在的掩码保持不动。
 
 ## 先确定域名、运行环境和身份
